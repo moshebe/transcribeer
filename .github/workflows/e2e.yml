@@ -3,10 +3,15 @@ name: E2E
 # Runs `make e2e`: speech fixtures through the app's transcription code with a
 # small WhisperKit model. No API keys, no TCC permission, no audio hardware.
 
+#
+# Opt-in. It does not run on every pull request or push. To run it:
+#   - add the `run-e2e` label to a pull request, or
+#   - start it by hand: `gh workflow run e2e.yml --ref <branch>`.
+# The default is to run `make e2e` locally before you ship.
+
 on:
   pull_request:
-  push:
-    branches: [main]
+    types: [labeled, synchronize, reopened]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +27,9 @@ env:
 jobs:
   e2e:
     name: make e2e
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'run-e2e')
     runs-on: macos-latest
     timeout-minutes: 45
     steps:

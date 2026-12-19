@@ -1,8 +1,9 @@
 # End-to-end verification
 
 Run `make e2e` from the repository root before a feature ships. It needs no
-API keys, no TCC permission and no audio hardware. CI runs the same command in
-`.github/workflows/e2e.yml`.
+API keys, no TCC permission and no audio hardware. CI does not run it by
+default. To run it in CI, add the `run-e2e` label to the pull request or run
+`gh workflow run e2e.yml --ref <branch>`.
 
 `make e2e` runs these gates in order:
 

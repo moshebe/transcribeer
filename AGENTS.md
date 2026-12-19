@@ -86,7 +86,10 @@ Log errors with `.localizedDescription`, not the full `error` object.
 - Pure-logic tests only in gui — no UI automation, no network (the one exception: `PipelineE2ETests` talks to its
   own mock server on 127.0.0.1)
 
-E2E (`make e2e`, also `.github/workflows/e2e.yml`; no API keys, no TCC, no audio hardware):
+E2E (`make e2e`; no API keys, no TCC, no audio hardware):
+- **Run it locally.** CI does not run it by default. Run `make e2e` yourself before you report a change to
+  transcription, the pipeline or the session format as done, and put the result in the PR description.
+- CI is opt-in: add the `run-e2e` label to the pull request, or run `gh workflow run e2e.yml --ref <branch>`.
 - Contract tests: `SessionFormatContractTests` read the pinned sessions in `tests/e2e/sessions/` (current and
   Python-era `meta.json`, `timing.json`, `transcript.txt`) and check the writers still produce that shape. On a
   format change, keep reading the old shape and add a new pinned folder; never edit a pinned file to match.
@@ -97,7 +100,6 @@ E2E (`make e2e`, also `.github/workflows/e2e.yml`; no API keys, no TCC, no audio
   fails above each fixture's `maxWER`. First run downloads the model (73 MB) into `~/.transcribeer/models`.
 - One fixture: `cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --filter <name>`
 - New or changed fixture: `uv run --no-project scripts/make_e2e_fixtures.py`, then `make e2e`
-- Run `make e2e` before you ship a change to transcription, the pipeline or the session format
 
 ## Build & verify
 
