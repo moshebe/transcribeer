@@ -1,0 +1,215 @@
+import CaptureCore
+import Foundation
+import Testing
+@testable import TranscribeerApp
+
+// MARK: - Rule
+
+struct SilentAudioRuleTests {
+    private let rule = SilentAudioRule()
+
+    @Test("A stream that has not started is never silent")
+    func unarmedIsNeverSilent() {
+        #expect(!rule.isMicrophoneSilent(SignalActivity(), now: 1_000))
+        #expect(!rule.isSystemAudioSilent(SignalActivity(), now: 1_000, meetingSince: 0))
+    }
+
+    @Test("Mic: silent after 10 s with no non-zero sample", arguments: [
+        (9.9, false),
+        (10.0, true),
+        (60.0, true),
+    ])
+    func micThreshold(elapsed: Double, expected: Bool) {
+        let zerosOnly = SignalActivity(armedAt: 100, lastBufferAt: 100 + elapsed)
+        #expect(rule.isMicrophoneSilent(zerosOnly, now: 100 + elapsed) == expected)
+    }
+
+    @Test("Mic: a stalled stream counts as silent too")
+    func micStall() {
+        let stalled = SignalActivity(armedAt: 0, lastBufferAt: 1, lastSignalAt: 1)
+        #expect(rule.isMicrophoneSilent(stalled, now: 11))
+    }
+
+    @Test("Mic: recent signal keeps it live, however quiet")
+    func micLive() {
+        let live = SignalActivity(armedAt: 0, lastBufferAt: 600, lastSignalAt: 599)
+        #expect(!rule.isMicrophoneSilent(live, now: 600))
+    }
+
+    @Test("System: zeros with no meeting never warn, however long")
+    func systemZerosWithoutMeeting() {
+        let zeros = SignalActivity(armedAt: 0, lastBufferAt: 3_600, generationStartedAt: 0)
+        #expect(!rule.isSystemAudioSilent(zeros, now: 3_600, meetingSince: nil))
+    }
+
+    @Test("System: a meeting with no sound since capture start warns after 120 s")
+    func systemZerosInMeeting() {
+        let zeros = SignalActivity(armedAt: 0, lastBufferAt: 119, generationStartedAt: 0)
+        #expect(!rule.isSystemAudioSilent(zeros, now: 119, meetingSince: 0))
+        #expect(rule.isSystemAudioSilent(zeros, now: 120, meetingSince: 0))
+    }
+
+    /// The recording started before the call. Count from the call, or the
+    /// warning would fire the moment the call is detected.
+    @Test("System: silence counts from the meeting start, not the recording start")
+    func systemCountsFromMeeting() {
+        let zeros = SignalActivity(armedAt: 0, lastBufferAt: 600, generationStartedAt: 0)
+        #expect(!rule.isSystemAudioSilent(zeros, now: 600, meetingSince: 500))
+        #expect(rule.isSystemAudioSilent(zeros, now: 620, meetingSince: 500))
+    }
+
+    /// Once the other side was heard, a long pause is most likely a quiet call.
+    @Test("System: after any sound in this capture, silence does not warn")
+    func systemHeardOnce() {
+        let heard = SignalActivity(
+            armedAt: 0,
+            lastBufferAt: 3_600,
+            lastSignalAt: 5,
+            generationStartedAt: 0,
+            hasSignalSinceGenerationStart: true,
+        )
+        #expect(!rule.isSystemAudioSilent(heard, now: 3_600, meetingSince: 0))
+    }
+
+    /// A route change rebuilds the tap, and the new route can fail alone.
+    @Test("System: a rebuilt capture with no sound counts from the rebuild")
+    func systemRebuild() {
+        let rebuilt = SignalActivity(
+            armedAt: 0,
+            lastBufferAt: 400,
+            lastSignalAt: 250,
+            generationStartedAt: 300,
+            hasSignalSinceGenerationStart: false,
+        )
+        #expect(!rule.isSystemAudioSilent(rebuilt, now: 400, meetingSince: 0))
+        #expect(rule.isSystemAudioSilent(rebuilt, now: 420, meetingSince: 0))
+    }
+
+    @Test("System: no buffers for 15 s warns even without a meeting", arguments: [
+        (14.9, false),
+        (15.0, true),
+    ])
+    func systemStall(gap: Double, expected: Bool) {
+        let stalled = SignalActivity(
+            armedAt: 0,
+            lastBufferAt: 100,
+            lastSignalAt: 100,
+            generationStartedAt: 0,
+            hasSignalSinceGenerationStart: true,
+        )
+        #expect(rule.isSystemAudioSilent(stalled, now: 100 + gap, meetingSince: nil) == expected)
+    }
+
+    @Test("System: a tap that never delivers a buffer warns after 15 s")
+    func systemNeverStarted() {
+        #expect(rule.isSystemAudioSilent(SignalActivity(armedAt: 0), now: 15, meetingSince: nil))
+    }
+}
+
+// MARK: - Episodes
+
+struct SilenceEpisodesTests {
+    @Test("Each silent stretch gives one began and one ended")
+    func edges() {
+        var episodes = SilenceEpisodes()
+        #expect(episodes.update([]).isEmpty)
+        #expect(episodes.update([.microphone]) == [.began(.microphone)])
+        #expect(episodes.update([.microphone]).isEmpty)
+        #expect(episodes.update([.microphone, .systemAudio]) == [.began(.systemAudio)])
+        #expect(episodes.update([]) == [.ended(.microphone), .ended(.systemAudio)])
+        #expect(episodes.update([.microphone]) == [.began(.microphone)])
+    }
+}
+
+// MARK: - Watcher
+
+private final class RecordingNotifier: SilentAudioNotifying {
+    var posted: [SilentSource] = []
+    var removed: [SilentSource] = []
+    func post(_ source: SilentSource) { posted.append(source) }
+    func remove(_ source: SilentSource) { removed.append(source) }
+}
+
+@MainActor
+struct SilentAudioWatcherTests {
+    private final class Clock {
+        var now: TimeInterval = 0
+    }
+
+    private let clock = Clock()
+    private let notifier = RecordingNotifier()
+    private let watcher: SilentAudioWatcher
+
+    init() {
+        let clock = clock
+        watcher = SilentAudioWatcher(notifier: notifier, now: { clock.now })
+    }
+
+    @Test("A dead mic posts one notification and shows a warning until sound returns")
+    func micEpisode() {
+        var mic = SignalActivity(armedAt: 0, lastBufferAt: 0)
+        let system = SignalActivity(armedAt: 0, lastBufferAt: 0, hasSignalSinceGenerationStart: true)
+        watcher.watch(mic: { mic }, system: { system })
+
+        for second in 1...30 {
+            clock.now = TimeInterval(second)
+            mic.lastBufferAt = clock.now
+            watcher.tick()
+        }
+        // System audio stalls too here, but that is not what this test is about.
+        #expect(watcher.silentSources.contains(.microphone))
+        #expect(notifier.posted.filter { $0 == .microphone }.count == 1)
+
+        mic.lastSignalAt = clock.now
+        watcher.tick()
+        #expect(!watcher.silentSources.contains(.microphone))
+        #expect(notifier.removed == [.microphone])
+    }
+
+    @Test("System silence warns only while a meeting is detected")
+    func systemNeedsMeeting() {
+        var inMeeting = false
+        watcher.isInMeeting = { inMeeting }
+        var system = SignalActivity(armedAt: 0, lastBufferAt: 0, generationStartedAt: 0)
+        let mic = SignalActivity(armedAt: 0, lastBufferAt: 0, lastSignalAt: 0)
+        watcher.watch(mic: { mic }, system: { system })
+
+        func advance(to time: TimeInterval) {
+            clock.now = time
+            system.lastBufferAt = time
+            watcher.tick()
+        }
+
+        advance(to: 300)
+        #expect(!watcher.silentSources.contains(.systemAudio))
+
+        inMeeting = true
+        advance(to: 301)
+        advance(to: 420)
+        #expect(!watcher.silentSources.contains(.systemAudio))
+        advance(to: 421)
+        #expect(watcher.silentSources.contains(.systemAudio))
+        #expect(notifier.posted.contains(.systemAudio))
+
+        inMeeting = false
+        advance(to: 422)
+        #expect(!watcher.silentSources.contains(.systemAudio))
+        #expect(notifier.removed.contains(.systemAudio))
+    }
+
+    @Test("Stop takes every warning down and removes its notification")
+    func stopClears() {
+        let dead = SignalActivity(armedAt: 0)
+        watcher.watch(mic: { dead }, system: { dead })
+        clock.now = 60
+        watcher.tick()
+        #expect(watcher.silentSources == [.microphone, .systemAudio])
+
+        watcher.stop()
+        #expect(watcher.silentSources.isEmpty)
+        #expect(Set(notifier.removed) == [.microphone, .systemAudio])
+
+        watcher.tick()
+        #expect(watcher.silentSources.isEmpty, "no source after stop")
+    }
+}

@@ -66,7 +66,9 @@ enum CaptureService {
     static func record(
         to sessionDir: URL,
         duration: Double?,
-        audio: AppConfig.AudioSettings
+        audio: AppConfig.AudioSettings,
+        micActivity: SignalActivityMonitor = SignalActivityMonitor(),
+        sysActivity: SignalActivityMonitor = SignalActivityMonitor()
     ) async -> Result {
         if let result = await preflightMic() { return result }
 
@@ -75,7 +77,11 @@ enum CaptureService {
             stopContinuation = nil
         }
 
-        let recorder = DualAudioRecorder(sessionDir: sessionDir)
+        let recorder = DualAudioRecorder(
+            sessionDir: sessionDir,
+            micActivity: micActivity,
+            sysActivity: sysActivity
+        )
         recorder.inputDeviceID = resolveMicDevice(uid: audio.inputDeviceUID)
         recorder.outputDeviceID = resolveOutputDevice(uid: audio.outputDeviceUID)
         recorder.echoCancellation = audio.aec

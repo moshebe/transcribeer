@@ -1,4 +1,5 @@
 import AVFoundation
+import CaptureCore
 import Foundation
 import os.log
 import TranscribeerCore
@@ -79,6 +80,9 @@ final class PipelineRunner {
     var isCancelling = false
 
     let transcriptionService = TranscriptionService()
+
+    /// Warns while recording when the mic or system audio goes silent.
+    let silentAudioWatcher = SilentAudioWatcher()
 
     /// Observable source of meeting participants scraped from Zoom's UI.
     /// Kept as a property so the UI layer can read `.snapshot` for live state.
@@ -226,11 +230,18 @@ final class PipelineRunner {
 
         // Record — in-process via CaptureCore (uses app's TCC permission)
         logger.log("capture started")
+        let micActivity = SignalActivityMonitor()
+        let sysActivity = SignalActivityMonitor()
+        silentAudioWatcher.log = logger.log
+        silentAudioWatcher.start(mic: micActivity, system: sysActivity)
         let recordResult = await CaptureService.record(
             to: session,
             duration: nil,
-            audio: config.audio
+            audio: config.audio,
+            micActivity: micActivity,
+            sysActivity: sysActivity
         )
+        silentAudioWatcher.stop()
         stopParticipantsCapture()
         releaseRecordingState()
 

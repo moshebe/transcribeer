@@ -23,6 +23,12 @@ struct NotificationResponseIntentTests {
             (Notifications.recordAction, "", .none),
             (Notifications.recordAction, Notifications.meetingCountdownCategory, .none),
             (Notifications.cancelAutoRecordAction, Notifications.meetingCategory, .none),
+            // Silent-audio warning: arrives during a recording. No click on it
+            // may start or stop one.
+            (UNNotificationDefaultActionIdentifier, Notifications.silentAudioCategory, .none),
+            (UNNotificationDismissActionIdentifier, Notifications.silentAudioCategory, .none),
+            (Notifications.recordAction, Notifications.silentAudioCategory, .none),
+            (Notifications.cancelAutoRecordAction, Notifications.silentAudioCategory, .none),
         ]
     )
     func intent(action: String, category: String, expected: NotificationManager.ResponseIntent) {
