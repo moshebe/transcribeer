@@ -33,6 +33,14 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select --switch /Applications/Xcode.app
 
+      - name: Test capture
+        working-directory: capture
+        run: swift test
+
+      - name: Test gui
+        working-directory: gui
+        run: swift test
+
       - name: Build release app bundle
         run: make build-release
 
