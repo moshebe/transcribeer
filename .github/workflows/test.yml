@@ -15,7 +15,9 @@ concurrency:
 jobs:
   swift-test:
     name: Swift tests
-    runs-on: macos-15
+    # macos-26 has Xcode 26 (Swift 6.2+). The capture tests use exit tests
+    # (`#expect(processExitsWith:)`), which do not compile with Swift 6.1.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Checkout
