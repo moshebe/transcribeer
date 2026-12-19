@@ -35,6 +35,24 @@ struct AutoRecordCountdownTests {
         #expect(countdown.secondsRemaining == 0)
     }
 
+    @Test("A slow title read does not delay the countdown")
+    func slowTitleDoesNotDelayCountdown() async {
+        let countdown = AutoRecordCountdown(secondsRemaining: 1)
+        let started = ContinuousClock.now
+        var firstTickTitle: String?? = .none
+        await countdown.run {
+            try? await Task.sleep(for: .seconds(5))
+            return "Late"
+        } onTick: { _, title in
+            if firstTickTitle == nil { firstTickTitle = .some(title) }
+        } onStart: { title in
+            #expect(title == nil)
+        }
+        let elapsed = ContinuousClock.now - started
+        #expect(elapsed < .seconds(3), "Countdown of 1 s took \(elapsed)")
+        #expect(firstTickTitle == .some(nil))
+    }
+
     @Test("Cancelling the visible countdown prevents recording")
     func cancellationPreventsStart() async {
         let countdown = AutoRecordCountdown(secondsRemaining: 1)

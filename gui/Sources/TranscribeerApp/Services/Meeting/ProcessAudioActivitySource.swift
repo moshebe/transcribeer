@@ -49,7 +49,9 @@ enum AppAudioActivity: Sendable, Equatable {
 
 /// Reads which processes use audio input and output right now.
 protocol ProcessAudioActivitySource: Sendable {
-    func snapshot() async -> [ProcessAudioActivity]
+    /// `nil` when the state could not be read. Callers must treat that as
+    /// unknown, never as "no process uses audio".
+    func snapshot() async -> [ProcessAudioActivity]?
 }
 
 // MARK: - Core Audio Source
@@ -58,19 +60,34 @@ protocol ProcessAudioActivitySource: Sendable {
 /// `kAudioProcessPropertyIsRunningInput` / `IsRunningOutput` flags.
 /// Reads state only; it needs no TCC permission and captures no audio.
 struct CoreAudioProcessActivitySource: ProcessAudioActivitySource {
-    func snapshot() async -> [ProcessAudioActivity] {
-        await Task.detached(priority: .utility) { Self.readSnapshot() }.value
+    /// The process list can change between reads, so a failed read is tried again.
+    private static let readAttempts = 3
+
+    func snapshot() async -> [ProcessAudioActivity]? {
+        await Task.detached(priority: .utility) {
+            for _ in 0..<Self.readAttempts {
+                if let snapshot = Self.readSnapshot() { return snapshot }
+            }
+            return nil
+        }.value
     }
 
-    private static func readSnapshot() -> [ProcessAudioActivity] {
-        processObjectIDs().compactMap { objectID in
-            guard let bundleID = bundleID(of: objectID), !bundleID.isEmpty else { return nil }
-            return ProcessAudioActivity(
+    private static func readSnapshot() -> [ProcessAudioActivity]? {
+        guard let objectIDs = processObjectIDs() else { return nil }
+        var result: [ProcessAudioActivity] = []
+        for objectID in objectIDs {
+            // A process that quit after the list read has no bundle ID; it uses no audio.
+            guard let bundleID = bundleID(of: objectID), !bundleID.isEmpty else { continue }
+            guard let input = flag(kAudioProcessPropertyIsRunningInput, of: objectID),
+                  let output = flag(kAudioProcessPropertyIsRunningOutput, of: objectID)
+            else { return nil }
+            result.append(ProcessAudioActivity(
                 bundleID: bundleID,
-                isRunningInput: flag(kAudioProcessPropertyIsRunningInput, of: objectID),
-                isRunningOutput: flag(kAudioProcessPropertyIsRunningOutput, of: objectID),
-            )
+                isRunningInput: input != 0,
+                isRunningOutput: output != 0,
+            ))
         }
+        return result
     }
 
     private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
@@ -81,18 +98,19 @@ struct CoreAudioProcessActivitySource: ProcessAudioActivitySource {
         )
     }
 
-    private static func processObjectIDs() -> [AudioObjectID] {
+    private static func processObjectIDs() -> [AudioObjectID]? {
         var addr = address(kAudioHardwarePropertyProcessObjectList)
         let system = AudioObjectID(kAudioObjectSystemObject)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == kAudioHardwareNoError else {
-            return []
+            return nil
         }
         var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == kAudioHardwareNoError else {
-            return []
+            return nil
         }
-        return ids
+        // The list may have shrunk between the size read and the data read.
+        return Array(ids.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
     private static func bundleID(of objectID: AudioObjectID) -> String? {
@@ -104,11 +122,12 @@ struct CoreAudioProcessActivitySource: ProcessAudioActivitySource {
         return value.takeRetainedValue() as String
     }
 
-    private static func flag(_ selector: AudioObjectPropertySelector, of objectID: AudioObjectID) -> Bool {
+    /// The raw flag (non-zero means running), or `nil` when it could not be read.
+    private static func flag(_ selector: AudioObjectPropertySelector, of objectID: AudioObjectID) -> UInt32? {
         var addr = address(selector)
         var value: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
         let status = AudioObjectGetPropertyData(objectID, &addr, 0, nil, &size, &value)
-        return status == kAudioHardwareNoError && value != 0
+        return status == kAudioHardwareNoError ? value : nil
     }
 }

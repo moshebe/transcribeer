@@ -7,13 +7,14 @@ import Testing
 /// Scripted per-process audio state, read by the detector on every check.
 final class MockProcessAudioActivitySource: ProcessAudioActivitySource, @unchecked Sendable {
     private let lock = NSLock()
-    private var activity: [ProcessAudioActivity] = []
+    private var activity: [ProcessAudioActivity]? = []
 
-    func snapshot() async -> [ProcessAudioActivity] {
+    func snapshot() async -> [ProcessAudioActivity]? {
         lock.withLock { activity }
     }
 
-    func set(_ activity: [ProcessAudioActivity]) {
+    /// `nil` models a failed Core Audio read.
+    func set(_ activity: [ProcessAudioActivity]?) {
         lock.withLock { self.activity = activity }
     }
 }
@@ -65,8 +66,11 @@ extension MeetingDetectorTests {
         let audio = MockProcessAudioActivitySource()
         let detector: MeetingDetector
 
-        init() {
-            process.setRunning([RunningAppSnapshot(bundleID: SlackAudio.app, localizedName: "Slack")])
+        init(alsoRunning: [String] = []) {
+            process.setRunning(
+                [RunningAppSnapshot(bundleID: SlackAudio.app, localizedName: "Slack")]
+                    + alsoRunning.map { RunningAppSnapshot(bundleID: $0, localizedName: nil) },
+            )
             detector = MeetingDetector(
                 audioSource: mic,
                 cameraSource: MockSignalSource(),
@@ -234,7 +238,69 @@ extension MeetingDetectorTests {
         #expect(rig.detector.inMeeting)
     }
 
+    @Test("a second huddle is detected while the mic stays on between huddles")
+    func slackSecondHuddleUnderContinuousMic() async {
+        let rig = SlackRig()
+        await rig.startHuddle()
+        defer { rig.detector.stop() }
+        #expect(rig.detector.inMeeting)
+
+        rig.audio.set([])
+        await waitUntil { !rig.detector.inMeeting }
+        #expect(!rig.detector.inMeeting)
+
+        rig.audio.set(SlackAudio.huddle)
+        await waitUntil { rig.detector.inMeeting }
+        #expect(rig.detector.inMeeting, "No new mic event comes; the end must re-arm the scan")
+    }
+
+    @Test("a failed audio read never ends the huddle; a read that shows no audio does")
+    func slackUnknownAudioKeepsHuddle() async {
+        let rig = SlackRig()
+        await rig.startHuddle()
+        defer { rig.detector.stop() }
+
+        rig.audio.set(nil)
+        try? await Task.sleep(for: settle)
+        #expect(rig.detector.inMeeting)
+
+        rig.audio.set([])
+        await waitUntil { !rig.detector.inMeeting }
+        #expect(!rig.detector.inMeeting)
+    }
+
+    @Test("an idle Teams does not claim the mic while a Slack huddle is starting")
+    func slackStartingHuddleBeatsIdleTeams() async {
+        let rig = SlackRig(alsoRunning: ["com.microsoft.teams2"])
+        rig.audio.set([SlackAudio.process(SlackAudio.helper, input: true, output: false)])
+        rig.detector.start()
+        defer { rig.detector.stop() }
+
+        rig.mic.emit(true)
+        try? await Task.sleep(for: settle)
+        #expect(!rig.detector.inMeeting)
+
+        rig.audio.set(SlackAudio.huddle)
+        await waitUntil { rig.detector.inMeeting }
+        #expect(rig.detector.detectedApp?.bundleID == SlackAudio.app)
+    }
+
     // MARK: - Pure rules
+
+    @Test("Slack recording the mic without a call blocks lower-priority apps", arguments: [
+        (false, false, "com.microsoft.teams2"),
+        (true, false, nil),
+        (true, true, MeetingDetector.slackBundleID),
+    ] as [(Bool, Bool, String?)])
+    func slackInputBlocksIdleApps(input: Bool, output: Bool, expected: String?) {
+        let selected = MeetingDetector.selectMeetingApp(
+            running: [MeetingDetector.slackBundleID, "com.microsoft.teams2"],
+            prioritizedApps: MeetingDetector.defaultMeetingApps,
+            customBundleIDs: [],
+            audioActivity: [SlackAudio.process(SlackAudio.helper, input: input, output: output)],
+        )
+        #expect(selected?.bundleID == expected)
+    }
 
     @Test("app audio activity merges the app's own processes only", arguments: [
         ([SlackAudio.process(SlackAudio.helper, input: true, output: true)], AppAudioActivity.inputAndOutput),

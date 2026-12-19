@@ -146,13 +146,14 @@ final class MeetingDetector {
         endGraceTask = nil
         endProcessPollTask = nil
 
-        if inMeeting {
-            endDetection()
-        }
+        // Clear the mic state first, so `endDetection` does not re-arm a scan.
         micActiveAt = nil
         pendingAudioCallBundleID = nil
         isCameraRunning = false
         isMicRunning = false
+        if inMeeting {
+            endDetection()
+        }
     }
 
     // MARK: - Camera handling
@@ -307,8 +308,9 @@ final class MeetingDetector {
         if inMeeting, let prefix = endAudioPrefix {
             let activity = await appAudioActivity(prefix: prefix)
             guard !Task.isCancelled else { return }
-            if activity.sustainsCall, inMeeting, endAudioPrefix == prefix {
-                logger.info("call audio resumed during grace — keeping meeting")
+            // Only a successful read that shows no call audio may end the meeting.
+            if activity?.sustainsCall ?? true, inMeeting, endAudioPrefix == prefix {
+                logger.info("call audio resumed or unknown during grace — keeping meeting")
                 endGraceTask = nil
                 return
             }
@@ -342,6 +344,9 @@ final class MeetingDetector {
         trigger = nil
         cancelEndGrace()
         stopEndProcessWatchdog()
+        // The mic can stay on after a meeting ends (our own recording, another
+        // app). No new mic event will come, so scan again for the next meeting.
+        if isMicRunning { scheduleMicDebounce() }
     }
 
     // MARK: - End-process watchdog
@@ -377,7 +382,8 @@ final class MeetingDetector {
         else { return }
         let audioPrefix = endAudioPrefix
         let running = Set(await processSource.runningSnapshot().map(\.bundleID))
-        let activity = if let audioPrefix { await appAudioActivity(prefix: audioPrefix) } else { AppAudioActivity.idle }
+        var activity: AppAudioActivity?
+        if let audioPrefix { activity = await appAudioActivity(prefix: audioPrefix) }
         guard !Task.isCancelled, inMeeting, endProcessBundleID == bundleID, endAudioPrefix == audioPrefix,
               endGraceTask == nil
         else { return }
@@ -386,14 +392,19 @@ final class MeetingDetector {
                 "end-process \(bundleID, privacy: .public) no longer running (watchdog) — scheduling grace end",
             )
             scheduleEndGrace()
-        } else if audioPrefix != nil, !activity.sustainsCall {
+        } else if audioPrefix != nil, activity?.sustainsCall == false {
             logger.info("call audio of \(bundleID, privacy: .public) stopped — scheduling grace end")
             scheduleEndGrace()
         }
     }
 
-    private func appAudioActivity(prefix: String) async -> AppAudioActivity {
-        AppAudioActivity.of(prefix: prefix, in: await audioActivitySource.snapshot())
+    /// `nil` when Core Audio could not be read; the caller must not treat that as idle.
+    private func appAudioActivity(prefix: String) async -> AppAudioActivity? {
+        guard let snapshot = await audioActivitySource.snapshot() else {
+            logger.info("process audio state unknown — read failed")
+            return nil
+        }
+        return AppAudioActivity.of(prefix: prefix, in: snapshot)
     }
 
     // MARK: - Process scan
@@ -426,7 +437,8 @@ final class MeetingDetector {
         let audioGatedRunning = prioritizedApps.contains { entry in
             entry.audioProcessPrefix != nil && runningBundleIDs.contains(entry.bundleID)
         }
-        let audioActivity = audioGatedRunning ? await audioActivitySource.snapshot() : []
+        // A failed read finds no call; the mic-on poll tries again.
+        let audioActivity = audioGatedRunning ? await audioActivitySource.snapshot() ?? [] : []
 
         guard let entry = Self.selectMeetingApp(
             running: runningBundleIDs,
@@ -457,6 +469,8 @@ final class MeetingDetector {
     /// 2. An app with an `audioProcessPrefix` (Slack) is only considered while its
     ///    processes record and play audio (`AppAudioActivity.startsCall`) — Slack
     ///    open, or recording a voice clip, is not a meeting.
+    ///    While such an app records the mic without playing audio, no lower-priority
+    ///    app is picked: the mic use is that app's, and its call may be starting.
     /// 3. `prioritizedApps` are scanned in array order — first match wins.
     /// 4. `customBundleIDs` are scanned last (lowest priority).
     static func selectMeetingApp(
@@ -466,15 +480,19 @@ final class MeetingDetector {
         audioActivity: [ProcessAudioActivity] = [],
     ) -> MeetingAppEntry? {
         let zoomInMeeting = running.contains(zoomMeetingHelperBundleID)
-        let known = prioritizedApps.first { entry in
-            guard running.contains(entry.bundleID) else { return false }
+        for entry in prioritizedApps where running.contains(entry.bundleID) {
             if let prefix = entry.audioProcessPrefix {
-                return AppAudioActivity.of(prefix: prefix, in: audioActivity).startsCall
+                let activity = AppAudioActivity.of(prefix: prefix, in: audioActivity)
+                if activity.startsCall { return entry }
+                // The app records the mic but plays nothing yet: a huddle that is
+                // starting, or a clip. The mic is this app's, so an idle app that
+                // is merely running must not claim the meeting.
+                if activity == .inputOnly { return nil }
+                continue
             }
             // Only pick Zoom when it is confirmed to be in a meeting.
-            return entry.bundleID != zoomBundleID || zoomInMeeting
+            if entry.bundleID != zoomBundleID || zoomInMeeting { return entry }
         }
-        if let known { return known }
 
         if let custom = customBundleIDs.first(where: running.contains) {
             return MeetingAppEntry(bundleID: custom, displayName: custom)
