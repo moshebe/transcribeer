@@ -92,22 +92,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         defer { completionHandler() }
-        let id = response.actionIdentifier
-        let notificationID = response.notification.request.identifier
-
-        if id == NotificationManager.cancelAutoRecordAction {
-            onCancelAutoRecord?()
-            return
+        let intent = NotificationManager.intent(
+            actionIdentifier: response.actionIdentifier,
+            categoryIdentifier: response.notification.request.content.categoryIdentifier
+        )
+        switch intent {
+        case .record: onRecord?()
+        case .cancelAutoRecord: onCancelAutoRecord?()
+        case .none: break
         }
-
-        let isRecordIntent = id == NotificationManager.recordAction
-            || id == UNNotificationDefaultActionIdentifier
-        // Tapping the body of the countdown notification shouldn't trigger a
-        // generic "record" action — recording is already queued.
-        guard isRecordIntent,
-              notificationID != NotificationManager.meetingCountdownIdentifier
-        else { return }
-        onRecord?()
     }
 
     func userNotificationCenter(
