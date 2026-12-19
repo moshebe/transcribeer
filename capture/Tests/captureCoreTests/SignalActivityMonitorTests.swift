@@ -99,7 +99,6 @@ struct SignalActivityMonitorTests {
         #expect(activity.lastBufferAt == 12)
         #expect(activity.lastSignalAt == 11)
         #expect(activity.generationStartedAt == 11)
-        #expect(activity.hasSignalSinceGenerationStart)
     }
 
     @Test("A new capture generation starts with no signal")
@@ -111,7 +110,31 @@ struct SignalActivityMonitorTests {
 
         let activity = monitor.snapshot()
         #expect(activity.generationStartedAt == 5)
-        #expect(!activity.hasSignalSinceGenerationStart)
         #expect(activity.lastSignalAt == 1)
+    }
+
+    @Test("Disarm stops rules from judging the stream")
+    func disarm() {
+        let monitor = SignalActivityMonitor()
+        monitor.arm(at: 1)
+        monitor.disarm()
+        #expect(monitor.snapshot().armedAt == nil)
+    }
+
+    /// Mixing after Stop can take longer than a silence threshold.
+    @Test("Recorder stop disarms both monitors before it finishes the files")
+    func recorderStopDisarms() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("signal-activity-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let recorder = DualAudioRecorder(sessionDir: dir)
+        recorder.micActivity.arm(at: 1)
+        recorder.sysActivity.arm(at: 1)
+
+        _ = await recorder.stop()
+
+        #expect(recorder.micActivity.snapshot().armedAt == nil)
+        #expect(recorder.sysActivity.snapshot().armedAt == nil)
     }
 }

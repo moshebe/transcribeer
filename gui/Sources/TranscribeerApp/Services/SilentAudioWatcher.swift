@@ -27,8 +27,8 @@ final class SilentAudioWatcher {
     /// Sources silent right now. Drives the warning in the menu bar menu.
     private(set) var silentSources: Set<SilentSource> = []
 
-    /// True while a meeting app call is detected. Set by the app layer.
-    @ObservationIgnored var isInMeeting: @MainActor () -> Bool = { false }
+    /// What the meeting detector sees. Set by the app layer.
+    @ObservationIgnored var meetingEvidence: @MainActor () -> MeetingEvidence = { .none }
     /// Receives one line per episode edge, for the session run log.
     @ObservationIgnored var log: @MainActor (String) -> Void = { _ in }
 
@@ -37,6 +37,9 @@ final class SilentAudioWatcher {
     @ObservationIgnored private let now: () -> TimeInterval
     @ObservationIgnored private var episodes = SilenceEpisodes()
     @ObservationIgnored private var meetingSince: TimeInterval?
+    /// True when the meeting was detected before this recording opened the
+    /// mic, so `.micAndApp` cannot come from Transcribeer's own mic use.
+    @ObservationIgnored private var meetingPredatesRecording = false
     @ObservationIgnored private var micActivity: (() -> SignalActivity)?
     @ObservationIgnored private var systemActivity: (() -> SignalActivity)?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -70,6 +73,7 @@ final class SilentAudioWatcher {
         stop()
         micActivity = mic
         systemActivity = system
+        meetingPredatesRecording = meetingEvidence() != .none
     }
 
     /// Stop watching and take every warning down.
@@ -79,6 +83,7 @@ final class SilentAudioWatcher {
         micActivity = nil
         systemActivity = nil
         meetingSince = nil
+        meetingPredatesRecording = false
         for source in episodes.active { notifier.remove(source) }
         episodes = SilenceEpisodes()
         if !silentSources.isEmpty { silentSources = [] }
@@ -87,7 +92,9 @@ final class SilentAudioWatcher {
     func tick() {
         guard let micActivity, let systemActivity else { return }
         let now = now()
-        if isInMeeting() {
+        let evidence = meetingEvidence()
+        if evidence == .none { meetingPredatesRecording = false }
+        if evidence == .call || (evidence == .micAndApp && meetingPredatesRecording) {
             if meetingSince == nil { meetingSince = now }
         } else {
             meetingSince = nil
@@ -103,6 +110,12 @@ final class SilentAudioWatcher {
             apply(change)
         }
         if silentSources != episodes.active { silentSources = episodes.active }
+    }
+
+    /// Remove warnings left in Notification Center by an earlier run: the
+    /// app quit or crashed while a warning was shown.
+    nonisolated static func removeLeftoverNotifications(using notifier: SilentAudioNotifying = SilentAudioNotifier()) {
+        for source in SilentSource.allCases { notifier.remove(source) }
     }
 
     private func apply(_ change: SilenceEpisodes.Change) {

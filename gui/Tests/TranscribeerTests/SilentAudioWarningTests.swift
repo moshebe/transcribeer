@@ -1,6 +1,7 @@
 import CaptureCore
 import Foundation
 import Testing
+import UserNotifications
 @testable import TranscribeerApp
 
 // MARK: - Rule
@@ -65,10 +66,22 @@ struct SilentAudioRuleTests {
             armedAt: 0,
             lastBufferAt: 3_600,
             lastSignalAt: 5,
-            generationStartedAt: 0,
-            hasSignalSinceGenerationStart: true,
+            generationStartedAt: 0
         )
         #expect(!rule.isSystemAudioSilent(heard, now: 3_600, meetingSince: 0))
+    }
+
+    /// Music before the call proves nothing about the call.
+    @Test("System: sound from before the meeting does not hide a silent call")
+    func systemSoundBeforeMeeting() {
+        let musicThenZeros = SignalActivity(
+            armedAt: 0,
+            lastBufferAt: 419,
+            lastSignalAt: 250,
+            generationStartedAt: 0
+        )
+        #expect(!rule.isSystemAudioSilent(musicThenZeros, now: 419, meetingSince: 300))
+        #expect(rule.isSystemAudioSilent(musicThenZeros, now: 420, meetingSince: 300))
     }
 
     /// A route change rebuilds the tap, and the new route can fail alone.
@@ -78,8 +91,7 @@ struct SilentAudioRuleTests {
             armedAt: 0,
             lastBufferAt: 400,
             lastSignalAt: 250,
-            generationStartedAt: 300,
-            hasSignalSinceGenerationStart: false,
+            generationStartedAt: 300
         )
         #expect(!rule.isSystemAudioSilent(rebuilt, now: 400, meetingSince: 0))
         #expect(rule.isSystemAudioSilent(rebuilt, now: 420, meetingSince: 0))
@@ -94,8 +106,7 @@ struct SilentAudioRuleTests {
             armedAt: 0,
             lastBufferAt: 100,
             lastSignalAt: 100,
-            generationStartedAt: 0,
-            hasSignalSinceGenerationStart: true,
+            generationStartedAt: 0
         )
         #expect(rule.isSystemAudioSilent(stalled, now: 100 + gap, meetingSince: nil) == expected)
     }
@@ -148,7 +159,7 @@ struct SilentAudioWatcherTests {
     @Test("A dead mic posts one notification and shows a warning until sound returns")
     func micEpisode() {
         var mic = SignalActivity(armedAt: 0, lastBufferAt: 0)
-        let system = SignalActivity(armedAt: 0, lastBufferAt: 0, hasSignalSinceGenerationStart: true)
+        let system = SignalActivity(armedAt: 0, lastBufferAt: 0, lastSignalAt: 0)
         watcher.watch(mic: { mic }, system: { system })
 
         for second in 1...30 {
@@ -168,8 +179,8 @@ struct SilentAudioWatcherTests {
 
     @Test("System silence warns only while a meeting is detected")
     func systemNeedsMeeting() {
-        var inMeeting = false
-        watcher.isInMeeting = { inMeeting }
+        var evidence = MeetingEvidence.none
+        watcher.meetingEvidence = { evidence }
         var system = SignalActivity(armedAt: 0, lastBufferAt: 0, generationStartedAt: 0)
         let mic = SignalActivity(armedAt: 0, lastBufferAt: 0, lastSignalAt: 0)
         watcher.watch(mic: { mic }, system: { system })
@@ -183,7 +194,7 @@ struct SilentAudioWatcherTests {
         advance(to: 300)
         #expect(!watcher.silentSources.contains(.systemAudio))
 
-        inMeeting = true
+        evidence = .call
         advance(to: 301)
         advance(to: 420)
         #expect(!watcher.silentSources.contains(.systemAudio))
@@ -191,10 +202,39 @@ struct SilentAudioWatcherTests {
         #expect(watcher.silentSources.contains(.systemAudio))
         #expect(notifier.posted.contains(.systemAudio))
 
-        inMeeting = false
+        evidence = .none
         advance(to: 422)
         #expect(!watcher.silentSources.contains(.systemAudio))
         #expect(notifier.removed.contains(.systemAudio))
+    }
+
+    /// The recorder opens the mic itself, so an idle meeting app plus that
+    /// mic looks like a meeting. Trust it only when it came first.
+    @Test("Mic-and-app evidence counts only when the meeting came before the recording", arguments: [
+        (true, true),
+        (false, false),
+    ])
+    func micAndAppEvidence(predates: Bool, expectWarning: Bool) {
+        var evidence: MeetingEvidence = predates ? .micAndApp : .none
+        watcher.meetingEvidence = { evidence }
+        var system = SignalActivity(armedAt: 0, lastBufferAt: 0, generationStartedAt: 0)
+        let mic = SignalActivity(armedAt: 0, lastBufferAt: 0, lastSignalAt: 0)
+        watcher.watch(mic: { mic }, system: { system })
+
+        evidence = .micAndApp
+        for time in stride(from: 1.0, through: 300, by: 1) {
+            clock.now = time
+            system.lastBufferAt = time
+            watcher.tick()
+        }
+        #expect(watcher.silentSources.contains(.systemAudio) == expectWarning)
+    }
+
+    @Test("Leftover warnings from an earlier run are removed for every source")
+    func leftoverNotifications() {
+        let leftovers = RecordingNotifier()
+        SilentAudioWatcher.removeLeftoverNotifications(using: leftovers)
+        #expect(leftovers.removed == SilentSource.allCases)
     }
 
     @Test("Stop takes every warning down and removes its notification")
@@ -211,5 +251,22 @@ struct SilentAudioWatcherTests {
 
         watcher.tick()
         #expect(watcher.silentSources.isEmpty, "no source after stop")
+    }
+}
+
+// MARK: - Posted notification
+
+struct SilentAudioNotificationRequestTests {
+    /// Routing must use the category the real request carries, not one the
+    /// test assumes.
+    @Test("The posted warning routes a click to no action", arguments: SilentSource.allCases)
+    func postedRequestRoutesToNone(source: SilentSource) {
+        let request = NotificationManager.silentSourceRequest(source)
+        #expect(request.identifier == NotificationManager.silentSourceIdentifier(source))
+        #expect(request.content.categoryIdentifier == NotificationManager.silentAudioCategory)
+        #expect(NotificationManager.intent(
+            actionIdentifier: UNNotificationDefaultActionIdentifier,
+            categoryIdentifier: request.content.categoryIdentifier
+        ) == .none)
     }
 }

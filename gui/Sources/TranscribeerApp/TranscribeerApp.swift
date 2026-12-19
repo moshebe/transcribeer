@@ -268,7 +268,7 @@ struct TranscribeerApp: App {
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
         meetingDetector.start()
-        runner.silentAudioWatcher.isInMeeting = { [meetingDetector] in meetingDetector.inMeeting }
+        runner.silentAudioWatcher.meetingEvidence = { [meetingDetector] in meetingDetector.evidence }
         showFirstRunOnboardingIfNeeded()
 
         // Wire notification "Start Recording" action → startRecording

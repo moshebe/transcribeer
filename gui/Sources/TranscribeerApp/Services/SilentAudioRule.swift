@@ -46,10 +46,11 @@ enum SilentSource: String, CaseIterable, Sendable {
 /// only on two signs that capture itself is broken:
 /// - the tap delivers no buffers for `systemStallSeconds` (it normally
 ///   delivers buffers all the time, zeros included);
-/// - during a detected meeting, the current capture has never delivered a
-///   non-zero sample for `systemSilenceSeconds`. A missing System Audio
-///   Recording permission looks exactly like this. Once system audio has
-///   worked, later silence is most likely a quiet call, so it does not warn.
+/// - during a detected meeting, the current capture has delivered no
+///   non-zero sample since the meeting began, for `systemSilenceSeconds`.
+///   A missing System Audio Recording permission looks exactly like this.
+///   Once the call was heard, later silence is most likely a quiet call, so
+///   it does not warn.
 struct SilentAudioRule: Equatable {
     var micSilenceSeconds: TimeInterval = 10
     var systemStallSeconds: TimeInterval = 15
@@ -72,9 +73,12 @@ struct SilentAudioRule: Equatable {
         let lastBuffer = max(activity.lastBufferAt ?? armedAt, armedAt)
         if now - lastBuffer >= systemStallSeconds { return true }
 
-        guard let meetingSince, !activity.hasSignalSinceGenerationStart else { return false }
+        guard let meetingSince else { return false }
         let captureSince = activity.generationStartedAt ?? armedAt
         let since = max(captureSince, meetingSince, armedAt)
+        // Sound from before this meeting (or this capture) proves nothing
+        // about the call.
+        if let lastSignalAt = activity.lastSignalAt, lastSignalAt >= since { return false }
         return now - since >= systemSilenceSeconds
     }
 

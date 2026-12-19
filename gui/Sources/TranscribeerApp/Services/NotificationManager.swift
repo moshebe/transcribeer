@@ -170,17 +170,21 @@ enum NotificationManager {
     /// replaces, not stacks, a notification left from an earlier episode.
     static func notifySilentSource(_ source: SilentSource) {
         guard canUseNotificationCenter else { return }
+        UNUserNotificationCenter.current().add(silentSourceRequest(source))
+    }
+
+    static func silentSourceRequest(_ source: SilentSource) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = source.notificationTitle
         content.body = source.notificationBody
         content.sound = .default
         content.categoryIdentifier = silentAudioCategory
         content.interruptionLevel = .timeSensitive
-        UNUserNotificationCenter.current().add(UNNotificationRequest(
+        return UNNotificationRequest(
             identifier: silentSourceIdentifier(source),
             content: content,
             trigger: nil
-        ))
+        )
     }
 
     static func removeSilentSourceNotification(_ source: SilentSource) {

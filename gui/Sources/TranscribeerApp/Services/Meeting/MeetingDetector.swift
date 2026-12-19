@@ -63,6 +63,11 @@ final class MeetingDetector {
     /// notification played while the user records a voice clip.
     private var pendingAudioCallBundleID: String?
 
+    var evidence: MeetingEvidence {
+        guard inMeeting else { return .none }
+        return trigger == .camera || hasMeetingOnlySignal ? .call : .micAndApp
+    }
+
     /// True when something other than the mic flag tells us the meeting is
     /// still on: a meeting-only helper process, or the app's own call audio.
     private var hasMeetingOnlySignal: Bool {

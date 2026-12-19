@@ -16,21 +16,17 @@ public struct SignalActivity: Equatable, Sendable {
     /// When the current capture generation started. The capture rebuilds
     /// itself after a route change, and a new route can fail on its own.
     public var generationStartedAt: TimeInterval?
-    /// True when the current generation delivered a non-zero sample.
-    public var hasSignalSinceGenerationStart = false
 
     public init(
         armedAt: TimeInterval? = nil,
         lastBufferAt: TimeInterval? = nil,
         lastSignalAt: TimeInterval? = nil,
-        generationStartedAt: TimeInterval? = nil,
-        hasSignalSinceGenerationStart: Bool = false
+        generationStartedAt: TimeInterval? = nil
     ) {
         self.armedAt = armedAt
         self.lastBufferAt = lastBufferAt
         self.lastSignalAt = lastSignalAt
         self.generationStartedAt = generationStartedAt
-        self.hasSignalSinceGenerationStart = hasSignalSinceGenerationStart
     }
 }
 
@@ -59,6 +55,12 @@ public final class SignalActivityMonitor: Sendable {
         state.withLock { $0.activity.armedAt = uptime }
     }
 
+    /// Mark the stream as stopped. Rules do not judge a stopped stream, so
+    /// the time spent mixing after Stop never counts as silence.
+    public func disarm() {
+        state.withLock { $0.activity.armedAt = nil }
+    }
+
     /// Record one buffer. Safe to call from any thread.
     public func observe(
         _ buffer: AVAudioPCMBuffer,
@@ -70,12 +72,10 @@ public final class SignalActivityMonitor: Sendable {
             if state.generation != generation {
                 state.generation = generation
                 state.activity.generationStartedAt = uptime
-                state.activity.hasSignalSinceGenerationStart = false
             }
             state.activity.lastBufferAt = uptime
             if hasSignal {
                 state.activity.lastSignalAt = uptime
-                state.activity.hasSignalSinceGenerationStart = true
             }
         }
     }

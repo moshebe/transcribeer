@@ -46,6 +46,18 @@ struct MeetingAppEntry: Sendable, Hashable {
     }
 }
 
+// MARK: - Meeting Evidence
+
+/// How sure the detector is that a call is in progress.
+enum MeetingEvidence: Sendable, Equatable {
+    case none
+    /// A meeting app runs and some process uses the mic. While Transcribeer
+    /// records, that process can be Transcribeer itself, with the app idle.
+    case micAndApp
+    /// The camera is on, or a call-only process (Zoom's meeting helper) runs.
+    case call
+}
+
 // MARK: - Detection Trigger
 
 /// Tracks which signal is keeping detection active.

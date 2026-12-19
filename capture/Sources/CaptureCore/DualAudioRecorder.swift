@@ -96,6 +96,8 @@ public final class DualAudioRecorder: @unchecked Sendable {
 
     /// Stop captures, close files, and return timing metadata.
     public func stop() async -> TimingMetadata {
+        micActivity.disarm()
+        sysActivity.disarm()
         micCapture.finishStream()
         sysCapture.finishStream()
 
