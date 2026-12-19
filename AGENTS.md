@@ -87,6 +87,9 @@ Log errors with `.localizedDescription`, not the full `error` object.
   own mock server on 127.0.0.1)
 
 E2E (`make e2e`, also `.github/workflows/e2e.yml`; no API keys, no TCC, no audio hardware):
+- Contract tests: `SessionFormatContractTests` read the pinned sessions in `tests/e2e/sessions/` (current and
+  Python-era `meta.json`, `timing.json`, `transcript.txt`) and check the writers still produce that shape. On a
+  format change, keep reading the old shape and add a new pinned folder; never edit a pinned file to match.
 - Pipeline gate: `PipelineE2ETests` runs `PipelineRunner.processSession` on a session folder against
   `MockOpenAIServer` (cloud transcription + summary via the Ollama backend) and checks `transcript.txt`,
   `summary.md`, `description.txt`, `meta.json`, and the chunk retry path. Runs in `swift test` too.

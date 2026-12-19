@@ -126,7 +126,7 @@ struct PipelineE2ETests {
         let sessionsDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("transcribeer-pipeline-e2e-\(UUID().uuidString)", isDirectory: true)
         let session = SessionManager.newSession(sessionsDir: sessionsDir.path)
-        let source = E2EFixtures.root.appendingPathComponent(fixture, isDirectory: true)
+        let source = E2EPaths.fixtures.appendingPathComponent(fixture, isDirectory: true)
         for name in ["audio.m4a", "audio.mic.m4a", "audio.sys.m4a", "timing.json"] {
             let file = source.appendingPathComponent(name)
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
@@ -207,12 +207,16 @@ private struct MockCloud {
     }
 }
 
-/// `tests/e2e/fixtures` in the repository.
-enum E2EFixtures {
+/// Folders under `tests/e2e` in the repository.
+enum E2EPaths {
     static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent() // TranscribeerTests
         .deletingLastPathComponent() // Tests
         .deletingLastPathComponent() // gui
         .deletingLastPathComponent() // repository root
-        .appendingPathComponent("tests/e2e/fixtures", isDirectory: true)
+        .appendingPathComponent("tests/e2e", isDirectory: true)
+    /// Speech fixtures (audio + expected text).
+    static let fixtures = root.appendingPathComponent("fixtures", isDirectory: true)
+    /// Pinned session folders written by older app versions.
+    static let sessions = root.appendingPathComponent("sessions", isDirectory: true)
 }

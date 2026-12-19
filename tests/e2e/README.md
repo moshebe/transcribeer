@@ -6,8 +6,33 @@ API keys, no TCC permission and no audio hardware. CI runs the same command in
 
 `make e2e` runs these gates in order:
 
-1. Pipeline gate (fast, also part of `swift test`)
-2. Speech fixture gate (downloads a small model once)
+1. Session format contracts (fast, also part of `swift test`)
+2. Pipeline gate (fast, also part of `swift test`)
+3. Speech fixture gate (downloads a small model once)
+
+## Session format contracts
+
+`sessions/` holds session folders pinned as app versions wrote them:
+
+- `v0.3-two-source/`: every `meta.json` key the app writes today (name and its
+  source, notes, recording times, language, participants, calendar event,
+  transcription and summary usage), `timing.json`, `transcript.txt` with a
+  line past 99 minutes, `summary.md` and `description.txt`.
+- `v0.1-python/`: a session from the Python version: `meta.json` with only
+  `name`, `tags` and `notes`; `Speaker 1` / `???` labels; Whisper special
+  tokens and a wrapped line in the transcript; no `timing.json`.
+
+`gui/Tests/TranscribeerTests/SessionFormatContractTests.swift` checks two
+directions:
+
+- Read: History (`SessionManager`), the transcript parser and the timing
+  reader still load every pinned field. Edits keep keys the app does not know.
+- Write: the current writers produce the pinned `meta.json`, `timing.json`
+  and `transcript.txt`. A renamed key fails here, so a new session still
+  loads in an older build, the Obsidian plugin and scripts.
+
+If you change the format on purpose, keep reading the old shape and add a new
+pinned folder. Do not edit a pinned file to make a test pass.
 
 ## Pipeline gate
 
