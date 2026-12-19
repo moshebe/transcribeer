@@ -274,7 +274,8 @@ enum CloudTranscriptionService {
             return CoreSegment(
                 start: seg.start + offset,
                 end: seg.end + offset,
-                text: trimmed
+                text: trimmed,
+                compressionRatio: seg.compressionRatio
             )
         }
     }
@@ -556,6 +557,8 @@ enum OpenAITranscription {
             let start: Double
             let end: Double
             let text: String
+            /// `compression_ratio`: sent by `whisper-1`, absent from `gpt-4o-transcribe`.
+            let compressionRatio: Double?
         }
     }
 
@@ -567,7 +570,9 @@ enum OpenAITranscription {
     ) throws -> [CoreSegment] {
         let decoded: Response
         do {
-            decoded = try JSONDecoder().decode(Response.self, from: data)
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            decoded = try decoder.decode(Response.self, from: data)
         } catch {
             throw TranscriptionError.invalidResponse(
                 backend: "OpenAI",
@@ -575,7 +580,9 @@ enum OpenAITranscription {
             )
         }
         if let segs = decoded.segments, !segs.isEmpty {
-            return segs.map { CoreSegment(start: $0.start, end: $0.end, text: $0.text) }
+            return segs.map { seg in
+                CoreSegment(start: seg.start, end: seg.end, text: seg.text, compressionRatio: seg.compressionRatio)
+            }
         }
         // Fall back to a single segment covering the whole chunk if the model
         // didn't return segment-level timestamps (some `gpt-4o-transcribe`
