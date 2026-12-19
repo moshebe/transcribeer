@@ -53,7 +53,7 @@ LSREGISTER = /System/Library/Frameworks/CoreServices.framework/Versions/A/Framew
 OBSIDIAN_VAULT ?= $(HOME)/Library/Mobile Documents/com~apple~CloudDocs/$(shell id -un)
 OBSIDIAN_PLUGIN_DIR = $(OBSIDIAN_VAULT)/.obsidian/plugins/transcribeer
 
-.PHONY: gui gui-build gui-build-release build-dev build-release build-dev-variant gui-dev-variant logs help dev dev-uninstall dev-restart start stop open spotlight-link obsidian-plugin lint lint-fix lint-strict clean reset-mac-permissions sign check-identity setup-dev-cert verify-capture dmg release
+.PHONY: gui gui-build gui-build-release build-dev build-release build-dev-variant gui-dev-variant logs help dev dev-uninstall dev-restart start stop open spotlight-link obsidian-plugin lint lint-fix lint-strict clean reset-mac-permissions sign check-identity setup-dev-cert verify-capture e2e dmg release
 
 help:
 	@echo "dev targets:"
@@ -82,6 +82,9 @@ help:
 	@echo "  make lint           run swiftlint (requires: brew install swiftlint)"
 	@echo "  make lint-fix       auto-fix swiftlint-correctable violations"
 	@echo "  make lint-strict    run swiftlint with --strict (warnings fail)"
+	@echo "  make e2e             end-to-end gates: session format contracts, pipeline against a mock"
+	@echo "                       OpenAI server, speech fixtures through the app's transcription code"
+	@echo "                       (downloads $(E2E_MODEL) once)"
 	@echo "  make verify-capture  manual real-audio pipeline check (needs built .app + TCC)"
 	@echo "  make dmg             build release .app then package as dist/Transcribeer-<version>.dmg"
 	@echo "  make release VERSION=x.y.z  tag + push; CI attaches DMG and opens Cask PR"
@@ -99,6 +102,22 @@ lint-fix:
 lint-strict:
 	@command -v swiftlint >/dev/null || { echo "swiftlint not installed. Run: brew install swiftlint"; exit 1; }
 	swiftlint lint --strict --config $(PROJECT_DIR)/.swiftlint.yml
+
+# ── e2e (no API keys, no TCC, no audio hardware) ──────────────────────────────
+# 1. Contract tests (SessionFormatContractTests, also part of `swift test`):
+#    pinned session folders in tests/e2e/sessions still load, and the writers
+#    still produce their shape.
+# 2. Pipeline gate (PipelineE2ETests, also part of `swift test`): a session
+#    folder through PipelineRunner.processSession against a local mock of the
+#    OpenAI API (cloud transcription + summary), then the files on disk.
+# 3. Speech fixture gate: tests/e2e/fixtures through DualSourceTranscriber with
+#    a small WhisperKit model, fails when a fixture's WER is above its maxWER.
+#    The model lands in ~/.transcribeer/models (the app's cache) on first run.
+E2E_MODEL ?= openai_whisper-tiny
+
+e2e:
+	cd gui && swift test --filter 'TranscribeerE2ETests|SessionFormatContractTests|PipelineE2ETests'
+	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --model "$(E2E_MODEL)"
 
 # ── verify capture (manual E2E, needs built .app + TCC) ────────────────────
 verify-capture:

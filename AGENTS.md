@@ -6,7 +6,7 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
 
 - `gui/` — SwiftUI menubar app (SPM, `TranscribeerApp` target). **Primary code surface.**
 - `capture/` — Core Audio process tap + AVAudioEngine audio recorder (CaptureCore library)
-- `tests/e2e/` — Python end-to-end tests (pytest)
+- `tests/e2e/` — end-to-end gates run by `make e2e` (speech fixtures; see `tests/e2e/README.md`)
 - `obsidian-plugin/` — TS plugin (esbuild, vanilla `main.ts`)
 - `docs/`, `assets/`, `test-samples/` — supporting material
 
@@ -83,10 +83,23 @@ Log errors with `.localizedDescription`, not the full `error` object.
 - Table-driven tests via `arguments:` (see `AppStateTests`)
 - `@testable import TranscribeerApp`
 - Run: `cd gui && swift test` (or `swift test --filter <Name>`)
-- Pure-logic tests only in gui — no UI automation, no network
+- Pure-logic tests only in gui — no UI automation, no network (the one exception: `PipelineE2ETests` talks to its
+  own mock server on 127.0.0.1)
 
-E2E:
-- `cd tests/e2e && uv run pytest` (requires API keys for LLM tests)
+E2E (`make e2e`; no API keys, no TCC, no audio hardware):
+- **Run it locally.** CI does not run it by default. Run `make e2e` yourself before you report a change to
+  transcription, the pipeline or the session format as done, and put the result in the PR description.
+- CI is opt-in: add the `run-e2e` label to the pull request, or run `gh workflow run e2e.yml --ref <branch>`.
+- Contract tests: `SessionFormatContractTests` read the pinned sessions in `tests/e2e/sessions/` (current and
+  Python-era `meta.json`, `timing.json`, `transcript.txt`) and check the writers still produce that shape. On a
+  format change, keep reading the old shape and add a new pinned folder; never edit a pinned file to match.
+- Pipeline gate: `PipelineE2ETests` runs `PipelineRunner.processSession` on a session folder against
+  `MockOpenAIServer` (cloud transcription + summary via the Ollama backend) and checks `transcript.txt`,
+  `summary.md`, `description.txt`, `meta.json`, and the chunk retry path. Runs in `swift test` too.
+- Speech fixture gate: `tests/e2e/fixtures` through `DualSourceTranscriber` with `openai_whisper-tiny`,
+  fails above each fixture's `maxWER`. First run downloads the model (73 MB) into `~/.transcribeer/models`.
+- One fixture: `cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --filter <name>`
+- New or changed fixture: `uv run --no-project scripts/make_e2e_fixtures.py`, then `make e2e`
 
 ## Build & verify
 

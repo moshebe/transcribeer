@@ -1,0 +1,4 @@
+[00:00 -> 00:07] You: Hi Dana, thanks for joining the call today.
+[00:07 -> 00:14] Them: Happy to be here. Shall we start?
+[00:15 -> 01:12] You: Yes, the budget for the next quarter is ready.
+[100:05 -> 100:09] Them: Please send it to me before Friday.

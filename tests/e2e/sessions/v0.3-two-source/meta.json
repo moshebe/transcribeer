@@ -1,0 +1,66 @@
+{
+  "calendar_event": {
+    "attendees": [
+      {
+        "email": "dana@example.com",
+        "name": "Dana Levi",
+        "status": "accepted"
+      },
+      {
+        "email": "sam@example.com",
+        "status": "tentative"
+      }
+    ],
+    "calendar": "Work",
+    "end": "2026-11-02T10:30:00.000Z",
+    "external_id": "evt-123",
+    "matched_at": "start",
+    "organizer": "dana@example.com",
+    "self_status": "accepted",
+    "start": "2026-11-02T10:00:00.000Z",
+    "title": "Budget review"
+  },
+  "detected_language": "en",
+  "endedAt": "2026-11-02T10:28:41.250Z",
+  "language": "auto",
+  "name": "Budget review",
+  "name_source": "calendar",
+  "notes": "Bring the Q4 numbers.",
+  "participants": [
+    {
+      "firstSeenAt": "2026-11-02T10:01:05.000Z",
+      "isCoHost": false,
+      "isGuest": false,
+      "isHost": true,
+      "isMe": false,
+      "lastSeenAt": "2026-11-02T10:28:00.000Z",
+      "name": "Dana Levi"
+    },
+    {
+      "firstSeenAt": "2026-11-02T10:00:30.000Z",
+      "isCoHost": false,
+      "isGuest": false,
+      "isHost": false,
+      "isMe": true,
+      "lastSeenAt": "2026-11-02T10:28:30.000Z",
+      "name": "Alex Kim"
+    }
+  ],
+  "startedAt": "2026-11-02T10:00:12.500Z",
+  "summarization_meta": {
+    "backend": "openai",
+    "completed_at": "2026-11-02T10:31:10.000Z",
+    "cost_usd": 0.0625,
+    "duration_seconds": 8.5,
+    "input_tokens": 5200,
+    "model": "gpt-4o-mini",
+    "output_tokens": 410
+  },
+  "transcription_meta": {
+    "audio_seconds": 1709.25,
+    "backend": "whisperkit",
+    "completed_at": "2026-11-02T10:30:02.000Z",
+    "duration_seconds": 95.25,
+    "model": "openai_whisper-large-v3_turbo"
+  }
+}

@@ -1,0 +1,52 @@
+name: E2E
+
+# Runs `make e2e`: speech fixtures through the app's transcription code with a
+# small WhisperKit model. No API keys, no TCC permission, no audio hardware.
+
+#
+# Opt-in. It does not run on every pull request or push. To run it:
+#   - add the `run-e2e` label to a pull request, or
+#   - start it by hand: `gh workflow run e2e.yml --ref <branch>`.
+# The default is to run `make e2e` locally before you ship.
+
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  E2E_MODEL: openai_whisper-tiny
+
+jobs:
+  e2e:
+    name: make e2e
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'run-e2e')
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955  # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: sudo xcode-select --switch /Applications/Xcode.app
+
+      # The gate downloads the model into the app's cache folder on a miss.
+      - name: Cache WhisperKit model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.transcribeer/models/models/argmaxinc/whisperkit-coreml/${{ env.E2E_MODEL }}
+          key: whisperkit-${{ env.E2E_MODEL }}-v1
+
+      - name: Run make e2e
+        run: make e2e E2E_MODEL="$E2E_MODEL"
