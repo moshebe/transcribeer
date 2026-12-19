@@ -6,7 +6,7 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
 
 - `gui/` — SwiftUI menubar app (SPM, `TranscribeerApp` target). **Primary code surface.**
 - `capture/` — Core Audio process tap + AVAudioEngine audio recorder (CaptureCore library)
-- `tests/e2e/` — Python end-to-end tests (pytest)
+- `tests/e2e/` — end-to-end gates run by `make e2e` (speech fixtures; see `tests/e2e/README.md`)
 - `obsidian-plugin/` — TS plugin (esbuild, vanilla `main.ts`)
 - `docs/`, `assets/`, `test-samples/` — supporting material
 
@@ -85,8 +85,12 @@ Log errors with `.localizedDescription`, not the full `error` object.
 - Run: `cd gui && swift test` (or `swift test --filter <Name>`)
 - Pure-logic tests only in gui — no UI automation, no network
 
-E2E:
-- `cd tests/e2e && uv run pytest` (requires API keys for LLM tests)
+E2E (`make e2e`, also `.github/workflows/e2e.yml`; no API keys, no TCC, no audio hardware):
+- Speech fixture gate: `tests/e2e/fixtures` through `DualSourceTranscriber` with `openai_whisper-tiny`,
+  fails above each fixture's `maxWER`. First run downloads the model (73 MB) into `~/.transcribeer/models`.
+- One fixture: `cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --filter <name>`
+- New or changed fixture: `uv run --no-project scripts/make_e2e_fixtures.py`, then `make e2e`
+- Run `make e2e` before you ship a change to transcription, the pipeline or the session format
 
 ## Build & verify
 

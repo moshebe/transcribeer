@@ -51,6 +51,18 @@ let package = Package(
             path: "Sources/TranscribeerApp",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // Speech fixture gate for `make e2e`: real fixtures through the
+        // app's transcription code with a small WhisperKit model.
+        .executableTarget(
+            name: "TranscribeerE2E",
+            dependencies: [
+                "TranscribeerCore",
+                .product(name: "CaptureCore", package: "capture"),
+                .product(name: "WhisperKit", package: "WhisperKit"),
+            ],
+            path: "Sources/TranscribeerE2E",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
 
         .testTarget(
             name: "TranscribeerCoreTests",
@@ -65,6 +77,13 @@ let package = Package(
             name: "TranscribeerTests",
             dependencies: ["TranscribeerApp", "ZstdExtractor"],
             path: "Tests/TranscribeerTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Fast checks of the e2e gate itself (WER, fixture files). No model.
+        .testTarget(
+            name: "TranscribeerE2ETests",
+            dependencies: ["TranscribeerE2E", "TranscribeerCore"],
+            path: "Tests/TranscribeerE2ETests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
