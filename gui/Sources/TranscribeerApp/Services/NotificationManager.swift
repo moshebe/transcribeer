@@ -10,6 +10,29 @@ enum NotificationManager {
     static let meetingIdentifier = "meeting_detected"
     static let meetingCountdownIdentifier = "meeting_auto_record_countdown"
 
+    // MARK: - Response routing
+
+    /// What the app does when the user responds to a notification.
+    enum ResponseIntent: Equatable {
+        case record
+        case cancelAutoRecord
+        case none
+    }
+
+    /// Map a notification response to an intent.
+    ///
+    /// A click on the notification body starts a recording only for the
+    /// meeting-detected prompt. Status notifications ("Transcription complete",
+    /// errors) and the countdown (recording is already queued) do nothing.
+    static func intent(actionIdentifier: String, categoryIdentifier: String) -> ResponseIntent {
+        switch actionIdentifier {
+        case cancelAutoRecordAction: .cancelAutoRecord
+        case recordAction: .record
+        case UNNotificationDefaultActionIdentifier where categoryIdentifier == meetingCategory: .record
+        default: .none
+        }
+    }
+
     static func setup() {
         let center = UNUserNotificationCenter.current()
 
