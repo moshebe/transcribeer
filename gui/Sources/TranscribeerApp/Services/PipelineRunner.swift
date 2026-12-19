@@ -45,6 +45,8 @@ final class PipelineRunner {
     /// distinguished from manual ones later.
     struct MeetingAutoStartContext: Equatable {
         var appName: String
+        /// Bundle ID of the detected meeting app; picks the title reader.
+        var appBundleID: String?
         var title: String?
         var delaySeconds: Int
     }
@@ -607,17 +609,26 @@ extension PipelineRunner {
 
     /// Poll the Zoom AX topic every 2 s until a title is found. No-op when the Zoom enricher
     /// is disabled — same contract as `startParticipantsCapture`.
+    /// A Slack huddle reads its title once; `SlackHuddleTitleReader` always returns one.
     ///
     /// Once a non-nil title is observed it is sticky for the rest of the
     /// session: later polls that return nil (e.g. the meeting window closed
     /// before recording stops) do not wipe the UI label.
     private func startTitlePolling(config: AppConfig) {
-        guard config.zoomEnricherEnabled else { return }
         titlePollTask?.cancel()
         if let title = meetingAutoStartContext?.title {
             applyMeetingTitle(title)
             return
         }
+        if meetingAutoStartContext?.appBundleID == MeetingDetector.slackBundleID {
+            titlePollTask = Task { @MainActor [weak self] in
+                let title = await SlackHuddleTitleReader.meetingTitle()
+                guard !Task.isCancelled else { return }
+                self?.applyMeetingTitle(title)
+            }
+            return
+        }
+        guard config.zoomEnricherEnabled else { return }
         titlePollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 let title = await ZoomTitleReader.meetingTitle()
@@ -634,7 +645,10 @@ extension PipelineRunner {
     func applyMeetingTitle(_ title: String) {
         liveMeetingTitle = title
         guard meetingAutoStarted, let session = currentSession else { return }
-        SessionManager.setAutomaticName(session, title, source: .zoom)
+        let source: SessionNameSource = meetingAutoStartContext?.appBundleID == MeetingDetector.slackBundleID
+            ? .slack
+            : .zoom
+        SessionManager.setAutomaticName(session, title, source: source)
     }
 
     private func stopTitlePolling() {

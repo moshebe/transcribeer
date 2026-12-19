@@ -450,6 +450,7 @@ struct TranscribeerApp: App {
         runner.meetingAutoStartContext = autoStarted
             ? PipelineRunner.MeetingAutoStartContext(
                 appName: meetingDetector.detectedApp?.name ?? "unknown",
+                appBundleID: meetingDetector.detectedApp?.bundleID,
                 title: title,
                 delaySeconds: max(0, config.meetingAutoRecordDelay),
             )
@@ -461,15 +462,19 @@ struct TranscribeerApp: App {
         }
     }
 
-    /// Resolve the best-known meeting title. Today only Zoom is supported via
-    /// its AX topic; other apps return `nil` until dedicated enrichers land.
-    /// Returns `nil` immediately when the user has disabled the Zoom enricher
-    /// in Settings so no AX walk is performed.
+    /// Resolve the best-known meeting title. Zoom uses its AX topic and returns
+    /// `nil` when the user has disabled the Zoom enricher, so no AX walk runs.
+    /// A Slack huddle always gets a title (see `SlackHuddleTitleReader`).
+    /// Other apps return `nil` until dedicated enrichers land.
     private func meetingTitle() async -> String? {
-        guard config.zoomEnricherEnabled,
-              meetingDetector.detectedApp?.bundleID == "us.zoom.xos"
-        else { return nil }
-        return await ZoomTitleReader.meetingTitle()
+        switch meetingDetector.detectedApp?.bundleID {
+        case MeetingDetector.zoomBundleID:
+            config.zoomEnricherEnabled ? await ZoomTitleReader.meetingTitle() : nil
+        case MeetingDetector.slackBundleID:
+            await SlackHuddleTitleReader.meetingTitle()
+        default:
+            nil
+        }
     }
 
     /// Send a notification announcing auto-record has started.

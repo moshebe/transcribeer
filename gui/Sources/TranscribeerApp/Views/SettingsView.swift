@@ -147,7 +147,8 @@ struct SettingsView: View {
                 Text("Auto-Record Apps")
             } footer: {
                 Text("Only the selected apps trigger auto-record when a meeting is detected. "
-                    + "Unchecked apps still post a notification so you can start recording manually.")
+                    + "Unchecked apps still post a notification so you can start recording manually. "
+                    + "Slack counts only during a huddle, not while Slack is open or you record a clip.")
                     .foregroundStyle(.secondary)
             }
 
