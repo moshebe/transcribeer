@@ -7,7 +7,9 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/dduan/TOMLDecoder.git", from: "0.2.2"),
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.18.0"),
-        .package(url: "https://github.com/bensyverson/LLM.git", branch: "main"),
+        // Pinned: upstream main now needs Swift tools 6.3. Move the pin when the
+        // toolchain moves.
+        .package(url: "https://github.com/bensyverson/LLM.git", revision: "ab24edcc514a6f9a55471eb28f2f1f7e77576354"),
 
         .package(url: "https://github.com/kyle-n/HighlightedTextEditor.git", from: "2.1.0"),
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui.git", from: "2.4.1"),

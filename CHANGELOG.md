@@ -2,6 +2,16 @@
 
 All notable changes are documented here.
 
+## 0.4.0
+
+- The screen stays awake while a recording runs (#46).
+- A click on a status notification no longer starts a recording. Only the meeting prompt and its Record button do (#49).
+- The recording state now clears when capture ends (#45).
+- The Ollama base URL no longer gets a second `/v1` (#44).
+- CI runs the Swift tests on every pull request and before a release build (#47).
+- `make e2e` verifies speech fixtures, the pipeline against a mock server, and the session format (#48).
+- Housekeeping: newer GitHub Actions, updated Swift packages, a pinned LLM package revision, Dependabot, and a removed stale binary.
+
 
 ## chore/cleanup-tickets-and-build
 

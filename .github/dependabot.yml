@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: swift
+    directory: /gui
+    schedule:
+      interval: monthly
+    groups:
+      swift:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /obsidian-plugin
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]

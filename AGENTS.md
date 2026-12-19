@@ -16,7 +16,10 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
 
 - macOS 15+, Apple Silicon only
 - Swift 6 (tools-version 6.0), `swiftLanguageMode(.v5)` for `gui` target
-- SPM dependencies: `TOMLDecoder`, `WhisperKit`, `SpeakerKit`, `LLM`, `HighlightedTextEditor`
+- SPM dependencies: `TOMLDecoder`, `WhisperKit`, `SpeakerKit`, `LLM`, `HighlightedTextEditor`, `MarkdownUI`, `zstd`
+- `LLM` has no usable release tag, so `gui/Package.swift` locks it to one exact commit (`revision:`), not to the
+  `main` branch. Upstream `main` needs Swift tools 6.3 and does not build with the current toolchain. To update
+  it, change the commit hash in `Package.swift` after the toolchain moves to Swift 6.3.
 - Audio capture: Core Audio process tap (`AudioHardwareCreateProcessTap`) + AVAudioEngine, **not** ScreenCaptureKit/SCStream
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
@@ -128,7 +131,7 @@ make gui               # build + launch
 ## What not to do
 
 - Don't add `ObservableObject`/`@Published` — project is fully on `@Observable`
-- Don't introduce new third-party SPM deps without checking `Package.swift` — keep the list in `CONTRIBUTING.md` honest
+- Don't introduce new third-party SPM deps without checking `Package.swift` — keep the list under Stack honest
 - Don't widen access (`internal` → `public`) in gui code — it's a single executable target
 - Don't spawn unstructured `Task { }` when `async let` or `.task { }` fits
 - Don't log raw API keys, transcripts, or session contents — use path references
