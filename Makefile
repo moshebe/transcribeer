@@ -117,7 +117,7 @@ E2E_MODEL ?= openai_whisper-tiny
 
 e2e:
 	cd gui && swift test --filter 'TranscribeerE2ETests|SessionFormatContractTests|PipelineE2ETests'
-	cd gui && swift run TranscribeerE2E --fixtures $(PROJECT_DIR)/tests/e2e/fixtures --model $(E2E_MODEL)
+	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --model "$(E2E_MODEL)"
 
 # ── verify capture (manual E2E, needs built .app + TCC) ────────────────────
 verify-capture:
