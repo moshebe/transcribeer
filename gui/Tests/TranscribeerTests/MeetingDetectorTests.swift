@@ -237,15 +237,25 @@ struct MeetingDetectorTests {
         #expect(selected?.bundleID == "com.hnc.Discord")
     }
 
-    @Test("Slack beats Teams when both are running")
-    func slackBeatsTeams() {
-        let running: Set<String> = ["com.slack.Slack", "com.microsoft.teams2"]
+    @Test("Slack in a huddle beats Teams; Slack only open lets Teams win", arguments: [true, false])
+    func slackHuddleBeatsTeams(inHuddle: Bool) {
+        let running: Set<String> = [MeetingDetector.slackBundleID, "com.microsoft.teams2"]
+        let audio = inHuddle
+            ? [
+                ProcessAudioActivity(
+                    bundleID: "com.tinyspeck.slackmacgap.helper",
+                    isRunningInput: true,
+                    isRunningOutput: true,
+                ),
+            ]
+            : []
         let selected = MeetingDetector.selectMeetingApp(
             running: running,
             prioritizedApps: MeetingDetector.defaultMeetingApps,
             customBundleIDs: [],
+            audioActivity: audio,
         )
-        #expect(selected?.bundleID == "com.slack.Slack")
+        #expect(selected?.bundleID == (inHuddle ? MeetingDetector.slackBundleID : "com.microsoft.teams2"))
     }
 
     @Test("Teams beats Discord when both are running")

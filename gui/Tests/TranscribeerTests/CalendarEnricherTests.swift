@@ -54,6 +54,10 @@ struct CalendarEnricherTests {
         NameCase(current: "Event", currentSource: .calendar, incoming: .zoom, replaces: false),
         NameCase(current: "Old topic", currentSource: .zoom, incoming: .zoom, replaces: false),
         NameCase(current: "Event", currentSource: .calendar, incoming: .calendar, replaces: true),
+        NameCase(current: "", currentSource: nil, incoming: .slack, replaces: true),
+        NameCase(current: "Slack huddle", currentSource: .slack, incoming: .calendar, replaces: true),
+        NameCase(current: "Event", currentSource: .calendar, incoming: .slack, replaces: false),
+        NameCase(current: "Zoom topic", currentSource: .zoom, incoming: .slack, replaces: false),
     ])
     func nameReplacement(_ testCase: NameCase) {
         let result = SessionManager.shouldReplaceName(

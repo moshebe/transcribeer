@@ -260,6 +260,13 @@ enum ConfigManager {
         return cfg
     }
 
+    /// Map a stored auto-record bundle ID to its current value. Older builds
+    /// listed Slack as `com.slack.Slack`, which no Slack release uses; the real
+    /// bundle ID is `com.tinyspeck.slackmacgap`.
+    static func migratedMeetingAppBundleID(_ bundleID: String) -> String {
+        bundleID == "com.slack.Slack" ? MeetingDetector.slackBundleID : bundleID
+    }
+
     private static func applyPipeline(_ s: PipelineSection, to cfg: inout AppConfig) {
         cfg.pipelineMode = s.mode ?? cfg.pipelineMode
         cfg.meetingAutoRecord = s.meeting_auto_record ?? cfg.meetingAutoRecord
@@ -267,7 +274,7 @@ enum ConfigManager {
             cfg.meetingAutoRecordDelay = delay
         }
         if let apps = s.meeting_auto_record_apps {
-            cfg.meetingAutoRecordApps = Set(apps)
+            cfg.meetingAutoRecordApps = Set(apps.map(migratedMeetingAppBundleID))
         }
         if let maxParticipants = s.max_meeting_participants {
             cfg.maxMeetingParticipants = maxParticipants
