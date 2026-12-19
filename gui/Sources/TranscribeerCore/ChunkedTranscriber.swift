@@ -137,13 +137,15 @@ public enum ChunkedTranscriber {
     ///   2.4x is a loop, so the window is decoded again at a higher temperature.
     /// - `logProbThreshold` -1.0 and `firstTokenLogProbThreshold` -1.5: low
     ///   confidence also triggers a new decode.
-    /// - `noSpeechThreshold` 0.6: a window is skipped when the model sees no
-    ///   speech AND is not confident in its text.
+    /// - `noSpeechThreshold` 0.6: the reference value. WhisperKit 0.18 does not
+    ///   compute the no-speech probability yet (it is always 0), so this skips
+    ///   nothing today. `HallucinationFilter` measures silence in the audio instead.
     /// - `temperatureFallbackCount` 5: up to five new decodes (0.2 to 1.0).
     ///   WhisperKit keeps the last try even when it still loops, so
     ///   `HallucinationFilter` runs after it.
     /// - `skipSpecialTokens`: keeps `<|0.00|>`-style tokens out of the text.
-    /// - `suppressBlank`: no blank first token, as in reference Whisper.
+    /// - `suppressBlank` stays off: without a prefill cache WhisperKit 0.18
+    ///   never applies it, so its effect cannot be shown.
     /// - `.vad` chunking: cut windows at pauses. Silent windows are still decoded.
     public static func decodingOptions(language: String) -> DecodingOptions {
         let lang: String? = language == "auto" ? nil : language
@@ -157,7 +159,7 @@ public enum ChunkedTranscriber {
             temperatureFallbackCount: 5,
             detectLanguage: lang == nil,
             skipSpecialTokens: true,
-            suppressBlank: true,
+            suppressBlank: false,
             compressionRatioThreshold: 2.4,
             logProbThreshold: -1.0,
             firstTokenLogProbThreshold: -1.5,
@@ -180,7 +182,7 @@ public enum ChunkedTranscriber {
                         start: seg.start + chunk.offset,
                         end: seg.end + chunk.offset,
                         text: text,
-                        noSpeechProb: seg.noSpeechProb
+                        compressionRatio: seg.compressionRatio
                     )
                 }
             }
@@ -256,7 +258,7 @@ public enum ChunkedTranscriber {
                     start: Double(seg.start),
                     end: Double(seg.end),
                     text: seg.text,
-                    noSpeechProb: Double(seg.noSpeechProb)
+                    compressionRatio: Double(seg.compressionRatio)
                 )
             }
         }

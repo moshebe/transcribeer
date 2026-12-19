@@ -42,8 +42,12 @@ enum CloudTranscriptionCoordinator {
             language: cfg.language,
             onProgress: cfg.onSysProgress
         )
-        let mic = try await micSegs.map { DualSourceTranscriber.removeHallucinations($0, source: "mic") }
-        let sys = try await sysSegs.map { DualSourceTranscriber.removeHallucinations($0, source: "sys") }
+        let mic = try await micSegs.map { segs in
+            DualSourceTranscriber.removeHallucinations(segs, source: "mic", audioURL: cfg.micURL)
+        }
+        let sys = try await sysSegs.map { segs in
+            DualSourceTranscriber.removeHallucinations(segs, source: "sys", audioURL: cfg.sysURL)
+        }
         if (mic?.isEmpty ?? true) && (sys?.isEmpty ?? true) {
             throw AudioValidationError.silent(
                 url: cfg.micURL ?? cfg.sysURL ?? URL(fileURLWithPath: "/"),
@@ -76,7 +80,7 @@ enum CloudTranscriptionCoordinator {
             language: language,
             onProgress: onProgress
         )
-        return DualSourceTranscriber.removeHallucinations(segs, source: "mixed").map { seg in
+        return DualSourceTranscriber.removeHallucinations(segs, source: "mixed", audioURL: audioURL).map { seg in
             LabeledSegment(
                 start: seg.start,
                 end: seg.end,

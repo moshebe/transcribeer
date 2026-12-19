@@ -33,13 +33,15 @@ struct HallucinationFilterPipelineTests {
         var time = gapStart
         while time + 3 <= gapEnd - 30 {
             segments.append(TranscriptSegment(
-                start: time, end: time + 3, text: "Thank you for your time today.", noSpeechProb: 0.4
+                start: time, end: time + 3, text: "Thank you for your time today."
             ))
             time += 3
         }
-        segments.append(TranscriptSegment(start: gapEnd - 28, end: gapEnd - 26, text: "Thank you.", noSpeechProb: 0.93))
+        // WhisperKit 0.18 reports no no-speech score, and one copy per window
+        // has a normal compression ratio, so only the audio shows these are not speech.
+        segments.append(TranscriptSegment(start: gapEnd - 28, end: gapEnd - 26, text: "Thank you."))
         segments.append(TranscriptSegment(
-            start: gapEnd - 20, end: gapEnd - 18, text: "Subtitles by the Amara.org community", noSpeechProb: 0.4
+            start: gapEnd - 20, end: gapEnd - 18, text: "Subtitles by the Amara.org community"
         ))
         segments.append(TranscriptSegment(start: gapEnd + 0.2, end: gapEnd + 4.5, text: "Okay, back to the numbers."))
         return segments
@@ -73,7 +75,11 @@ struct HallucinationFilterPipelineTests {
                         TranscriptSegment(start: 1, end: 1.5, text: "Yes."),
                         TranscriptSegment(start: 2, end: 2.5, text: "Yes."),
                         TranscriptSegment(start: 3, end: 3.5, text: "Yes."),
-                    ],
+                    ] + (0..<4).map { idx in
+                        // A real sentence said four times over speech audio: stays.
+                        let begin = 125.2 + Double(idx) * 1.1
+                        return TranscriptSegment(start: begin, end: begin + 1, text: "Can you hear me now?")
+                    },
                     detectedLanguage: nil
                 )
             }
@@ -98,7 +104,7 @@ struct HallucinationFilterPipelineTests {
                 "Okay, back to the numbers.",
             ])
             let theirs = output.segments.filter { $0.speaker == "Them" }.map(\.text)
-            #expect(theirs == ["Yes.", "Yes.", "Yes."])
+            #expect(theirs == ["Yes.", "Yes.", "Yes."] + Array(repeating: "Can you hear me now?", count: 4))
         }
     }
 }

@@ -194,8 +194,8 @@ public enum DualSourceTranscriber {
 
         let micOutput = try await micTask
         let sysOutput = try await sysTask
-        let micSegments = micOutput.map { removeHallucinations($0.segments, source: "mic") }
-        let sysSegments = sysOutput.map { removeHallucinations($0.segments, source: "sys") }
+        let micSegments = micOutput.map { removeHallucinations($0.segments, source: "mic", audioURL: mic) }
+        let sysSegments = sysOutput.map { removeHallucinations($0.segments, source: "sys", audioURL: sys) }
         let detectedLanguage = micOutput?.detectedLanguage ?? sysOutput?.detectedLanguage
 
         // Both sources came back empty — nothing to transcribe. Surface an
@@ -338,12 +338,15 @@ public enum DualSourceTranscriber {
     }
 
     /// Run `HallucinationFilter` on one source and log what it removed.
+    /// `audioURL` is that source's audio, read only if a segment needs a
+    /// silence check. Segment times must be relative to that file.
     /// Logs counts only: AGENTS.md forbids transcript text in logs.
     public static func removeHallucinations(
         _ segments: [TranscriptSegment],
-        source: String
+        source: String,
+        audioURL: URL?
     ) -> [TranscriptSegment] {
-        let output = HallucinationFilter.apply(segments)
+        let output = HallucinationFilter.apply(segments, isSilent: AudioLevelMap.lazySilenceCheck(url: audioURL))
         let report = output.report
         if !report.isEmpty {
             logger.info(
@@ -378,7 +381,7 @@ public enum DualSourceTranscriber {
             budget,
             onProgress
         )
-        let segments = removeHallucinations(chunkedOutput.segments, source: "mixed")
+        let segments = removeHallucinations(chunkedOutput.segments, source: "mixed", audioURL: mixed)
 
         let labeled: [LabeledSegment]
         if cfg.diarization == "off" || cfg.diarization == "none" {

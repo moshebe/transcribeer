@@ -152,6 +152,30 @@ def two_source(name: str, turns: list[tuple[str, str]], max_wer: float, tmp: Pat
     (folder / "timing.json").write_text(json.dumps(timing, indent=2, sort_keys=True) + "\n")
 
 
+def speech_gap_speech(name: str, voice: str, language: str, parts: tuple[str, str], gap: float,
+                      max_wer: float, tmp: Path) -> None:
+    """One source: a sentence, `gap` seconds of digital silence, a sentence.
+
+    A gap of 30 s or more fills a whole Whisper window with silence, where the
+    model tends to loop or invent stock phrases. Nothing may appear there.
+    """
+    folder = write_fixture(
+        name,
+        {"language": language, "maxWER": max_wer, "source": f"macOS say, voice {voice}, {gap:g} s of digital silence"},
+        [("Speaker", parts[0]), ("Speaker", parts[1])],
+    )
+    frames = bytearray()
+    for index, text in enumerate(parts):
+        clip = tmp / f"{name}-{index}.wav"
+        say_wav(text, voice, clip)
+        frames.extend(read_frames(clip))
+        if index == 0:
+            frames.extend(silence(gap))
+    wav = tmp / f"{name}.wav"
+    write_wav(wav, bytes(frames))
+    to_m4a(wav, folder / "audio.m4a")
+
+
 def ivrit_sample(tmp: Path) -> None:
     source = ROOT / "test-samples" / "ivrit-ai" / "sample_30s_he.wav"
     reference = (ROOT / "test-samples" / "ivrit-ai" / "sample_30s_he.txt").read_text().split()
@@ -165,6 +189,18 @@ def ivrit_sample(tmp: Path) -> None:
         [("Speaker", " ".join(reference))],
     )
     to_m4a(source, folder / "audio.m4a")
+
+
+def he_speech_gap_speech(tmp: Path) -> None:
+    speech_gap_speech(
+        "he_speech_gap_speech",
+        "Carmit",
+        "he",
+        ("בוקר טוב, נתחיל בסקירת התקציב.", "טוב, נחזור למספרים של הרבעון."),
+        gap=30.0,
+        max_wer=0.75,
+        tmp=tmp,
+    )
 
 
 def main() -> int:
@@ -210,6 +246,7 @@ def main() -> int:
             tmp=tmp,
         )
         ivrit_sample(tmp)
+        he_speech_gap_speech(tmp)
     for path in sorted(FIXTURES.rglob("*")):
         if path.is_file():
             print(f"{path.stat().st_size:>8}  {path.relative_to(ROOT)}")

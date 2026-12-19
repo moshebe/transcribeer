@@ -275,7 +275,7 @@ enum CloudTranscriptionService {
                 start: seg.start + offset,
                 end: seg.end + offset,
                 text: trimmed,
-                noSpeechProb: seg.noSpeechProb
+                compressionRatio: seg.compressionRatio
             )
         }
     }
@@ -557,8 +557,8 @@ enum OpenAITranscription {
             let start: Double
             let end: Double
             let text: String
-            /// `no_speech_prob`: sent by `whisper-1`, absent from `gpt-4o-transcribe`.
-            let noSpeechProb: Double?
+            /// `compression_ratio`: sent by `whisper-1`, absent from `gpt-4o-transcribe`.
+            let compressionRatio: Double?
         }
     }
 
@@ -581,7 +581,7 @@ enum OpenAITranscription {
         }
         if let segs = decoded.segments, !segs.isEmpty {
             return segs.map { seg in
-                CoreSegment(start: seg.start, end: seg.end, text: seg.text, noSpeechProb: seg.noSpeechProb)
+                CoreSegment(start: seg.start, end: seg.end, text: seg.text, compressionRatio: seg.compressionRatio)
             }
         }
         // Fall back to a single segment covering the whole chunk if the model
