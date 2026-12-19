@@ -29,11 +29,6 @@ enum CloudTranscriptionService {
     /// while still parallelising a multi-chunk recording.
     private static let maxConcurrency = 3
 
-    /// Per-chunk retry policy for transient network / 429 / 5xx failures.
-    /// Retrying at chunk level keeps one blip from failing the whole
-    /// recording (the throwing task group would cancel sibling chunks).
-    private static let retryPolicy = CloudRetryPolicy()
-
     /// Chunk length (seconds). Matches `ChunkedTranscriber`. Combined with
     /// `uploadSampleRate` (16 kHz) and `uploadFormat` (AAC-LC @ 48 kbps),
     /// a 10-min chunk is ~3.6 MB on the wire — well under OpenAI's 25 MB
@@ -211,7 +206,9 @@ enum CloudTranscriptionService {
         tracker.markStarted(index)
         let segs: [CoreSegment]
         do {
-            segs = try await retryPolicy.run(
+            // Retrying at chunk level keeps one blip from failing the whole
+            // recording (the throwing task group would cancel sibling chunks).
+            segs = try await environment.retryPolicy.run(
                 onRetry: { $0.log(chunk: index, backend: ctx.backend) },
                 operation: {
                     try await transcribeChunk(
@@ -247,6 +244,9 @@ enum CloudTranscriptionService {
     // MARK: - API key resolution
 
     private static func requireAPIKey(for backend: TranscriptionBackend) throws -> String {
+        if let key = environment.apiKey {
+            return key
+        }
         if let key = KeychainHelper.getAPIKey(backend: backend.keychainKey), !key.isEmpty {
             return key
         }
@@ -502,8 +502,6 @@ final class CloudProgressTracker: @unchecked Sendable {
 /// pulling in a generated client — it's a single endpoint and the response
 /// fields we care about (`segments[].start/end/text`) are stable.
 enum OpenAITranscription {
-    private static let endpoint = URL(string: "https://api.openai.com/v1/audio/transcriptions")!
-
     static func call(
         audioURL: URL,
         model: String,
@@ -512,7 +510,7 @@ enum OpenAITranscription {
         session: URLSession = .shared
     ) async throws -> [CoreSegment] {
         let boundary = "----transcribeer-\(UUID().uuidString)"
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: CloudTranscriptionService.environment.openAIEndpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 300
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")

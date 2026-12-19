@@ -49,6 +49,10 @@ enum NotificationManager {
     /// Post a one-shot notification with `sound = .default` and a fresh UUID
     /// identifier. Used for the idempotent "transcription complete"-style alerts.
     private static func postTransient(title: String, body: String) {
+        // `UNUserNotificationCenter.current()` raises an exception in a
+        // process without an app bundle, such as `swift test` running the
+        // pipeline. The app always runs from a bundle.
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

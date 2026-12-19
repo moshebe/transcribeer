@@ -12,6 +12,7 @@ ivrit.ai fixture is converted from test-samples/ivrit-ai (see its README).
 
 from __future__ import annotations
 
+import array
 import json
 import shutil
 import subprocess
@@ -54,6 +55,18 @@ def write_wav(path: Path, frames: bytes) -> None:
         w.setsampwidth(2)
         w.setframerate(RATE)
         w.writeframes(frames)
+
+
+def mix(mic: bytes, sys_track: bytes, sys_offset_samples: int) -> bytes:
+    """Sum the two tracks on the mic timeline, clipped to 16 bits."""
+    a = array.array("h", mic)
+    b = array.array("h", sys_track)
+    out = array.array("h", a)
+    out.extend([0] * max(0, sys_offset_samples + len(b) - len(out)))
+    for i, sample in enumerate(b):
+        j = i + sys_offset_samples
+        out[j] = max(-32768, min(32767, out[j] + sample))
+    return out.tobytes()
 
 
 def to_m4a(wav: Path, m4a: Path) -> None:
@@ -126,6 +139,10 @@ def two_source(name: str, turns: list[tuple[str, str]], max_wer: float, tmp: Pat
         wav = tmp / f"{name}-{source}.wav"
         write_wav(wav, bytes(frames))
         to_m4a(wav, folder / f"audio.{source}.m4a")
+    # A real session also has the mixed recording; History reads its length.
+    mixed_wav = tmp / f"{name}-mixed.wav"
+    write_wav(mixed_wav, mix(mic, sys_track, start_bytes["Them"] // 2))
+    to_m4a(mixed_wav, folder / "audio.m4a")
     timing = {
         "micStartEpoch": MIC_EPOCH,
         "sysStartEpoch": MIC_EPOCH + SYS_START_DELAY,

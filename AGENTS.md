@@ -83,9 +83,13 @@ Log errors with `.localizedDescription`, not the full `error` object.
 - Table-driven tests via `arguments:` (see `AppStateTests`)
 - `@testable import TranscribeerApp`
 - Run: `cd gui && swift test` (or `swift test --filter <Name>`)
-- Pure-logic tests only in gui — no UI automation, no network
+- Pure-logic tests only in gui — no UI automation, no network (the one exception: `PipelineE2ETests` talks to its
+  own mock server on 127.0.0.1)
 
 E2E (`make e2e`, also `.github/workflows/e2e.yml`; no API keys, no TCC, no audio hardware):
+- Pipeline gate: `PipelineE2ETests` runs `PipelineRunner.processSession` on a session folder against
+  `MockOpenAIServer` (cloud transcription + summary via the Ollama backend) and checks `transcript.txt`,
+  `summary.md`, `description.txt`, `meta.json`, and the chunk retry path. Runs in `swift test` too.
 - Speech fixture gate: `tests/e2e/fixtures` through `DualSourceTranscriber` with `openai_whisper-tiny`,
   fails above each fixture's `maxWER`. First run downloads the model (73 MB) into `~/.transcribeer/models`.
 - One fixture: `cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --filter <name>`

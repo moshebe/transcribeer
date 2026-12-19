@@ -82,8 +82,8 @@ help:
 	@echo "  make lint           run swiftlint (requires: brew install swiftlint)"
 	@echo "  make lint-fix       auto-fix swiftlint-correctable violations"
 	@echo "  make lint-strict    run swiftlint with --strict (warnings fail)"
-	@echo "  make e2e             end-to-end gates: speech fixtures through the app's transcription"
-	@echo "                       code (downloads E2E_MODEL, $(E2E_MODEL), once)"
+	@echo "  make e2e             end-to-end gates: pipeline against a mock OpenAI server, then speech"
+	@echo "                       fixtures through the app's transcription code (downloads $(E2E_MODEL) once)"
 	@echo "  make verify-capture  manual real-audio pipeline check (needs built .app + TCC)"
 	@echo "  make dmg             build release .app then package as dist/Transcribeer-<version>.dmg"
 	@echo "  make release VERSION=x.y.z  tag + push; CI attaches DMG and opens Cask PR"
@@ -103,13 +103,16 @@ lint-strict:
 	swiftlint lint --strict --config $(PROJECT_DIR)/.swiftlint.yml
 
 # ── e2e (no API keys, no TCC, no audio hardware) ──────────────────────────────
-# Speech fixture gate: tests/e2e/fixtures through DualSourceTranscriber with a
-# small WhisperKit model, fails when a fixture's WER is above its maxWER. The
-# model lands in ~/.transcribeer/models (the app's cache) on the first run.
+# 1. Pipeline gate (PipelineE2ETests, also part of `swift test`): a session
+#    folder through PipelineRunner.processSession against a local mock of the
+#    OpenAI API (cloud transcription + summary), then the files on disk.
+# 2. Speech fixture gate: tests/e2e/fixtures through DualSourceTranscriber with
+#    a small WhisperKit model, fails when a fixture's WER is above its maxWER.
+#    The model lands in ~/.transcribeer/models (the app's cache) on first run.
 E2E_MODEL ?= openai_whisper-tiny
 
 e2e:
-	cd gui && swift test --filter TranscribeerE2ETests
+	cd gui && swift test --filter 'TranscribeerE2ETests|PipelineE2ETests'
 	cd gui && swift run TranscribeerE2E --fixtures $(PROJECT_DIR)/tests/e2e/fixtures --model $(E2E_MODEL)
 
 # ── verify capture (manual E2E, needs built .app + TCC) ────────────────────
