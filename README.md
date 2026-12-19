@@ -99,6 +99,18 @@ Each session is stored as a folder under `~/.transcribeer/sessions/` containing:
 - `transcript.txt` — full transcript with speaker labels
 - `summary.md` — LLM-generated summary
 
+### Meeting detection
+
+The app detects a meeting when the microphone is in use for 5 seconds and a supported app is in a call:
+Zoom, Slack (huddles in the desktop app), Microsoft Teams, FaceTime, Webex, Google Meet (installed as a Chrome app),
+Tuple, Around, WhatsApp and Discord.
+It then offers to record, or starts recording for the apps you select in **Settings → Auto-Record Apps**.
+
+- Zoom counts only while its meeting window process runs.
+- Slack counts only while a Slack process records the microphone and plays audio, which is a huddle.
+  Slack open, or a voice or video clip, does not count. The huddle ends when Slack stops using audio.
+- A Slack huddle in a browser is not detected as Slack.
+
 ## Configuration
 
 Config is stored at `~/.transcribeer/config.toml`:
@@ -106,7 +118,8 @@ Config is stored at `~/.transcribeer/config.toml`:
 ```toml
 [pipeline]
 mode = "record+transcribe+summarize"   # record-only | record+transcribe | record+transcribe+summarize
-zoom_auto_record = false               # auto-start when a Zoom meeting is detected
+meeting_auto_record = false            # auto-start when a meeting is detected
+meeting_auto_record_apps = ["us.zoom.xos"]  # bundle IDs allowed to auto-start
 
 [transcription]
 language = "auto"                      # auto, he, en, etc.

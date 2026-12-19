@@ -1,16 +1,17 @@
 import Foundation
 
 /// Who set a session's name. Automatic sources never overwrite the user, a
-/// calendar title wins over a Zoom topic (a personal meeting room topic says
-/// less than the event title), and a Zoom topic only names an unnamed session.
+/// calendar title wins over a meeting app's title (a personal meeting room topic
+/// says less than the event title), and a meeting app's title (Zoom topic, Slack
+/// huddle) only names an unnamed session.
 enum SessionNameSource: String, Sendable {
-    case user, calendar, zoom
+    case user, calendar, zoom, slack
 
     var rank: Int {
         switch self {
         case .user: 2
         case .calendar: 1
-        case .zoom: 0
+        case .zoom, .slack: 0
         }
     }
 }
@@ -49,7 +50,7 @@ extension SessionManager {
         with source: SessionNameSource,
     ) -> Bool {
         guard !current.isEmpty else { return true }
-        guard source != .zoom, let currentSource, currentSource != .user else { return false }
+        guard source.rank > 0, let currentSource, currentSource != .user else { return false }
         return source.rank >= currentSource.rank
     }
 
