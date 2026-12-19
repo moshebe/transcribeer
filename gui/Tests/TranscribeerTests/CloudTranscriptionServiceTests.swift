@@ -30,6 +30,20 @@ struct CloudTranscriptionServiceTests {
         #expect(segments[1].text == " world.")
     }
 
+    @Test("OpenAI: whisper-1 no_speech_prob reaches the segment; gpt-4o leaves it nil")
+    func openAINoSpeechProb() throws {
+        let json = #"""
+        {
+            "segments": [
+                { "start": 0.0, "end": 2.0, "text": " Thank you.", "no_speech_prob": 0.91 },
+                { "start": 2.0, "end": 4.0, "text": " Hello" }
+            ]
+        }
+        """#
+        let segments = try OpenAITranscription.parseResponse(Data(json.utf8))
+        #expect(segments.map(\.noSpeechProb) == [0.91, nil])
+    }
+
     @Test("OpenAI fallback: text-only response becomes a single segment")
     func openAIFlatTextFallback() throws {
         // Some `gpt-4o-transcribe` calls return only `text` + `duration`

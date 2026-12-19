@@ -129,6 +129,43 @@ public enum ChunkedTranscriber {
         return TranscriptionOutput(segments: segments, detectedLanguage: detected)
     }
 
+    /// Whisper decoding options for meeting audio.
+    ///
+    /// The quality thresholds are the reference Whisper values. They are set
+    /// here on purpose, so a WhisperKit upgrade cannot change them quietly:
+    /// - `compressionRatioThreshold` 2.4: text that gzip shrinks more than
+    ///   2.4x is a loop, so the window is decoded again at a higher temperature.
+    /// - `logProbThreshold` -1.0 and `firstTokenLogProbThreshold` -1.5: low
+    ///   confidence also triggers a new decode.
+    /// - `noSpeechThreshold` 0.6: a window is skipped when the model sees no
+    ///   speech AND is not confident in its text.
+    /// - `temperatureFallbackCount` 5: up to five new decodes (0.2 to 1.0).
+    ///   WhisperKit keeps the last try even when it still loops, so
+    ///   `HallucinationFilter` runs after it.
+    /// - `skipSpecialTokens`: keeps `<|0.00|>`-style tokens out of the text.
+    /// - `suppressBlank`: no blank first token, as in reference Whisper.
+    /// - `.vad` chunking: cut windows at pauses. Silent windows are still decoded.
+    public static func decodingOptions(language: String) -> DecodingOptions {
+        let lang: String? = language == "auto" ? nil : language
+        // With the default prefill prompt, WhisperKit only detects the language
+        // when asked to. Otherwise a nil language falls back to English.
+        return DecodingOptions(
+            verbose: false,
+            language: lang,
+            temperature: 0,
+            temperatureIncrementOnFallback: 0.2,
+            temperatureFallbackCount: 5,
+            detectLanguage: lang == nil,
+            skipSpecialTokens: true,
+            suppressBlank: true,
+            compressionRatioThreshold: 2.4,
+            logProbThreshold: -1.0,
+            firstTokenLogProbThreshold: -1.5,
+            noSpeechThreshold: 0.6,
+            chunkingStrategy: .vad
+        )
+    }
+
     /// Merge per-chunk results into a single sorted segment array.
     /// Public for unit testing without WhisperKit.
     public static func mergeChunkResults(
@@ -142,7 +179,8 @@ public enum ChunkedTranscriber {
                     return TranscriptSegment(
                         start: seg.start + chunk.offset,
                         end: seg.end + chunk.offset,
-                        text: text
+                        text: text,
+                        noSpeechProb: seg.noSpeechProb
                     )
                 }
             }
@@ -207,15 +245,7 @@ public enum ChunkedTranscriber {
         kit: WhisperKit,
         language: String
     ) async throws -> ChunkOutput {
-        let lang: String? = language == "auto" ? nil : language
-        // With the default prefill prompt, WhisperKit only detects the language
-        // when asked to. Otherwise a nil language falls back to English.
-        let options = DecodingOptions(
-            verbose: false,
-            language: lang,
-            detectLanguage: lang == nil,
-            chunkingStrategy: .vad
-        )
+        let options = decodingOptions(language: language)
         let results: [TranscriptionResult] = try await kit.transcribe(
             audioPath: url.path,
             decodeOptions: options
@@ -225,7 +255,8 @@ public enum ChunkedTranscriber {
                 TranscriptSegment(
                     start: Double(seg.start),
                     end: Double(seg.end),
-                    text: seg.text
+                    text: seg.text,
+                    noSpeechProb: Double(seg.noSpeechProb)
                 )
             }
         }
