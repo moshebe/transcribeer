@@ -30,11 +30,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         ShellEnvironment.load()
         NotificationManager.setup()
         UNUserNotificationCenter.current().delegate = self
+        SilentAudioWatcher.removeLeftoverNotifications()
         logger.info("startup complete")
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         GlobalHotkeyManager.shared.unregisterAll()
+        SilentAudioWatcher.removeLeftoverNotifications()
     }
 
     // MARK: - Global hotkey

@@ -29,8 +29,18 @@ public final class DualAudioRecorder: @unchecked Sendable {
     public var outputDeviceID: AudioDeviceID?
     public var echoCancellation: Bool = false
 
-    public init(sessionDir: URL) {
+    /// Signal activity of each stream, for the live silent-audio warning.
+    public let micActivity: SignalActivityMonitor
+    public let sysActivity: SignalActivityMonitor
+
+    public init(
+        sessionDir: URL,
+        micActivity: SignalActivityMonitor = SignalActivityMonitor(),
+        sysActivity: SignalActivityMonitor = SignalActivityMonitor()
+    ) {
         self.sessionDir = sessionDir
+        self.micActivity = micActivity
+        self.sysActivity = sysActivity
         stateLock = OSAllocatedUnfairLock(uncheckedState: State(
             mic: SourceTrackWriter(url: sessionDir.appendingPathComponent("audio.mic.caf")),
             sys: SourceTrackWriter(url: sessionDir.appendingPathComponent("audio.sys.caf"))
@@ -66,14 +76,19 @@ public final class DualAudioRecorder: @unchecked Sendable {
             throw MicCaptureError(err)
         }
 
+        micActivity.arm()
+        sysActivity.arm()
+
         micTask = Task { [self] in
             for await captured in micStream {
+                micActivity.observe(captured.buffer, generation: captured.generation)
                 writeMic(captured.buffer, generation: captured.generation)
             }
         }
 
         sysTask = Task { [self] in
             for await captured in sysStreams.systemAudio {
+                sysActivity.observe(captured.buffer, generation: captured.generation)
                 writeSys(captured.buffer, generation: captured.generation)
             }
         }
@@ -81,6 +96,8 @@ public final class DualAudioRecorder: @unchecked Sendable {
 
     /// Stop captures, close files, and return timing metadata.
     public func stop() async -> TimingMetadata {
+        micActivity.disarm()
+        sysActivity.disarm()
         micCapture.finishStream()
         sysCapture.finishStream()
 
