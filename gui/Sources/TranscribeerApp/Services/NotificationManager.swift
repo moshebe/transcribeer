@@ -21,14 +21,14 @@ enum NotificationManager {
 
     /// Map a notification response to an intent.
     ///
-    /// A click on the notification body starts a recording only for the
-    /// meeting-detected prompt. Status notifications ("Transcription complete",
-    /// errors) and the countdown (recording is already queued) do nothing.
+    /// Each action counts only in the category that owns it. A click on the
+    /// notification body starts a recording only for the meeting-detected
+    /// prompt. Status notifications ("Transcription complete", errors) and
+    /// the countdown body (recording is already queued) do nothing.
     static func intent(actionIdentifier: String, categoryIdentifier: String) -> ResponseIntent {
-        switch actionIdentifier {
-        case cancelAutoRecordAction: .cancelAutoRecord
-        case recordAction: .record
-        case UNNotificationDefaultActionIdentifier where categoryIdentifier == meetingCategory: .record
+        switch (categoryIdentifier, actionIdentifier) {
+        case (meetingCategory, recordAction), (meetingCategory, UNNotificationDefaultActionIdentifier): .record
+        case (meetingCountdownCategory, cancelAutoRecordAction): .cancelAutoRecord
         default: .none
         }
     }

@@ -19,6 +19,10 @@ struct NotificationResponseIntentTests {
             // Status notifications ("Transcription complete", errors) have no
             // category. A body click must never start a recording.
             (UNNotificationDefaultActionIdentifier, "", .none),
+            // An action in a category that does not own it does nothing.
+            (Notifications.recordAction, "", .none),
+            (Notifications.recordAction, Notifications.meetingCountdownCategory, .none),
+            (Notifications.cancelAutoRecordAction, Notifications.meetingCategory, .none),
         ]
     )
     func intent(action: String, category: String, expected: NotificationManager.ResponseIntent) {
