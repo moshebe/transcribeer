@@ -23,6 +23,9 @@ enum AppBuild {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     var onRecord: (() -> Void)?
     var onCancelAutoRecord: (() -> Void)?
+    /// Completion actions from notifications. They wait here until the scene
+    /// installs its handler, so an early click is not lost.
+    let completions = PendingDelivery<CompletionAction>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         logger.info("applicationDidFinishLaunching")
@@ -96,11 +99,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         defer { completionHandler() }
         let intent = NotificationManager.intent(
             actionIdentifier: response.actionIdentifier,
-            categoryIdentifier: response.notification.request.content.categoryIdentifier
+            categoryIdentifier: response.notification.request.content.categoryIdentifier,
+            userInfo: response.notification.request.content.userInfo
         )
         switch intent {
         case .record: onRecord?()
         case .cancelAutoRecord: onCancelAutoRecord?()
+        case .completion(let action): completions.deliver(action)
         case .none: break
         }
     }

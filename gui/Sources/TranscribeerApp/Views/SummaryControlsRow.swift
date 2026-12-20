@@ -10,6 +10,8 @@ struct SummaryControlsRow: View {
     let modelOptions: [SummaryModelOption]
     let isBusy: Bool
     let summaryStartedAt: Date?
+    /// Current summary Markdown. Copied as is by the Copy button.
+    let summaryText: String
 
     @Binding var selectedProfile: String
     @Binding var selectedModel: SummaryModelOption?
@@ -22,6 +24,12 @@ struct SummaryControlsRow: View {
             profilePicker
             modelPicker
             if isBusy { timerBadge } else { focusField }
+            CopyButton(
+                title: "Copy",
+                text: { summaryText },
+                isDisabled: isBusy || summaryText.isEmpty,
+                help: "Copy the summary as Markdown",
+            )
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)

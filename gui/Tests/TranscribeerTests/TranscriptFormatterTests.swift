@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 import TranscribeerCore
 @testable import TranscribeerApp
@@ -138,5 +139,31 @@ struct TranscriptFormatterTests {
     func rtlHandlesEmpty() {
         #expect(!TextDirection.containsRightToLeft(""))
         #expect(!TextDirection.containsRightToLeft("... 12:34 !!!"))
+    }
+}
+
+struct ParagraphDirectionTests {
+    @Test(
+        "Each paragraph gets the direction of its dominant script",
+        arguments: [
+            ("שלום עולם", LayoutDirection.rightToLeft),
+            ("مرحبا بالعالم", .rightToLeft),
+            ("Hello world", .leftToRight),
+            // Hebrew prose with English product names stays RTL.
+            ("זה הבדיקה של DataDog ו-PagerDuty במערכת", .rightToLeft),
+            // English prose with one Hebrew word stays LTR.
+            ("Discussing the שלום incident in production today", .leftToRight),
+            // Tie: the first letter decides.
+            ("שלום Test", .rightToLeft),
+            ("Test שלום", .leftToRight),
+            // No letters: LTR.
+            ("", .leftToRight),
+            ("... 12:34 !!!", .leftToRight),
+            // Leading digits and punctuation do not decide.
+            ("1. שלום עולם טוב", .rightToLeft),
+        ]
+    )
+    func direction(text: String, expected: LayoutDirection) {
+        #expect(TextDirection.paragraphDirection(text) == expected)
     }
 }

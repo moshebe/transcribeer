@@ -111,7 +111,7 @@ private struct TranscriptRow: View {
     /// which occurrence within the line's text gets the active accent.
     let activeOccurrence: Int?
 
-    private var isRTL: Bool { TextDirection.containsRightToLeft(line.text) }
+    private var isRTL: Bool { TextDirection.paragraphDirection(line.text) == .rightToLeft }
     private var direction: LayoutDirection { isRTL ? .rightToLeft : .leftToRight }
     // Always `.leading` — the `\.layoutDirection` env on the Text already
     // flips leading→right for RTL. Using `.trailing` under an RTL env would
@@ -221,23 +221,39 @@ private struct TranscriptRow: View {
 /// wrapping only flip when the surrounding `layoutDirection` is RTL —
 /// otherwise a Hebrew sentence reads as if glued together backwards.
 ///
-/// Policy: any single strong RTL character in the input flips the whole
-/// block to RTL. Mixed content (Hebrew prose with embedded English
-/// product names, code identifiers, etc.) is the common case and should
-/// always render RTL; pure-Latin text stays LTR.
+/// `containsRightToLeft`: any single strong RTL character flips the whole
+/// block to RTL. The summary view uses it, because it renders one block.
+/// `paragraphDirection`: the dominant script decides. The transcript uses it
+/// for each line, so an English line with one Hebrew word stays LTR.
 enum TextDirection {
+    /// Natural direction of one paragraph: the script with more letters wins.
+    ///
+    /// A Hebrew paragraph with a few English product names is RTL. An English
+    /// paragraph with one Hebrew word is LTR. On a tie the first letter
+    /// decides. Text without letters (numbers, punctuation) is LTR.
+    static func paragraphDirection(_ text: String) -> LayoutDirection {
+        var rtl = 0
+        var ltr = 0
+        var firstStrong: LayoutDirection?
+        for character in text where character.isLetter {
+            let isRTLLetter = character.unicodeScalars.contains { isRightToLeft($0.value) }
+            if isRTLLetter { rtl += 1 } else { ltr += 1 }
+            if firstStrong == nil { firstStrong = isRTLLetter ? .rightToLeft : .leftToRight }
+        }
+        if rtl != ltr { return rtl > ltr ? .rightToLeft : .leftToRight }
+        return firstStrong ?? .leftToRight
+    }
+
+    private static func isRightToLeft(_ value: UInt32) -> Bool {
+        (0x0590...0x08FF).contains(value)
+            || (0xFB1D...0xFDFF).contains(value)
+            || (0xFE70...0xFEFF).contains(value)
+    }
+
     /// Returns `true` if `text` contains any Unicode strong right-to-left
     /// character. Covers Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan,
     /// Mandaic — all of `U+0590…U+08FF` — plus Arabic presentation forms.
     static func containsRightToLeft(_ text: String) -> Bool {
-        for scalar in text.unicodeScalars {
-            let value = scalar.value
-            if (0x0590...0x08FF).contains(value)
-                || (0xFB1D...0xFDFF).contains(value)
-                || (0xFE70...0xFEFF).contains(value) {
-                return true
-            }
-        }
-        return false
+        text.unicodeScalars.contains { isRightToLeft($0.value) }
     }
 }

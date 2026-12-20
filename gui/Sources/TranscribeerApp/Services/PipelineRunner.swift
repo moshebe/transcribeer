@@ -579,7 +579,7 @@ final class PipelineRunner {
         if showDone {
             setProcessingState(.done(sessionPath: session.path))
         }
-        NotificationManager.notifyDone(sessionName: SessionManager.displayName(session))
+        NotificationManager.notifyDone(sessionName: SessionManager.displayName(session), sessionPath: session.path)
         Task {
             await IntegrationDispatcher.dispatch(session: session, config: config)
         }

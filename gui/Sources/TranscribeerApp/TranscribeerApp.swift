@@ -59,6 +59,7 @@ struct TranscribeerApp: App {
     @State private var autoRecordCountdown: AutoRecordCountdown?
     @State private var resourceGovernor = ResourceGovernor()
     @State private var onboardingState = OnboardingState()
+    @State var historyFocus = HistoryFocus()
     /// Timestamp of the most recent auto-stop triggered by a meeting-ended
     /// detection. Used to suppress detector flicker that would otherwise
     /// spawn a second session dir seconds after the first one stopped.
@@ -101,7 +102,7 @@ struct TranscribeerApp: App {
         }
 
         Window("Recording History", id: "history") {
-            HistoryView(config: $config, runner: runner)
+            HistoryView(config: $config, runner: runner, focus: historyFocus)
         }
         .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 900, height: 600)
@@ -197,8 +198,11 @@ struct TranscribeerApp: App {
 
         case .done(let path):
             Text("✓ Done")
-            Button("📁 Open Session") {
-                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            Button("Open Session") {
+                performCompletion(.primary(sessionPath: path))
+            }
+            Button("Show in Finder") {
+                performCompletion(.secondary(sessionPath: path))
             }
             Divider()
             Button("Start Recording") {
@@ -228,7 +232,7 @@ struct TranscribeerApp: App {
         Button("Quit") { NSApp.terminate(nil) }
     }
 
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openWindow) var openWindow
 
     // MARK: - Lifecycle
 
@@ -278,6 +282,9 @@ struct TranscribeerApp: App {
                 NotificationManager.cancelMeetingNotification()
                 runner.startRecording(config: ConfigManager.load())
             }
+        }
+        appDelegate.completions.setHandler { action in
+            Task { @MainActor in performCompletion(action) }
         }
         appDelegate.onCancelAutoRecord = {
             Task { @MainActor in
@@ -586,5 +593,22 @@ extension TranscribeerApp {
         default:
             break
         }
+    }
+}
+
+// MARK: - Completion actions
+
+extension TranscribeerApp {
+    /// Run a menu bar or notification action on a finished session.
+    @MainActor
+    func performCompletion(_ action: CompletionAction) {
+        action.perform(
+            focus: historyFocus,
+            openHistoryWindow: {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: "history")
+            },
+            reveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+        )
     }
 }
