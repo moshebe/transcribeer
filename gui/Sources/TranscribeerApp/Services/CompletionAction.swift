@@ -72,12 +72,18 @@ enum SessionSearch {
     /// session content matched (`hasContentHit`). The title rule is the
     /// History search rule: ignores case and diacritics.
     static func matches(name: String, query: String, hasContentHit: Bool = false) -> Bool {
-        HistorySearchFolding.normalizedQuery(query) == nil || hasContentHit || HistorySearchService.matchesTitle(name, query: query)
+        HistorySearchFolding.normalizedQuery(query) == nil
+            || hasContentHit
+            || HistorySearchService.matchesTitle(name, query: query)
     }
 
     /// The search text to use when the app jumps to the session called `name`.
     /// An active filter that hides the session is cleared. Otherwise it stays.
-    static func searchText(_ current: String, keepingVisible name: String, hasContentHit: Bool = false) -> String {
+    static func searchText(
+        _ current: String,
+        keepingVisible name: String,
+        hasContentHit: Bool = false,
+    ) -> String {
         matches(name: name, query: current, hasContentHit: hasContentHit) ? current : ""
     }
 }
