@@ -6,6 +6,9 @@ import WhisperKit
 struct SessionDetailView: View {
     let session: Session
     let detail: SessionDetail
+    /// Set when the user opened this session from a History search result:
+    /// the find bar starts with the query on the tab that holds the match.
+    var findRequest: FindRequest?
     let profiles: [String]
     let runner: PipelineRunner
     /// Used to seed the summary model picker with the app-wide default and
@@ -173,6 +176,7 @@ struct SessionDetailView: View {
     /// Reset per-session editable state. Called on first load and whenever
     /// the selected session changes so nothing leaks between sessions.
     private func syncFields() {
+        defer { applyFindRequest() }
         name = detail.name
         notes = detail.notes
         summaryFocus = ""
@@ -587,6 +591,14 @@ private extension SessionDetailView {
 
 // MARK: - SessionDetailView: find (⌘F)
 
+extension SessionDetailView {
+    /// Find-bar start state for a session opened from a History search result.
+    struct FindRequest: Equatable {
+        let query: String
+        let tab: Tab
+    }
+}
+
 private extension SessionDetailView {
     @ViewBuilder
     var findBar: some View {
@@ -603,6 +615,15 @@ private extension SessionDetailView {
             )
             .padding(12)
         }
+    }
+
+    /// Starts the find bar from a History search result. Does not take focus
+    /// away from the sidebar list.
+    func applyFindRequest() {
+        guard let findRequest else { return }
+        activeTab = findRequest.tab
+        findQuery = findRequest.query
+        findVisible = true
     }
 
     func openFind() {
@@ -658,42 +679,6 @@ private extension SessionDetailView {
         let locations = transcriptMatchLocations(in: lines)
         guard !locations.isEmpty else { return nil }
         return locations[clampedIndex(locations.count)]
-    }
-}
-
-// MARK: - SessionStatusToast
-
-/// Floating pill shown at the bottom of the session detail view for
-/// transient status messages (export success, errors, etc.).
-/// Extracted to keep `SessionDetailView`'s body line count within limits.
-private struct SessionStatusToast: View {
-    @Binding var statusText: String
-
-    private var isError: Bool {
-        let lower = statusText.lowercased()
-        return lower.contains("failed") || lower.contains("error")
-    }
-
-    var body: some View {
-        if !statusText.isEmpty {
-            HStack(spacing: 8) {
-                Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(isError ? .red : .green)
-                Text(statusText)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.primary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(.separator.opacity(0.3), lineWidth: 1),
-            )
-            .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
-            .padding(.bottom, 20)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
     }
 }
 
