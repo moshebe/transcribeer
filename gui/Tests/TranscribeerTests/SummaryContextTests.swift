@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TranscribeerSessions
 @testable import TranscribeerApp
 
 struct SummaryContextTests {

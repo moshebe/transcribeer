@@ -1,5 +1,6 @@
 import Foundation
 import TranscribeerCore
+import TranscribeerSessions
 
 /// How well a transcript matches a fixture's expected text.
 ///

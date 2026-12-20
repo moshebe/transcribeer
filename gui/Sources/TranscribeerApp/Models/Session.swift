@@ -1,6 +1,6 @@
-import AVFoundation
 import Foundation
 import TranscribeerCore
+import TranscribeerSessions
 
 /// Represents a single recording session directory.
 struct Session: Identifiable, Equatable {
@@ -30,109 +30,6 @@ struct Session: Identifiable, Equatable {
     /// same cases as `startedAt` and also while a recording is still in
     /// progress.
     let endedAt: Date?
-}
-
-/// A single meeting participant observed during a recording session.
-///
-/// Persisted as one entry in `meta.json`'s `participants` array. The flags
-/// reflect whether the participant was **ever** seen with that role during
-/// the meeting — they are OR-ed across observations, never cleared.
-struct SessionParticipant: Equatable, Sendable {
-    let name: String
-    let firstSeenAt: Date
-    let lastSeenAt: Date
-    let isMe: Bool
-    let isHost: Bool
-    let isCoHost: Bool
-    let isGuest: Bool
-
-    /// Build a new participant observed right now. Convenience for the
-    /// recorder — both timestamps collapse to `observedAt`.
-    init(
-        name: String,
-        observedAt: Date,
-        isMe: Bool = false,
-        isHost: Bool = false,
-        isCoHost: Bool = false,
-        isGuest: Bool = false,
-    ) {
-        self.init(
-            name: name,
-            firstSeenAt: observedAt,
-            lastSeenAt: observedAt,
-            isMe: isMe,
-            isHost: isHost,
-            isCoHost: isCoHost,
-            isGuest: isGuest,
-        )
-    }
-
-    init(
-        name: String,
-        firstSeenAt: Date,
-        lastSeenAt: Date,
-        isMe: Bool,
-        isHost: Bool,
-        isCoHost: Bool,
-        isGuest: Bool,
-    ) {
-        self.name = name
-        self.firstSeenAt = firstSeenAt
-        self.lastSeenAt = lastSeenAt
-        self.isMe = isMe
-        self.isHost = isHost
-        self.isCoHost = isCoHost
-        self.isGuest = isGuest
-    }
-
-    /// Merge a newer observation into this record:
-    /// - keep the earlier `firstSeenAt`,
-    /// - take the later `lastSeenAt`,
-    /// - OR-accumulate role flags (host/guest/me/co-host never "downgrade").
-    func merged(with observation: Self) -> Self {
-        Self(
-            name: name,
-            firstSeenAt: min(firstSeenAt, observation.firstSeenAt),
-            lastSeenAt: max(lastSeenAt, observation.lastSeenAt),
-            isMe: isMe || observation.isMe,
-            isHost: isHost || observation.isHost,
-            isCoHost: isCoHost || observation.isCoHost,
-            isGuest: isGuest || observation.isGuest,
-        )
-    }
-
-    // MARK: - meta.json (de)serialization
-
-    init?(dict: [String: Any]) {
-        guard let name = dict["name"] as? String, !name.isEmpty else { return nil }
-        let formatter = SessionManager.isoFormatter
-        let firstSeen = (dict["firstSeenAt"] as? String).flatMap(formatter.date(from:))
-        let lastSeen = (dict["lastSeenAt"] as? String).flatMap(formatter.date(from:))
-        // A participant without timestamps isn't useful for history ordering
-        // — skip it rather than silently fabricating `.distantPast`.
-        guard let firstSeen, let lastSeen else { return nil }
-        self.init(
-            name: name,
-            firstSeenAt: firstSeen,
-            lastSeenAt: lastSeen,
-            isMe: dict["isMe"] as? Bool ?? false,
-            isHost: dict["isHost"] as? Bool ?? false,
-            isCoHost: dict["isCoHost"] as? Bool ?? false,
-            isGuest: dict["isGuest"] as? Bool ?? false,
-        )
-    }
-
-    func dict(using formatter: ISO8601DateFormatter) -> [String: Any] {
-        [
-            "name": name,
-            "firstSeenAt": formatter.string(from: firstSeenAt),
-            "lastSeenAt": formatter.string(from: lastSeenAt),
-            "isMe": isMe,
-            "isHost": isHost,
-            "isCoHost": isCoHost,
-            "isGuest": isGuest,
-        ]
-    }
 }
 
 /// Detailed data for a selected session.
@@ -259,7 +156,7 @@ enum SessionManager {
             audioURL: audio,
             language: meta["language"] as? String,
             detectedLanguage: meta["detected_language"] as? String,
-            participants: decodeParticipants(meta["participants"]),
+            participants: SessionFiles.participants(from: meta),
             transcriptionUsage: (meta["transcription_meta"] as? [String: Any])
                 .flatMap(PipelineUsage.init(dict:)),
             summarizationUsage: (meta["summarization_meta"] as? [String: Any])
@@ -270,11 +167,7 @@ enum SessionManager {
     // MARK: - Meta
 
     static func readMeta(_ dir: URL) -> [String: Any] {
-        let path = dir.appendingPathComponent("meta.json")
-        guard let data = try? Data(contentsOf: path),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return [:] }
-        return json
+        SessionFiles.readMeta(dir)
     }
 
     static func writeMeta(_ dir: URL, _ data: [String: Any]) {
@@ -335,7 +228,7 @@ enum SessionManager {
         observed: [SessionParticipant],
     ) -> [SessionParticipant] {
         var data = readMeta(dir)
-        let existing = decodeParticipants(data["participants"])
+        let existing = SessionFiles.participants(from: data)
         let merged = mergeParticipants(existing: existing, observed: observed)
         if merged == existing { return merged }
         data["participants"] = merged.map(encodeParticipant)
@@ -367,12 +260,7 @@ enum SessionManager {
 
     /// Meeting participants observed while `dir` was recorded.
     static func participants(_ dir: URL) -> [SessionParticipant] {
-        decodeParticipants(readMeta(dir)["participants"])
-    }
-
-    private static func decodeParticipants(_ raw: Any?) -> [SessionParticipant] {
-        guard let array = raw as? [[String: Any]] else { return [] }
-        return array.compactMap(SessionParticipant.init(dict:))
+        SessionFiles.participants(from: readMeta(dir))
     }
 
     private static func encodeParticipant(_ participant: SessionParticipant) -> [String: Any] {
@@ -421,12 +309,7 @@ enum SessionManager {
     /// Raw audio length in seconds, used to rederive transcription cost from
     /// the price-per-minute catalog. `nil` when no audio file is present.
     static func audioDurationSeconds(in dir: URL) -> Double? {
-        guard let url = audioURL(in: dir),
-              let file = try? AVAudioFile(forReading: url)
-        else { return nil }
-        let sampleRate = file.fileFormat.sampleRate
-        guard sampleRate > 0 else { return nil }
-        return Double(file.length) / sampleRate
+        SessionFiles.audioDurationSeconds(in: dir)
     }
 
     static func displayName(_ dir: URL) -> String {
@@ -512,43 +395,27 @@ enum SessionManager {
         return fmt
     }()
 
-    /// ISO-8601 with fractional seconds — matches what Foundation's
-    /// `ISO8601DateFormatter` produces by default and round-trips cleanly.
-    /// ISO-8601 formatter shared with `SessionParticipant` encoding so all
-    /// dates written to `meta.json` round-trip against the same parser.
-    static let isoFormatter: ISO8601DateFormatter = {
-        let fmt = ISO8601DateFormatter()
-        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fmt
-    }()
+    /// ISO-8601 with fractional seconds, shared with the MCP server's reader
+    /// (`SessionFiles`) so all dates in `meta.json` round-trip the same way.
+    static var isoFormatter: ISO8601DateFormatter { SessionFiles.isoFormatter }
 
-    /// Accept ISO-8601 strings either with or without fractional seconds so
-    /// manually-edited meta.json entries still parse.
     private static func parseDate(_ raw: Any?) -> Date? {
-        guard let string = raw as? String, !string.isEmpty else { return nil }
-        if let date = isoFormatter.date(from: string) { return date }
-        let fallback = ISO8601DateFormatter()
-        fallback.formatOptions = [.withInternetDateTime]
-        return fallback.date(from: string)
+        SessionFiles.parseDate(raw)
     }
 
     private static func creationDate(of dir: URL) -> Date {
-        (try? dir.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+        SessionFiles.creationDate(of: dir)
     }
 
     /// Locate the audio file in a session directory (M4A preferred, WAV fallback).
     static func audioURL(in dir: URL) -> URL? {
-        ["audio.m4a", "audio.wav"]
-            .lazy
-            .map(dir.appendingPathComponent)
-            .first { FileManager.default.fileExists(atPath: $0.path) }
+        SessionFiles.audioURL(in: dir)
     }
 
-    /// Audio duration using AVAudioFile — works for any Core Audio format.
+    /// Audio duration as `M:SS`, or "—" without readable audio.
     private static func audioDuration(_ dir: URL) -> String {
-        guard let url = audioURL(in: dir),
-              let file = try? AVAudioFile(forReading: url) else { return "—" }
-        let seconds = Int(Double(file.length) / file.fileFormat.sampleRate)
+        guard let duration = SessionFiles.audioDurationSeconds(in: dir) else { return "—" }
+        let seconds = Int(duration)
         let m = seconds / 60
         let s = seconds % 60
         return String(format: "%d:%02d", m, s)

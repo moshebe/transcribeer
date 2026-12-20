@@ -1,5 +1,6 @@
 import SwiftUI
 import TranscribeerCore
+import TranscribeerSessions
 
 /// Renders a parsed transcript as a stack of speaker rows with clickable
 /// timestamps. Tapping a timestamp seeks the session's audio player.
