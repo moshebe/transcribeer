@@ -6,7 +6,9 @@ let package = Package(
     platforms: [.macOS(.v15)],
     dependencies: [
         .package(url: "https://github.com/dduan/TOMLDecoder.git", from: "0.2.2"),
-        .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.18.0"),
+        // WhisperKit and SpeakerKit ship in the Argmax open-source SDK (renamed from
+        // WhisperKit in 1.0). 1.x needs Swift tools 6.2 for its manifest.
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.2.0"),
         // Pinned: upstream main now needs Swift tools 6.3. Move the pin when the
         // toolchain moves.
         .package(url: "https://github.com/bensyverson/LLM.git", revision: "ab24edcc514a6f9a55471eb28f2f1f7e77576354"),
@@ -33,8 +35,8 @@ let package = Package(
             name: "TranscribeerCore",
             dependencies: [
                 "TOMLDecoder",
-                .product(name: "WhisperKit", package: "WhisperKit"),
-                .product(name: "SpeakerKit", package: "WhisperKit"),
+                .product(name: "WhisperKit", package: "argmax-oss-swift"),
+                .product(name: "SpeakerKit", package: "argmax-oss-swift"),
                 .product(name: "LLM", package: "LLM"),
             ],
             path: "Sources/TranscribeerCore",
@@ -60,7 +62,7 @@ let package = Package(
             dependencies: [
                 "TranscribeerCore",
                 .product(name: "CaptureCore", package: "capture"),
-                .product(name: "WhisperKit", package: "WhisperKit"),
+                .product(name: "WhisperKit", package: "argmax-oss-swift"),
             ],
             path: "Sources/TranscribeerE2E",
             swiftSettings: [.swiftLanguageMode(.v5)]
