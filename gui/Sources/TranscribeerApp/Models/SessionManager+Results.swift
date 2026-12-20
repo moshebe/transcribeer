@@ -1,4 +1,7 @@
 import Foundation
+import os.log
+
+private let resultsLogger = Logger(subsystem: "com.transcribeer", category: "session-results")
 
 /// A pipeline stage that produces a result the user can lose: the transcript
 /// or the summary. Each stage owns a set of files and `meta.json` keys that a
@@ -115,76 +118,88 @@ extension SessionManager {
     /// - `meta`: `meta.json` key → value; `nil` removes the key. Stage keys
     ///   not given keep their value.
     ///
-    /// Also clears a recorded failure of `stage`.
+    /// Also clears a recorded failure of `stage`. All or nothing: on an I/O
+    /// error every step is undone and the error is thrown.
     static func commitResult(
         _ stage: PipelineStage,
         in dir: URL,
         files: [String: String],
         meta: [String: Any?],
+        fileOps: SessionFileOps = .live,
     ) throws {
         let fm = FileManager.default
-        // Write the new content first, so an I/O error leaves everything as it was.
-        var staged: [(temp: URL, dest: URL)] = []
-        do {
-            for (name, text) in files.sorted(by: { $0.key < $1.key }) {
-                let temp = dir.appendingPathComponent(".\(name).new")
-                try text.write(to: temp, atomically: true, encoding: .utf8)
-                staged.append((temp, dir.appendingPathComponent(name)))
-            }
-        } catch {
-            for item in staged { try? fm.removeItem(at: item.temp) }
-            throw error
-        }
-
-        var data = readMeta(dir)
-        if fm.fileExists(atPath: dir.appendingPathComponent(stage.resultFile).path) {
-            try movePrevious(stage, in: dir, meta: data)
-        }
-        for name in stage.files {
-            try? fm.removeItem(at: dir.appendingPathComponent(name))
-        }
-        for item in staged {
-            try fm.moveItem(at: item.temp, to: item.dest)
-        }
-
+        let current = readMeta(dir)
+        var updated = current
         for (key, value) in meta {
-            data[key] = value
+            updated[key] = value
         }
-        if failure(in: data)?.stage == stage {
-            data.removeValue(forKey: failureKey)
+        if failure(in: updated)?.stage == stage {
+            updated.removeValue(forKey: failureKey)
         }
-        writeMeta(dir, data)
+        let metaData = try serializedMeta(updated)
+        let hasResult = fm.fileExists(atPath: dir.appendingPathComponent(stage.resultFile).path)
+
+        try SessionFileTransaction.run(in: dir, ops: fileOps) { txn in
+            // Everything new is written before anything existing moves.
+            var staged: [(URL, URL)] = []
+            for (name, text) in files.sorted(by: { $0.key < $1.key }) {
+                staged.append((try txn.stage(Data(text.utf8), as: "new-\(name)"), dir.appendingPathComponent(name)))
+            }
+            let stageMeta = try serializedMeta(current.filter { stage.metaKeys.contains($0.key) })
+
+            if hasResult {
+                let previous = previousDir(dir)
+                try fm.createDirectory(at: previous, withIntermediateDirectories: true)
+                for url in previousFiles(stage, in: dir) {
+                    try txn.move(url, to: txn.work.appendingPathComponent("old-\(url.lastPathComponent)"))
+                }
+                try txn.overwrite(previous.appendingPathComponent(stageMetaFile(stage)), with: stageMeta)
+                for name in stage.files {
+                    try txn.moveIfPresent(dir.appendingPathComponent(name), to: previous.appendingPathComponent(name))
+                }
+            } else {
+                // Stale stage files without a result (e.g. a lone description).
+                for name in stage.files {
+                    try txn.moveIfPresent(
+                        dir.appendingPathComponent(name),
+                        to: txn.work.appendingPathComponent("stale-\(name)"),
+                    )
+                }
+            }
+            for (temp, dest) in staged {
+                try txn.move(temp, to: dest)
+            }
+            try txn.overwrite(dir.appendingPathComponent("meta.json"), with: metaData)
+        }
     }
 
     /// Swap the current result of `stage` with its previous version, so a
-    /// second restore undoes the first.
-    static func restorePrevious(_ stage: PipelineStage, in dir: URL) throws {
+    /// second restore undoes the first. All or nothing, like `commitResult`.
+    static func restorePrevious(_ stage: PipelineStage, in dir: URL, fileOps: SessionFileOps = .live) throws {
         guard hasPrevious(stage, in: dir) else { throw SessionResultError.noPreviousVersion }
-        let fm = FileManager.default
         let previous = previousDir(dir)
-        let swap = previous.appendingPathComponent(".swap", isDirectory: true)
-        try? fm.removeItem(at: swap)
-        try fm.createDirectory(at: swap, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: swap) }
-
-        // Current → swap, previous → current, swap → previous.
-        for name in stage.files {
-            try moveIfPresent(dir.appendingPathComponent(name), to: swap.appendingPathComponent(name))
-        }
-        for name in stage.files {
-            try moveIfPresent(previous.appendingPathComponent(name), to: dir.appendingPathComponent(name))
-        }
-        for name in stage.files {
-            try moveIfPresent(swap.appendingPathComponent(name), to: previous.appendingPathComponent(name))
-        }
-
         var data = readMeta(dir)
         let stored = readStageMeta(stage, in: dir)
-        try writeStageMeta(stage, in: dir, values: data)
+        let currentStageMeta = try serializedMeta(data.filter { stage.metaKeys.contains($0.key) })
         for key in stage.metaKeys {
             data[key] = stored[key]
         }
-        writeMeta(dir, data)
+        let metaData = try serializedMeta(data)
+
+        try SessionFileTransaction.run(in: dir, ops: fileOps) { txn in
+            // Current → work, previous → current, work → previous.
+            for name in stage.files {
+                try txn.moveIfPresent(dir.appendingPathComponent(name), to: txn.work.appendingPathComponent(name))
+            }
+            for name in stage.files {
+                try txn.moveIfPresent(previous.appendingPathComponent(name), to: dir.appendingPathComponent(name))
+            }
+            for name in stage.files {
+                try txn.moveIfPresent(txn.work.appendingPathComponent(name), to: previous.appendingPathComponent(name))
+            }
+            try txn.overwrite(previous.appendingPathComponent(stageMetaFile(stage)), with: currentStageMeta)
+            try txn.overwrite(dir.appendingPathComponent("meta.json"), with: metaData)
+        }
     }
 
     /// Delete the previous version of `stage`, e.g. when the current
@@ -198,7 +213,7 @@ extension SessionManager {
     /// Files that hold the previous version of `stage`, if any.
     static func previousFiles(_ stage: PipelineStage, in dir: URL) -> [URL] {
         let previous = previousDir(dir)
-        return (stage.files + ["\(stage.rawValue).json"])
+        return (stage.files + [stageMetaFile(stage)])
             .map(previous.appendingPathComponent)
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -215,46 +230,43 @@ extension SessionManager {
         (meta[failureKey] as? [String: Any]).flatMap(SessionFailure.init(dict:))
     }
 
+    /// Best effort: a failure record that can't be written is logged.
     static func recordFailure(_ dir: URL, _ failure: SessionFailure) {
         var data = readMeta(dir)
         data[failureKey] = failure.dict()
-        writeMeta(dir, data)
+        saveMeta(dir, data)
     }
 
     static func clearFailure(_ dir: URL) {
         var data = readMeta(dir)
         guard data.removeValue(forKey: failureKey) != nil else { return }
-        writeMeta(dir, data)
+        saveMeta(dir, data)
     }
 
     // MARK: Helpers
 
-    private static func movePrevious(_ stage: PipelineStage, in dir: URL, meta: [String: Any]) throws {
-        let previous = previousDir(dir)
-        try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: true)
-        discardPrevious(stage, in: dir)
-        for name in stage.files {
-            try moveIfPresent(dir.appendingPathComponent(name), to: previous.appendingPathComponent(name))
+    private static func saveMeta(_ dir: URL, _ data: [String: Any]) {
+        do {
+            try SessionFileOps.live.write(serializedMeta(data), dir.appendingPathComponent("meta.json"))
+        } catch {
+            resultsLogger.error("meta.json write failed: \(error.localizedDescription, privacy: .public)")
         }
-        try writeStageMeta(stage, in: dir, values: meta)
     }
 
-    private static func moveIfPresent(_ source: URL, to dest: URL) throws {
-        guard FileManager.default.fileExists(atPath: source.path) else { return }
-        try FileManager.default.moveItem(at: source, to: dest)
+    /// Same encoding as `writeMeta`, but throws instead of dropping the write.
+    static func serializedMeta(_ data: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    private static func stageMetaFile(_ stage: PipelineStage) -> String {
+        "\(stage.rawValue).json"
     }
 
     private static func readStageMeta(_ stage: PipelineStage, in dir: URL) -> [String: Any] {
-        let url = previousDir(dir).appendingPathComponent("\(stage.rawValue).json")
+        let url = previousDir(dir).appendingPathComponent(stageMetaFile(stage))
         guard let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [:] }
         return json
-    }
-
-    private static func writeStageMeta(_ stage: PipelineStage, in dir: URL, values: [String: Any]) throws {
-        let subset = values.filter { stage.metaKeys.contains($0.key) }
-        let data = try JSONSerialization.data(withJSONObject: subset, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: previousDir(dir).appendingPathComponent("\(stage.rawValue).json"), options: .atomic)
     }
 }
