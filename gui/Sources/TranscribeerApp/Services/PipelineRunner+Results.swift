@@ -21,7 +21,11 @@ enum PipelineResultError: LocalizedError {
 extension PipelineRunner {
     /// Commit a finished transcription: `transcript.txt`, the language
     /// fields and `transcription_meta`.
+    ///
+    /// Checks for cancellation first: the transcriber can return a result
+    /// after the user pressed Stop, and that result must not replace anything.
     func commitTranscript(_ text: String, session: URL, config: AppConfig, startedAt: Date) throws {
+        try Task.checkCancellation()
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PipelineResultError.emptyTranscript
         }
@@ -94,8 +98,17 @@ extension PipelineRunner {
             usage: tokenUsage,
             duration: Date().timeIntervalSince(startedAt),
         )
-        var files = ["summary.md": accumulated]
-        if let description = try await SessionDescriptionWriter.generate(summary: accumulated, config: config) {
+        let description = try await SessionDescriptionWriter.generate(summary: accumulated, config: config)
+        try commitSummary(accumulated, description: description, usage: usage, session: session)
+        return accumulated
+    }
+
+    /// Commit `summary.md`, `description.txt` and `summarization_meta`
+    /// together. Checks for cancellation first, like `commitTranscript`.
+    func commitSummary(_ summary: String, description: String?, usage: PipelineUsage, session: URL) throws {
+        try Task.checkCancellation()
+        var files = ["summary.md": summary]
+        if let description {
             files["description.txt"] = description
         }
         try SessionManager.commitResult(
@@ -104,7 +117,6 @@ extension PipelineRunner {
             files: files,
             meta: ["summarization_meta": usage.dict()],
         )
-        return accumulated
     }
 
     /// Record a failed history run on the session, unless it was cancelled.

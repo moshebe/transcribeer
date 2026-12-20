@@ -188,4 +188,37 @@ struct SessionResultHistoryTests {
         #expect(files.map(\.lastPathComponent) == ["transcript.txt", "transcription.json"])
         #expect(files.allSatisfy { $0.deletingLastPathComponent().lastPathComponent == SessionManager.previousFolder })
     }
+
+    @Test("A run cancelled after its result arrived commits nothing", arguments: PipelineStage.allCases)
+    func lateCancelCommitsNothing(stage: PipelineStage) async throws {
+        let session = try Self.makeSession()
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+        let runner = PipelineRunner()
+        let usage = PipelineUsage(
+            backend: "openai",
+            model: "m",
+            inputTokens: nil,
+            outputTokens: nil,
+            audioSeconds: nil,
+            costUSD: nil,
+            durationSeconds: 1,
+            completedAt: Date(),
+        )
+
+        // Main-actor tasks start only when the test suspends, so the cancel
+        // lands before the commit runs.
+        let commit = Task { @MainActor in
+            switch stage {
+            case .transcription:
+                try runner.commitTranscript("new", session: session, config: AppConfig(), startedAt: Date())
+            case .summarization:
+                try runner.commitSummary("new", description: "d", usage: usage, session: session)
+            }
+        }
+        commit.cancel()
+
+        await #expect(throws: CancellationError.self) { try await commit.value }
+        #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent(stage.resultFile).path))
+        #expect(SessionManager.readMeta(session).isEmpty)
+    }
 }
