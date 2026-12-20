@@ -32,6 +32,20 @@ APP_STAMP    = $(PROJECT_DIR)/gui/.build/.build-dev.stamp
 # errSecInternalComponent.
 APP_UNSIGNED_BACKUP = $(PROJECT_DIR)/gui/.build/TranscribeerApp.unsigned
 
+# SwiftPM resource bundles (e.g. swift-transformers_Hub.bundle, which WhisperKit
+# needs to load a tokenizer). Each module's generated `Bundle.module` accessor
+# looks in Contents/Resources and calls fatalError when the bundle is missing,
+# so they must ship inside the .app.
+SPM_BUNDLES_DIR = gui/.build/release
+COPY_SPM_BUNDLES = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
+		[ -d "$$b" ] || continue; \
+		rm -rf "$(APP_RESOURCES)/$${b\#\#*/}"; \
+		ditto "$$b" "$(APP_RESOURCES)/$${b\#\#*/}"; \
+	done
+SPM_BUNDLES_PRESENT = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
+		[ ! -d "$$b" ] || [ -d "$(APP_RESOURCES)/$${b\#\#*/}" ] || exit 1; \
+	done
+
 # Side-by-side dev variant: distinct bundle id so it can run alongside a
 # normally-installed Transcribeer without conflicting over the menu bar slot
 # or the launch-agent socket. MenuBarIcon shows a small orange "D" badge at
@@ -379,6 +393,7 @@ build-dev: gui-build
 	@if [ -f $(APP_STAMP) ] && [ -d $(APP_BUNDLE) ] \
 		&& cmp -s gui/.build/release/TranscribeerApp $(APP_UNSIGNED_BACKUP) \
 		&& cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist \
+		&& ( $(SPM_BUNDLES_PRESENT) ) \
 		&& [ ! $(APP_ENTITLEMENTS) -nt $(APP_STAMP) ] \
 		&& { [ ! -f assets/logo.png ] || [ ! assets/logo.png -nt $(APP_STAMP) ]; }; then \
 		echo "✓ app bundle up to date: $(APP_BUNDLE)"; \
@@ -417,6 +432,7 @@ build-dev: gui-build
 		iconutil --convert icns --output $(APP_RESOURCES)/AppIcon.icns "$$iconset_dir"; \
 		rm -rf "$$iconset_root"; \
 	fi; \
+	$(COPY_SPM_BUNDLES); \
 	codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) --options runtime $(APP_BUNDLE) 2>/dev/null || \
 	  codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) $(APP_BUNDLE); \
 	touch $(APP_STAMP); \
@@ -434,6 +450,7 @@ build-release: gui-build-release
 	mv -f $(APP_MACOS)/TranscribeerApp.new $(APP_MACOS)/TranscribeerApp; \
 	cp gui/.build/release/TranscribeerApp $(APP_UNSIGNED_BACKUP); \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
+	$(COPY_SPM_BUNDLES); \
 	codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) --options runtime $(APP_BUNDLE) 2>/dev/null || \
 	  codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) $(APP_BUNDLE); \
 	touch $(APP_STAMP); \
