@@ -17,12 +17,12 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 
 - **Dual-source audio capture** — records microphone and system audio separately via Core Audio process tap + AVAudioEngine, then mixes to a single timeline
 - **On-device transcription** — [WhisperKit](https://github.com/argmaxinc/WhisperKit) (CoreML, Apple Silicon optimized), Hebrew and multilingual
+- **Other transcription backends** — Apple SpeechAnalyzer, or cloud transcription with OpenAI or Gemini (`[transcription] backend`)
 - **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/WhisperKit) (Pyannote, on-device)
 - **LLM summarization** — Ollama (local), OpenAI, Anthropic, or Gemini (via Google Cloud ADC)
 - **Streaming summaries** — live markdown preview as the LLM generates output
 - **Custom summary profiles** — swap in a different prompt per session without touching config
 - **Native SwiftUI menubar app** — start/stop recording from the menu bar, session browser, settings UI
-- **CLI** — scriptable pipeline (`record`, `transcribe`, `summarize`, `run`)
 - **Obsidian plugin** — auto-imports sessions into your vault as notes
 - **AI assistants (MCP)** — a read-only MCP server lets Claude Desktop, Claude Code or Cursor answer questions about your meetings
 
@@ -35,7 +35,6 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 | Diarization | [SpeakerKit](https://github.com/argmaxinc/WhisperKit) (Pyannote, on-device) |
 | Summarization | [Ollama](https://ollama.ai) (local), [OpenAI](https://openai.com), [Anthropic](https://anthropic.com), [Gemini](https://cloud.google.com/vertex-ai) |
 | GUI | Native SwiftUI menubar app |
-| CLI | Swift + [ArgumentParser](https://github.com/apple/swift-argument-parser) (legacy, not built by default) |
 | Credentials | macOS Keychain (API keys stored securely per-service) |
 
 ## Requirements
@@ -75,18 +74,20 @@ make dev        # builds GUI, registers as a launch agent
 
 ## Auto-start on Login
 
-Open **System Settings → General → Login Items** and add `Transcribeer.app` — from `~/Applications` if built from source, `/Applications` if installed via brew/DMG — or enable it in the app's Settings panel once launched.
+Open **System Settings → General → Login Items** and add `Transcribeer.app` — from `~/Applications` if built from source, `/Applications` if installed via brew/DMG. The app has no login setting of its own.
 
 ## First Run
 
 On first launch macOS will prompt for **Microphone** and **System Audio Recording** permissions. Both are required to capture both sides of a call. System Audio Recording can be enabled in **System Settings → Privacy & Security → System Audio Recording**.
+
+Calendar access is optional. The app asks for it only if you turn on the calendar enricher in Settings.
 
 On first transcription, WhisperKit and SpeakerKit models (~1.5 GB total) are downloaded automatically to `~/.transcribeer/models/`. This is a one-time download.
 
 ## GUI
 
 ```bash
-make gui        # build release + launch the menubar app
+make gui        # build the dev bundle (with DEV badge) + launch the menubar app
 make logs       # stream live logs
 ```
 
@@ -123,6 +124,7 @@ meeting_auto_record = false            # auto-start when a meeting is detected
 meeting_auto_record_apps = ["us.zoom.xos"]  # bundle IDs allowed to auto-start
 
 [transcription]
+backend = "whisperkit"                  # whisperkit | speech_analyzer | openai | gemini
 language = "auto"                      # auto, he, en, etc.
 model = "openai_whisper-large-v3_turbo"
 diarization = "pyannote"              # pyannote | none
@@ -132,7 +134,7 @@ num_speakers = 0                      # 0 = auto-detect
 backend = "ollama"                    # ollama | openai | anthropic | gemini
 model = "llama3"
 ollama_host = "http://localhost:11434"
-prompt_on_stop = true
+prompt_on_stop = false
 
 [paths]
 sessions_dir = "~/.transcribeer/sessions"
@@ -140,7 +142,7 @@ sessions_dir = "~/.transcribeer/sessions"
 [audio]
 input_device_uid = ""                  # empty = system default microphone
 output_device_uid = ""                 # empty = system default output
-aec = true                             # echo cancellation
+aec = false                            # echo cancellation
 self_label = "You"
 other_label = "Them"
 diarize_mic_multiuser = false          # run speaker diarization on mic track
@@ -166,9 +168,7 @@ Summarize this meeting as a concise standup update:
 EOF
 ```
 
-Use with `--profile standup` in the CLI, or select in the menubar app's Profile menu.
-
-- **Menubar**: click **Profile** in the menu during or after a recording and type the profile name
+Select the profile with the **Profile** picker in the summary controls of a session in History.
 
 ## Obsidian Plugin
 

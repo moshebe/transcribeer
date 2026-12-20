@@ -1,5 +1,11 @@
 # Phase 3 — Resource Optimization
 
+Status (checked 2026-12-20): shipped in v0.2.0 as direct commits `cd05e60` and `c42af51`, except Track 3.3.
+- Track 3.1 (`ResourceGovernor`): done. `Services/ResourceGovernor.swift`.
+- Track 3.2 (idle unload): done. `idleUnloadMinutes`, with the timer in `TranscriptionService`.
+- Track 3.3 (pre-flight RAM check): not found in the code. No `os_proc_available_memory` call exists.
+- Track 3.4 (banner): done. `Views/ResourceStatusBanner.swift`.
+
 Goals: the laptop must never freeze. Transcription must throttle itself
 under thermal pressure, low memory, low power, and on lower-tier chips.
 Idle models must free their weights.

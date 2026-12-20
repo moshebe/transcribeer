@@ -1,6 +1,15 @@
 # Calendar enricher and meeting context
 
-Status: PR 1 done and tested. Branch: `feat/calendar-enricher`.
+
+
+Status (checked 2026-12-20):
+- PR 1 is merged: #41, in v0.3.0.
+- PR 2 (export frontmatter, "Match calendar event" action, session detail row) is not done. The code has no such action,
+  and the notes exporter does not write the calendar event.
+- PR 3 is partly done. #37 (v0.3.0) added `SummaryContext`, which sends the title, the Zoom participants and the notes
+  to the summarizer. The calendar attendees do not feed it, and there is no `MeetingContext`, no 1:1 speaker label
+  and no Whisper prompt.
+- The design discussion is issue #40, which is still open.
 
 ## Goal
 

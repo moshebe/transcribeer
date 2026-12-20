@@ -32,6 +32,21 @@ can be handed to an agent with minimal context transfer.
 | 4 | SRT/VTT + global hotkey + post-recording prompt + integrations | [phase-4-ux-polish.md](phase-4-ux-polish.md) |
 | 5 (deferred) | Map-reduce summarization + silence removal + dictation | [phase-5-followups.md](phase-5-followups.md) |
 
+## Status
+
+Checked 2026-12-20 against `origin/main`. Phases 1 to 4 shipped in v0.2.0 as direct commits, not as pull requests.
+Details are at the top of each phase file.
+
+| Phase | Status |
+|-------|--------|
+| 1 Distribution | Done. The Hebrew models are hosted on HuggingFace, not on GitHub Releases. |
+| 2 Onboarding | Done |
+| 3 Resource optimization | Done, except Track 3.3 (pre-flight RAM check) |
+| 4 UX polish | Done, except Track 4.1: the SRT/VTT toggles exist, but nothing writes the files |
+| 5 Follow-ups | Not started |
+
+The calendar enricher plan has its own status in [calendar-enricher.md](calendar-enricher.md).
+
 ## Locked-in decisions
 
 - **Homebrew**: rewrite as a **Cask** under `Casks/` subdir in the existing

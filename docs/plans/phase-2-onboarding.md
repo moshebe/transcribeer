@@ -1,5 +1,10 @@
 # Phase 2 — Onboarding & Language Routing
 
+Status (checked 2026-12-20): shipped in v0.2.0 as direct commits `cd05e60` and `c42af51`, not as pull requests.
+- Track 2.1 (wizard): done. `gui/Sources/TranscribeerApp/Views/Onboarding/`.
+- Track 2.2 (language routing): done. `hebrewWhisperModel` and `englishWhisperModel` in `Models/Config.swift`.
+- Track 2.3 (auto-detect UX): done. `Views/DetectedLanguageChip.swift`, and auto language detection in #27 (v0.3.0).
+
 Goals: first-run wizard that gets a non-technical user from install to first
 successful recording in <5 minutes, including Hebrew model download and
 permission grants. Existing users get the same wizard on first launch after
