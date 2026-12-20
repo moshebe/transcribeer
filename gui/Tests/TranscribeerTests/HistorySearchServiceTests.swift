@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TranscribeerCore
 @testable import TranscribeerApp
 
 @Suite("HistorySearchService")
@@ -204,7 +205,7 @@ struct HistorySearchServiceTests {
             try sandbox.rewrite(
                 target,
                 file: "transcript.txt",
-                text: "hello pineapple",
+                text: "[00:00 -> 00:04] You: hello pineapple",
                 modified: Date().addingTimeInterval(120),
             )
             #expect(try await service.search(query: "pineapple", in: [target])[target.id] != nil)
@@ -245,6 +246,40 @@ struct HistorySearchServiceTests {
         }
     }
 
+    @Test
+    func hiddenTokensAndSpeakerLabelsAreNotIndexed() async throws {
+        try await withSandbox { sandbox in
+            let target = try sandbox.session(
+                "a",
+                transcript: "[00:00 -> 00:04] Speaker 1: <|he|><|transcribe|> hello there",
+            )
+            let service = HistorySearchService()
+            #expect(try await service.search(query: "transcribe", in: [target]).isEmpty)
+            #expect(try await service.search(query: "Speaker", in: [target]).isEmpty)
+            let hit = try #require(try await service.search(query: "hello", in: [target])[target.id])
+            #expect(hit.snippet.plainText == "hello there")
+        }
+    }
+
+    /// Everything the transcript tab can find must be found by History, and
+    /// the other way round, on the Python-era pinned session.
+    @Test
+    func pinnedPythonSessionMatchesWhatTheTranscriptTabShows() async throws {
+        let pinned = E2EPaths.sessions.appendingPathComponent("v0.1-python", isDirectory: true)
+        let text = try String(contentsOf: pinned.appendingPathComponent("transcript.txt"), encoding: .utf8)
+        let target = HistorySearchTarget(id: pinned.path, path: pinned)
+        let service = HistorySearchService()
+        let shown = TranscriptFormatter.parse(text).map(\.text).joined(separator: " ")
+        #expect(!shown.contains("<|"))
+        for query in ["בוקר", "נתחיל עם", "כן"] {
+            #expect(TextMatcher.count(of: query, in: shown) > 0)
+            #expect(try await service.search(query: query, in: [target])[target.id]?.field == .transcript)
+        }
+        for hidden in ["transcribe", "<|he|>"] {
+            #expect(try await service.search(query: hidden, in: [target]).isEmpty)
+        }
+    }
+
     // MARK: - Cancel
 
     @Test
@@ -275,15 +310,15 @@ struct HistorySearchServiceTests {
     // MARK: - Performance guard
 
     @Test
-    func manyLargeSessionsStayWithinGenerousBudget() async throws {
+    func manySessionsBuildOnceAndStayWithinGenerousBudget() async throws {
         try await withSandbox { sandbox in
             let line = "[00:00 -> 00:04] You: the quarterly roadmap review covers hiring and infrastructure costs\n"
-            let body = String(repeating: line, count: 1_500)
-            let targets = try (0..<300).map { index in
+            let body = String(repeating: line, count: 300)
+            let targets = try (0..<60).map { index in
                 try sandbox.session(
                     "s\(index)",
                     summary: "- summary \(index)",
-                    transcript: index == 299 ? body + "[09:00 -> 09:04] You: zebracrossing\n" : body,
+                    transcript: index == 59 ? body + "[09:00 -> 09:04] You: zebracrossing\n" : body,
                 )
             }
             let service = HistorySearchService()
@@ -291,14 +326,16 @@ struct HistorySearchServiceTests {
             let start = ContinuousClock.now
             let hits = try await service.search(query: "zebracrossing", in: targets)
             let coldTime = ContinuousClock.now - start
-            #expect(hits.keys.sorted() == [targets[299].id])
+            #expect(hits.keys.sorted() == [targets[59].id])
 
             let warmStart = ContinuousClock.now
             _ = try await service.search(query: "roadmap", in: targets)
             let warmTime = ContinuousClock.now - warmStart
 
-            #expect(await service.indexBuildCount == 300)
-            // Budgets are ~20x the typical time on a laptop, so a slow CI runner passes.
+            #expect(await service.indexBuildCount == 60)
+            // Light on purpose: it proves the cache (one build per session, none
+            // on the second query) and gives only a very loose time bound, so
+            // it cannot starve timing tests that run in parallel.
             #expect(coldTime < .seconds(60))
             #expect(warmTime < .seconds(10))
         }

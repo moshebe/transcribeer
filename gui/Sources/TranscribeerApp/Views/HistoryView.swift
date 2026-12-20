@@ -553,6 +553,8 @@ struct HistoryView: View {
                 },
                 onSaveNotes: { newNotes in
                     SessionManager.setNotes(session.path, newNotes)
+                    // Re-run an open search so a stale notes snippet goes away.
+                    sessionsRevision += 1
                 },
                 onTranscribe: { request in
                     transcribe(session: session, request: request)

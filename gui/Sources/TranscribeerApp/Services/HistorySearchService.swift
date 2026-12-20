@@ -1,5 +1,6 @@
 import Foundation
 import os
+import TranscribeerCore
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "history-search")
 
@@ -92,7 +93,7 @@ enum HistorySearchFolding {
 actor HistorySearchService {
     /// Snippet size limits, in characters.
     struct SnippetLimits: Sendable {
-        var before = 40
+        var before = 12
         var after = 80
     }
 
@@ -230,12 +231,12 @@ actor HistorySearchService {
         for batch in stride(from: 0, to: stale.count, by: width * 2) {
             try Task.checkCancellation()
             let slice = stale[batch..<min(batch + width * 2, stale.count)]
-            let built = await withTaskGroup(of: (String, Entry).self) { group in
+            let built = try await withThrowingTaskGroup(of: (String, Entry).self) { group in
                 for (target, fingerprint) in slice {
-                    group.addTask { (target.id, Self.buildEntry(for: target.path, fingerprint: fingerprint)) }
+                    group.addTask { (target.id, try Self.buildEntry(for: target.path, fingerprint: fingerprint)) }
                 }
                 var result: [String: Entry] = [:]
-                for await (id, entry) in group { result[id] = entry }
+                for try await (id, entry) in group { result[id] = entry }
                 return result
             }
             index.merge(built) { _, new in new }
@@ -256,21 +257,22 @@ actor HistorySearchService {
         return values?.contentModificationDate
     }
 
-    private static func buildEntry(for dir: URL, fingerprint: Fingerprint) -> Entry {
+    private static func buildEntry(for dir: URL, fingerprint: Fingerprint) throws -> Entry {
+        try Task.checkCancellation()
         let meta = SessionManager.readMeta(dir)
         let participants = (meta["participants"] as? [[String: Any]] ?? [])
             .compactMap { $0["name"] as? String }
         let notes = meta["notes"] as? String ?? ""
+        try Task.checkCancellation()
         let summary = readText(dir.appendingPathComponent("summary.md"))
+        try Task.checkCancellation()
         let transcript = readText(dir.appendingPathComponent("transcript.txt"))
 
         var fields = [FieldText](repeating: .empty, count: HistorySearchField.allCases.count)
         fields[HistorySearchField.participants.rawValue] = FieldText(lines: participants)
         fields[HistorySearchField.notes.rawValue] = FieldText(lines: lines(of: notes))
         fields[HistorySearchField.summary.rawValue] = FieldText(lines: lines(of: summary))
-        fields[HistorySearchField.transcript.rawValue] = FieldText(
-            lines: lines(of: transcript).map(stripTimestamp),
-        )
+        fields[HistorySearchField.transcript.rawValue] = FieldText(lines: transcriptTexts(transcript))
         return Entry(fingerprint: fingerprint, fields: fields)
     }
 
@@ -288,10 +290,14 @@ actor HistorySearchService {
         text.components(separatedBy: .newlines).filter { !$0.allSatisfy(\.isWhitespace) }
     }
 
-    /// `[00:15 -> 01:12] You: text` → `You: text`. Times are not content.
-    private static func stripTimestamp(_ line: String) -> String {
-        guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { return line }
-        return String(line[line.index(after: close)...]).trimmingCharacters(in: .whitespaces)
+    /// The text the transcript tab shows and its find bar searches: one entry
+    /// per parsed segment, without timestamp, speaker label or hidden tokens
+    /// such as `<|transcribe|>`. Same parser as the view, so a hit always
+    /// has a match in the tab.
+    static func transcriptTexts(_ transcript: String) -> [String] {
+        TranscriptFormatter.parse(transcript)
+            .map { $0.text.components(separatedBy: .newlines).joined(separator: " ") }
+            .filter { !$0.allSatisfy(\.isWhitespace) }
     }
 }
 
