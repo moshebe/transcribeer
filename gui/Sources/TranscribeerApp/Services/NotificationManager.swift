@@ -12,6 +12,10 @@ enum NotificationManager {
     /// Silent-audio warnings during a recording. No actions: a click on one
     /// must not start or stop a recording.
     static let silentAudioCategory = "SILENT_AUDIO_WARNING"
+    /// "Transcription complete". Carries the session path in `userInfo`.
+    static let sessionDoneCategory = "SESSION_DONE"
+    static let showInFinderAction = "show_in_finder"
+    static let sessionPathKey = "sessionPath"
 
     // MARK: - Response routing
 
@@ -19,6 +23,7 @@ enum NotificationManager {
     enum ResponseIntent: Equatable {
         case record
         case cancelAutoRecord
+        case completion(CompletionAction)
         case none
     }
 
@@ -28,8 +33,24 @@ enum NotificationManager {
     /// notification body starts a recording only for the meeting-detected
     /// prompt. Status notifications ("Transcription complete", errors) and
     /// the countdown body (recording is already queued) do nothing.
-    static func intent(actionIdentifier: String, categoryIdentifier: String) -> ResponseIntent {
-        switch (categoryIdentifier, actionIdentifier) {
+    ///
+    /// A click on "Transcription complete" opens the session in History. Its
+    /// "Show in Finder" button reveals the folder. Both need the session path
+    /// in `userInfo`; without it they do nothing.
+    static func intent(
+        actionIdentifier: String,
+        categoryIdentifier: String,
+        userInfo: [AnyHashable: Any] = [:]
+    ) -> ResponseIntent {
+        if categoryIdentifier == sessionDoneCategory {
+            guard let path = userInfo[sessionPathKey] as? String, !path.isEmpty else { return .none }
+            switch actionIdentifier {
+            case UNNotificationDefaultActionIdentifier: return .completion(.primary(sessionPath: path))
+            case showInFinderAction: return .completion(.secondary(sessionPath: path))
+            default: return .none
+            }
+        }
+        return switch (categoryIdentifier, actionIdentifier) {
         case (meetingCategory, recordAction), (meetingCategory, UNNotificationDefaultActionIdentifier): .record
         case (meetingCountdownCategory, cancelAutoRecordAction): .cancelAutoRecord
         // Arrives during a recording; only the notification itself is shown.
@@ -57,7 +78,19 @@ enum NotificationManager {
             options: [.destructive, .foreground]
         )
 
+        let showInFinder = UNNotificationAction(
+            identifier: showInFinderAction,
+            title: "Show in Finder",
+            options: []
+        )
+
         center.setNotificationCategories([
+            UNNotificationCategory(
+                identifier: sessionDoneCategory,
+                actions: [showInFinder],
+                intentIdentifiers: [],
+                options: []
+            ),
             UNNotificationCategory(
                 identifier: meetingCategory,
                 actions: [startAction, dismissAction],
@@ -83,12 +116,19 @@ enum NotificationManager {
 
     /// Post a one-shot notification with `sound = .default` and a fresh UUID
     /// identifier. Used for the idempotent "transcription complete"-style alerts.
-    private static func postTransient(title: String, body: String) {
+    private static func postTransient(
+        title: String,
+        body: String,
+        category: String? = nil,
+        userInfo: [String: String] = [:]
+    ) {
         guard canUseNotificationCenter else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
+        if let category { content.categoryIdentifier = category }
+        content.userInfo = userInfo
         UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
@@ -96,8 +136,13 @@ enum NotificationManager {
         ))
     }
 
-    static func notifyDone(sessionName: String) {
-        postTransient(title: "Transcription complete", body: "Session saved: \(sessionName)")
+    static func notifyDone(sessionName: String, sessionPath: String) {
+        postTransient(
+            title: "Transcription complete",
+            body: "Session saved: \(sessionName)",
+            category: sessionDoneCategory,
+            userInfo: [sessionPathKey: sessionPath]
+        )
     }
 
     static func notifyError(_ message: String) {

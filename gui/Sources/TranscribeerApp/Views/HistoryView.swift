@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 struct HistoryView: View {
     @Binding var config: AppConfig
     let runner: PipelineRunner
+    /// Sessions other parts of the app ask this window to select.
+    let focus: HistoryFocus
 
     @State private var sessions: [Session] = []
     @State private var selectedSessionIDs: Set<String> = []
@@ -66,6 +68,10 @@ struct HistoryView: View {
             refresh()
             profiles = PromptProfileManager.listProfiles()
             DockVisibility.windowDidAppear()
+            applyFocusRequest()
+        }
+        .onChange(of: focus.pendingSessionPath) { _, _ in
+            applyFocusRequest()
         }
         .task(id: config.transcriptionBackend) { await refreshTranscriptionAvailability() }
         .onDisappear {
@@ -100,6 +106,16 @@ struct HistoryView: View {
         ) { _ in
             profiles = PromptProfileManager.listProfiles()
         }
+    }
+
+    /// Select the session another part of the app asked for (menu bar item,
+    /// notification). Refreshes first, so a session that just finished shows up.
+    private func applyFocusRequest() {
+        guard let path = focus.take() else { return }
+        refresh()
+        guard sessions.contains(where: { $0.id == path }) else { return }
+        selectedSessionIDs = [path]
+        loadDetail(sessionID: path)
     }
 
     /// Shared handler for the transcribing/summarizing-session observers.

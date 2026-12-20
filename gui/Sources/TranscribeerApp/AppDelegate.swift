@@ -23,6 +23,7 @@ enum AppBuild {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     var onRecord: (() -> Void)?
     var onCancelAutoRecord: (() -> Void)?
+    var onCompletion: ((CompletionAction) -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         logger.info("applicationDidFinishLaunching")
@@ -96,11 +97,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         defer { completionHandler() }
         let intent = NotificationManager.intent(
             actionIdentifier: response.actionIdentifier,
-            categoryIdentifier: response.notification.request.content.categoryIdentifier
+            categoryIdentifier: response.notification.request.content.categoryIdentifier,
+            userInfo: response.notification.request.content.userInfo
         )
         switch intent {
         case .record: onRecord?()
         case .cancelAutoRecord: onCancelAutoRecord?()
+        case .completion(let action): onCompletion?(action)
         case .none: break
         }
     }
