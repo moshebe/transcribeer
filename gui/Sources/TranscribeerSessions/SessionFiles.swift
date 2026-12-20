@@ -1,0 +1,73 @@
+import AVFoundation
+import Foundation
+
+/// Read helpers for one session folder: `meta.json`, dates, audio.
+///
+/// The app (`SessionManager`) and the MCP server share these, so both read
+/// the same fields the same way. Writers stay in the app.
+public enum SessionFiles {
+    public static let metaFile = "meta.json"
+    public static let transcriptFile = "transcript.txt"
+    public static let summaryFile = "summary.md"
+    public static let descriptionFile = "description.txt"
+    public static let audioFiles = ["audio.m4a", "audio.wav"]
+
+    /// `meta.json` as a dictionary. Empty when the file is missing or not a
+    /// JSON object, so a damaged file never hides the session.
+    public static func readMeta(_ dir: URL) -> [String: Any] {
+        let path = dir.appendingPathComponent(metaFile)
+        guard let data = try? Data(contentsOf: path),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return [:] }
+        return json
+    }
+
+    /// ISO-8601 with fractional seconds. Every date in `meta.json` is written
+    /// with this formatter.
+    public static let isoFormatter: ISO8601DateFormatter = {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fmt
+    }()
+
+    private static let isoFormatterNoFraction: ISO8601DateFormatter = {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        return fmt
+    }()
+
+    /// Accept ISO-8601 strings either with or without fractional seconds so
+    /// manually-edited meta.json entries still parse.
+    public static func parseDate(_ raw: Any?) -> Date? {
+        guard let string = raw as? String, !string.isEmpty else { return nil }
+        return isoFormatter.date(from: string) ?? isoFormatterNoFraction.date(from: string)
+    }
+
+    /// Meeting participants stored in `meta.json`, in first-seen order.
+    public static func participants(from meta: [String: Any]) -> [SessionParticipant] {
+        guard let array = meta["participants"] as? [[String: Any]] else { return [] }
+        return array.compactMap(SessionParticipant.init(dict:))
+    }
+
+    public static func creationDate(of dir: URL) -> Date {
+        (try? dir.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+    }
+
+    /// Locate the audio file in a session directory (M4A preferred, WAV fallback).
+    public static func audioURL(in dir: URL) -> URL? {
+        audioFiles
+            .lazy
+            .map(dir.appendingPathComponent)
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Audio length in seconds. `nil` when there is no readable audio file.
+    public static func audioDurationSeconds(in dir: URL) -> Double? {
+        guard let url = audioURL(in: dir),
+              let file = try? AVAudioFile(forReading: url)
+        else { return nil }
+        let sampleRate = file.fileFormat.sampleRate
+        guard sampleRate > 0 else { return nil }
+        return Double(file.length) / sampleRate
+    }
+}

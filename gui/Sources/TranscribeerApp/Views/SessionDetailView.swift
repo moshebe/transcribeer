@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TranscribeerCore
+import TranscribeerSessions
 import WhisperKit
 
 struct SessionDetailView: View {

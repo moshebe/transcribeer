@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import struct TranscribeerCore.LabeledSegment
 import enum TranscribeerCore.TranscriptFormatter
+import TranscribeerSessions
 @testable import TranscribeerApp
 
 /// Contract tests for the on-disk session format.

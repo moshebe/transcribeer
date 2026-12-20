@@ -28,10 +28,18 @@ let package = Package(
                 .linkedLibrary("archive"),
             ]
         ),
+        // Reads session folders from disk. Foundation and AVFoundation only:
+        // no SwiftUI, AppKit or WhisperKit here.
+        .target(
+            name: "TranscribeerSessions",
+            path: "Sources/TranscribeerSessions",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         // Shared business logic — no GUI coupling
         .target(
             name: "TranscribeerCore",
             dependencies: [
+                "TranscribeerSessions",
                 "TOMLDecoder",
                 .product(name: "WhisperKit", package: "WhisperKit"),
                 .product(name: "SpeakerKit", package: "WhisperKit"),
@@ -45,6 +53,7 @@ let package = Package(
             name: "TranscribeerApp",
             dependencies: [
                 "TranscribeerCore",
+                "TranscribeerSessions",
                 "ZstdExtractor",
                 .product(name: "CaptureCore", package: "capture"),
                 .product(name: "HighlightedTextEditor", package: "HighlightedTextEditor"),
@@ -59,13 +68,13 @@ let package = Package(
             name: "TranscribeerE2E",
             dependencies: [
                 "TranscribeerCore",
+                "TranscribeerSessions",
                 .product(name: "CaptureCore", package: "capture"),
                 .product(name: "WhisperKit", package: "WhisperKit"),
             ],
             path: "Sources/TranscribeerE2E",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-
         .testTarget(
             name: "TranscribeerCoreTests",
             dependencies: [
@@ -77,14 +86,14 @@ let package = Package(
         ),
         .testTarget(
             name: "TranscribeerTests",
-            dependencies: ["TranscribeerApp", "ZstdExtractor"],
+            dependencies: ["TranscribeerApp", "TranscribeerSessions", "ZstdExtractor"],
             path: "Tests/TranscribeerTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // Fast checks of the e2e gate itself (WER, fixture files). No model.
         .testTarget(
             name: "TranscribeerE2ETests",
-            dependencies: ["TranscribeerE2E", "TranscribeerCore"],
+            dependencies: ["TranscribeerE2E", "TranscribeerCore", "TranscribeerSessions"],
             path: "Tests/TranscribeerE2ETests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
