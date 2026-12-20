@@ -61,13 +61,27 @@ public enum SessionFiles {
             .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    /// Longest time span a session can hold, in seconds (about 115 days).
+    /// Times read from disk above it are treated as damaged.
+    public static let maxSeconds: Double = 10_000_000
+
+    /// `seconds` when it is a usable time span read from disk: finite, not
+    /// negative, at most `maxSeconds`. Converting it to `Int` can't trap.
+    public static func validSeconds(_ seconds: Double?) -> Double? {
+        guard let seconds, seconds.isFinite, seconds >= 0, seconds <= maxSeconds else { return nil }
+        return seconds
+    }
+
     /// Audio length in seconds. `nil` when there is no readable audio file.
     public static func audioDurationSeconds(in dir: URL) -> Double? {
-        guard let url = audioURL(in: dir),
-              let file = try? AVAudioFile(forReading: url)
-        else { return nil }
+        audioURL(in: dir).flatMap(audioDurationSeconds(of:))
+    }
+
+    /// Length of the audio file at `url` in seconds, or `nil`.
+    public static func audioDurationSeconds(of url: URL) -> Double? {
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
         let sampleRate = file.fileFormat.sampleRate
         guard sampleRate > 0 else { return nil }
-        return Double(file.length) / sampleRate
+        return validSeconds(Double(file.length) / sampleRate)
     }
 }

@@ -28,9 +28,10 @@ public enum TranscriptParser {
     /// Guards transcripts written before `TranscriptFormatter.maxMergedDuration` existed.
     public static let maxLineCharacters = 1_000
 
-    /// Formats seconds as MM:SS.
+    /// Formats seconds as MM:SS. A time that isn't a valid span (see
+    /// `SessionFiles.validSeconds`) shows as 00:00 instead of trapping.
     public static func formatTimestamp(_ seconds: Double) -> String {
-        let total = Int(seconds)
+        let total = Int(SessionFiles.validSeconds(seconds) ?? 0)
         let m = total / 60
         let s = total % 60
         return String(format: "%02d:%02d", m, s)
@@ -141,12 +142,15 @@ public enum TranscriptParser {
     }
 
     /// Parse `MM:SS` or `HH:MM:SS` into seconds. Returns 0 on malformed input.
+    /// The sum is in `Double`, so a damaged file with a huge number can't
+    /// overflow `Int`; a time above `SessionFiles.maxSeconds` reads as 0.
     private static func parseTimestamp(_ string: String) -> Double {
-        let parts = string.split(separator: ":").compactMap { Int($0) }
-        switch parts.count {
-        case 2: return Double(parts[0] * 60 + parts[1])
-        case 3: return Double(parts[0] * 3600 + parts[1] * 60 + parts[2])
-        default: return 0
+        let parts = string.split(separator: ":").compactMap { Double($0) }
+        let seconds: Double = switch parts.count {
+        case 2: parts[0] * 60 + parts[1]
+        case 3: parts[0] * 3_600 + parts[1] * 60 + parts[2]
+        default: 0
         }
+        return SessionFiles.validSeconds(seconds) ?? 0
     }
 }

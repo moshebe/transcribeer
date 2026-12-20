@@ -59,7 +59,9 @@ public struct SessionStore: Sendable {
         }
     }
 
-    /// Largest file the store reads. Bigger files are treated as missing.
+    /// Largest file the store reads into memory (meta.json, transcript,
+    /// summary, description). Bigger ones read as missing. Audio is not read
+    /// into memory, so the cap doesn't apply to it.
     static let maxFileBytes = 32 * 1_024 * 1_024
 
     /// The sessions folder with symlinks resolved, as given when it doesn't
@@ -125,14 +127,19 @@ public struct SessionStore: Sendable {
 
     /// Length of the recording in seconds: the audio file, else the
     /// recording window, else the audio length the transcriber saw.
+    /// Every value is checked with `SessionFiles.validSeconds`, so a damaged
+    /// `meta.json` gives no duration rather than a value that traps on `Int`.
     public func durationSeconds(of record: SessionRecord) -> Double? {
-        if let audio = SessionFiles.audioURL(in: record.folder),
-           isFileInside(audio.lastPathComponent, record.folder),
-           let seconds = SessionFiles.audioDurationSeconds(in: record.folder) {
+        if let name = SessionFiles.audioURL(in: record.folder)?.lastPathComponent,
+           let audio = fileInside(name, record.folder),
+           let seconds = SessionFiles.audioDurationSeconds(of: audio) {
             return seconds
         }
-        if let end = record.end, end > record.start { return end.timeIntervalSince(record.start) }
-        return record.transcribedAudioSeconds
+        if let end = record.end, end > record.start,
+           let window = SessionFiles.validSeconds(end.timeIntervalSince(record.start)) {
+            return window
+        }
+        return SessionFiles.validSeconds(record.transcribedAudioSeconds)
     }
 
     // MARK: - Path checks
@@ -156,14 +163,15 @@ public struct SessionStore: Sendable {
     }
 
     /// The real path of `name` when it is a regular file directly inside
-    /// `folder` after symlinks are resolved.
-    private func fileInside(_ name: String, _ folder: URL) -> URL? {
+    /// `folder` after symlinks are resolved. With `maxBytes`, a bigger file
+    /// counts as missing: pass it for files read into memory only.
+    private func fileInside(_ name: String, _ folder: URL, maxBytes: Int? = nil) -> URL? {
         guard let file = Self.canonical(folder.appendingPathComponent(name)),
               file.deletingLastPathComponent().path == folder.path,
               let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-              values.isRegularFile == true,
-              (values.fileSize ?? 0) <= Self.maxFileBytes
+              values.isRegularFile == true
         else { return nil }
+        if let maxBytes, (values.fileSize ?? 0) > maxBytes { return nil }
         return file
     }
 
@@ -172,12 +180,12 @@ public struct SessionStore: Sendable {
     }
 
     private func readText(_ name: String, in folder: URL) -> String? {
-        guard let file = fileInside(name, folder) else { return nil }
+        guard let file = fileInside(name, folder, maxBytes: Self.maxFileBytes) else { return nil }
         return try? String(contentsOf: file, encoding: .utf8)
     }
 
     private func readJSON(_ name: String, in folder: URL) -> [String: Any] {
-        guard let file = fileInside(name, folder),
+        guard let file = fileInside(name, folder, maxBytes: Self.maxFileBytes),
               let data = try? Data(contentsOf: file),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [:] }

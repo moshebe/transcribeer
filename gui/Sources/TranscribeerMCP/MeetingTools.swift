@@ -46,26 +46,55 @@ struct MeetingTools {
         let range = try args.dateRange(in: timeZone)
         let query = try args.string("query")
         let limit = try args.int("limit", default: Limits.listDefault, in: 1...Limits.listMax)
-        let offset = try cursorOffset(args.string("cursor"))
+        let cursor = try Cursor(args.string("cursor"))
 
         let matches = store.list().filter { record in
             range.contains(record.start)
                 && (query.map { record.title.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
                     ?? true)
         }
-        let page = matches.dropFirst(offset).prefix(limit)
+        let remaining = cursor.map { cursor in matches.filter(cursor.isBefore) } ?? matches
+        let page = remaining.prefix(limit)
         var result: JSONRPC.Object = ["meetings": page.map(summary), "total": matches.count]
-        let next = offset + page.count
-        if next < matches.count { result["nextCursor"] = String(next) }
+        if remaining.count > page.count, let last = page.last {
+            result["nextCursor"] = Cursor(record: last).text
+        }
         return result
     }
 
-    private func cursorOffset(_ cursor: String?) throws -> Int {
-        guard let cursor else { return 0 }
-        guard let offset = Int(cursor), offset >= 0 else {
-            throw ToolInputError("cursor is not valid. Pass nextCursor from the previous call, or leave it out.")
+    /// Where the next page starts: the start time and id of the last meeting
+    /// sent. Keyed on the sort order, not an offset, so a meeting recorded
+    /// between two calls doesn't repeat or skip one.
+    struct Cursor {
+        let start: TimeInterval
+        let id: String
+
+        init(record: SessionRecord) {
+            start = record.start.timeIntervalSince1970
+            id = record.id
         }
-        return offset
+
+        /// `nil` without a cursor. Throws for text that isn't a cursor.
+        init?(_ text: String?) throws {
+            guard let text else { return nil }
+            let parts = text.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let start = TimeInterval(parts[0]), start.isFinite, !parts[1].isEmpty else {
+                throw ToolInputError("cursor is not valid. Pass nextCursor from the previous call, or leave it out.")
+            }
+            self.start = start
+            id = parts[1]
+        }
+
+        /// `String(Double)` is the shortest text that reads back to the same
+        /// value, so the cursor matches the start time exactly.
+        var text: String { "\(start)|\(id)" }
+
+        /// Whether `record` sorts after this cursor (newest first, then id
+        /// descending, as `SessionStore.list()` sorts).
+        func isBefore(_ record: SessionRecord) -> Bool {
+            let recordStart = record.start.timeIntervalSince1970
+            return recordStart == start ? record.id < id : recordStart < start
+        }
     }
 
     // MARK: - get_meeting
@@ -92,7 +121,11 @@ struct MeetingTools {
         if let event = calendarEvent(record) { result["calendar_event"] = event }
         if includeTranscript {
             guard let raw = store.transcript(of: record) else {
-                throw ToolInputError("Meeting \(id) has no transcript yet.")
+                throw ToolInputError(
+                    record.hasTranscript
+                        ? "The transcript of meeting \(id) can't be read (larger than 32 MB, or not UTF-8 text)."
+                        : "Meeting \(id) has no transcript yet.",
+                )
             }
             result["transcript"] = try TranscriptPage.make(
                 text: TranscriptPage.clean(raw),
@@ -155,7 +188,7 @@ struct MeetingTools {
         var item: JSONRPC.Object = ["source": hit.source.rawValue, "text": hit.text]
         if let start = hit.start {
             item["timestamp"] = TranscriptParser.formatTimestamp(start)
-            item["start_seconds"] = Int(start)
+            item["start_seconds"] = Self.wholeSeconds(start)
         }
         item["speaker"] = hit.speaker
         return item
@@ -174,9 +207,15 @@ struct MeetingTools {
             "has_summary": record.hasSummary,
         ]
         item["end"] = record.end.map(timestamp)
-        item["duration_seconds"] = store.durationSeconds(of: record).map { Int($0.rounded()) }
+        item["duration_seconds"] = store.durationSeconds(of: record).flatMap(Self.wholeSeconds)
         item["description"] = record.description
         return item
+    }
+
+    /// Rounded seconds, or `nil` for a value that isn't a valid time span.
+    /// `Int(_:)` traps on non-finite or huge values read from a damaged file.
+    static func wholeSeconds(_ seconds: Double) -> Int? {
+        SessionFiles.validSeconds(seconds).map { Int($0.rounded()) }
     }
 
     private func timestamp(_ date: Date) -> String {
