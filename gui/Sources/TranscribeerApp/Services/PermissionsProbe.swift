@@ -1,6 +1,5 @@
 import AVFoundation
 import ApplicationServices
-import CoreGraphics
 import Foundation
 import os
 
@@ -16,9 +15,19 @@ private let logger = Logger(subsystem: "com.transcribeer", category: "permission
 final class PermissionsProbe {
     // MARK: - Public state
 
-    private(set) var microphoneGranted: Bool = false
-    private(set) var screenRecordingGranted: Bool = false
-    private(set) var accessibilityGranted: Bool = false
+    private(set) var microphone: PermissionStatus = .unknown
+    private(set) var systemAudio: PermissionStatus = .unknown
+    private(set) var accessibility: PermissionStatus = .unknown
+
+    var accessibilityGranted: Bool { accessibility == .granted }
+
+    func status(for kind: PermissionKind) -> PermissionStatus {
+        switch kind {
+        case .microphone: microphone
+        case .systemAudio: systemAudio
+        case .accessibility: accessibility
+        }
+    }
 
     // MARK: - Private
 
@@ -44,25 +53,29 @@ final class PermissionsProbe {
     }
 
     /// Performs one immediate check of all permissions and updates published state.
+    /// No check shows a consent dialog.
     func refresh() {
-        microphoneGranted = checkMicrophone()
-        screenRecordingGranted = checkScreenRecording()
-        accessibilityGranted = checkAccessibility()
+        microphone = PermissionsCatalog.microphoneStatus(AVCaptureDevice.authorizationStatus(for: .audio))
+        systemAudio = PermissionsCatalog.systemAudioStatus(preflightResult: Self.audioCapturePreflight())
+        accessibility = PermissionsCatalog.accessibilityStatus(isTrusted: checkAccessibility())
         logger.debug(
-            "permissions mic=\(self.microphoneGranted, privacy: .public) screen=\(self.screenRecordingGranted, privacy: .public) ax=\(self.accessibilityGranted, privacy: .public)"
+            "permissions mic=\(String(describing: self.microphone), privacy: .public) sysaudio=\(String(describing: self.systemAudio), privacy: .public) ax=\(String(describing: self.accessibility), privacy: .public)"
         )
     }
 
     // MARK: - Private checks
 
-    private func checkMicrophone() -> Bool {
-        AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-    }
-
-    /// `CGPreflightScreenCaptureAccess()` returns true when the process already
-    /// has screen-capture permission — without showing a consent dialog.
-    private func checkScreenRecording() -> Bool {
-        CGPreflightScreenCaptureAccess()
+    /// There is no public API to read the System Audio Recording state without
+    /// creating a tap, and creating a tap shows the prompt. `TCCAccessPreflight`
+    /// reads the state only. It is a private symbol, so it is looked up at run
+    /// time and the result is `nil` (state unknown) if it is missing.
+    private static func audioCapturePreflight() -> Int32? {
+        typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int32
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW),
+              let symbol = dlsym(handle, "TCCAccessPreflight")
+        else { return nil }
+        let preflight = unsafeBitCast(symbol, to: Preflight.self)
+        return preflight("kTCCServiceAudioCapture" as CFString, nil)
     }
 
     /// `AXIsProcessTrustedWithOptions(nil)` returns the current trusted state
