@@ -80,6 +80,21 @@ struct RetentionServiceTests {
         #expect(exists(session, "meta.json"))
     }
 
+    @Test("Subtitle files go with the transcript")
+    func removesSubtitlesWithTranscript() throws {
+        let root = try tempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = processed.merging(["transcript.srt": "s", "transcript.vtt": "v"]) { $1 }
+        let session = try makeSession(in: root, name: "subs", ageDays: 31, files: files)
+
+        RetentionService.sweep(
+            sessionsDir: root.path, settings: settings(transcript: true), now: now, remove: deleteForReal,
+        )
+
+        #expect(!exists(session, "transcript.srt"))
+        #expect(!exists(session, "transcript.vtt"))
+    }
+
     @Test("Audio can be kept while the transcript is removed")
     func keepsAudioWhenNotChosen() throws {
         let root = try tempDir()

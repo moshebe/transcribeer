@@ -44,6 +44,13 @@ extension PipelineRunner {
             meta.updateValue(nil, forKey: "detected_language")
         }
         try SessionManager.commitResult(.transcription, in: session, files: ["transcript.txt": text], meta: meta)
+        for line in SubtitleExporter.export(
+            transcript: text,
+            to: session,
+            formatNames: config.integrations.exportFormats,
+        ) {
+            appendSessionLog(session, line)
+        }
     }
 
     /// Stream summary deltas from the LLM, mirroring them into `liveSummary`
@@ -142,6 +149,16 @@ extension PipelineRunner {
             return CLIResult(ok: false, error: error.localizedDescription)
         }
         appendSessionLog(session, "restored the previous \(stage.rawValue) result")
+        if stage == .transcription, let text = try? String(
+            contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8
+        ) {
+            // Subtitles must match the restored transcript.
+            for line in SubtitleExporter.export(
+                transcript: text, to: session, formatNames: config.integrations.exportFormats
+            ) {
+                appendSessionLog(session, line)
+            }
+        }
         if let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
             appendSessionLog(session, line)
         }

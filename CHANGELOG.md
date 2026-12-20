@@ -2,6 +2,11 @@
 
 All notable changes are documented here.
 
+## Unreleased
+
+Fixed:
+- The SRT and VTT toggles in Settings → Integrations now write `transcript.srt` and `transcript.vtt` into the session folder after each transcription and re-transcription.
+
 ## 0.4.0
 
 New:

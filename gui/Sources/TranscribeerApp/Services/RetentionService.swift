@@ -77,6 +77,10 @@ enum RetentionService {
             // The kept previous version is a transcript too. Checked on its
             // own, so a sweep that removed only the current one retries it.
             files += SessionManager.previousFiles(.transcription, in: session)
+            // Subtitle exports hold the same text as the transcript.
+            files += SubtitleFormat.allCases
+                .map { session.appendingPathComponent($0.fileName) }
+                .filter { FileManager.default.fileExists(atPath: $0.path) }
         }
         return files
     }

@@ -75,6 +75,49 @@ struct PipelineE2ETests {
         #expect(log.contains("summarization done"))
     }
 
+    @Test("Enabled subtitle formats are written next to the transcript")
+    func subtitleFilesAreWhenEnabled() async throws {
+        var mock = try await MockCloud(failFirstTranscriptions: 0)
+        defer { mock.stop() }
+        mock.config.integrations.exportFormats = ["srt", "vtt"]
+        let session = try Self.makeSession(from: "en_two_source_call")
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+
+        await PipelineRunner().processSession(session, config: mock.config, summarize: false)
+
+        let srt = try String(contentsOf: session.appendingPathComponent("transcript.srt"), encoding: .utf8)
+        let vtt = try String(contentsOf: session.appendingPathComponent("transcript.vtt"), encoding: .utf8)
+        #expect(srt.hasPrefix("1\n00:00:"))
+        #expect(srt.contains("] \(Self.segmentText)"))
+        #expect(vtt.hasPrefix("WEBVTT\n"))
+        #expect(vtt.contains(Self.segmentText))
+        let log = try String(contentsOf: session.appendingPathComponent("run.log"), encoding: .utf8)
+        #expect(log.contains("subtitles: wrote transcript.srt"))
+    }
+
+    @Test("Only the enabled subtitle format is written; none when the list is empty")
+    func subtitleFilesFollowConfig() async throws {
+        var mock = try await MockCloud(failFirstTranscriptions: 0)
+        defer { mock.stop() }
+        let off = try Self.makeSession(from: "en_two_source_call")
+        let one = try Self.makeSession(from: "en_two_source_call")
+        defer {
+            try? FileManager.default.removeItem(at: off.deletingLastPathComponent())
+            try? FileManager.default.removeItem(at: one.deletingLastPathComponent())
+        }
+
+        await PipelineRunner().processSession(off, config: mock.config, summarize: false)
+        mock.config.integrations.exportFormats = ["vtt"]
+        await PipelineRunner().processSession(one, config: mock.config, summarize: false)
+
+        func has(_ session: URL, _ name: String) -> Bool {
+            FileManager.default.fileExists(atPath: session.appendingPathComponent(name).path)
+        }
+        #expect(has(off, "transcript.txt"))
+        #expect(!has(off, "transcript.srt") && !has(off, "transcript.vtt"))
+        #expect(has(one, "transcript.vtt") && !has(one, "transcript.srt"))
+    }
+
     @Test("A chunk that fails twice with HTTP 503 is retried and the transcript is written")
     func chunkRetriesAfterTwoFailures() async throws {
         let mock = try await MockCloud(failFirstTranscriptions: 2)
@@ -160,7 +203,7 @@ struct MockCloud {
     static let retryPolicy = CloudRetryPolicy(maxAttempts: 4, baseDelay: 0.01, maxDelay: 0.05, maxRetryAfter: 0.05)
 
     let server: MockOpenAIServer
-    let config: AppConfig
+    var config: AppConfig
 
     /// `transcription`, `summary` and `description` replace the canned
     /// answer of that call (after the first `failFirstTranscriptions`
