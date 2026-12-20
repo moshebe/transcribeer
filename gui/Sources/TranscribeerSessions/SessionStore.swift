@@ -1,0 +1,205 @@
+import Darwin
+import Foundation
+
+/// One session folder as tools outside the app see it.
+///
+/// `id` is the folder name. It is stable while the folder is not renamed:
+/// renaming a meeting in the app changes `meta.json`, not the folder.
+public struct SessionRecord: Equatable, Sendable {
+    /// A calendar invitee from `meta.json`'s `calendar_event`.
+    public struct Attendee: Equatable, Sendable {
+        public let name: String?
+        public let email: String?
+        public let status: String?
+    }
+
+    public let id: String
+    public let folder: URL
+    public let title: String
+    public let isUntitled: Bool
+    /// `startedAt` from `meta.json`, or the folder's creation date for
+    /// imported and older sessions. The app sorts history by the same date.
+    public let start: Date
+    public let end: Date?
+    public let language: String?
+    public let notes: String
+    public let description: String?
+    public let hasTranscript: Bool
+    public let hasSummary: Bool
+    public let participants: [SessionParticipant]
+    public let calendarTitle: String?
+    public let calendarOrganizer: String?
+    public let calendarAttendees: [Attendee]
+    /// `transcription_meta.audio_seconds`: a duration that needs no audio file.
+    let transcribedAudioSeconds: Double?
+
+    /// Names of the people in the meeting: participants seen during the
+    /// recording, else the calendar invitees (name, else email).
+    public var participantNames: [String] {
+        if !participants.isEmpty { return participants.map(\.name) }
+        return calendarAttendees.compactMap { $0.name ?? $0.email }
+    }
+}
+
+/// Read-only access to a sessions folder.
+///
+/// Every lookup by id checks that the id names a folder directly inside
+/// `root`, after symlinks are resolved, and every file read checks that the
+/// file is inside its session folder. A caller can't read outside `root`.
+public struct SessionStore: Sendable {
+    public enum LookupError: LocalizedError, Equatable {
+        case invalidID(String)
+        case notFound(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case let .invalidID(id): "\"\(id)\" is not a valid meeting id. Use an id from list_meetings."
+            case let .notFound(id): "No meeting with id \"\(id)\". Use an id from list_meetings."
+            }
+        }
+    }
+
+    /// Largest file the store reads. Bigger files are treated as missing.
+    static let maxFileBytes = 32 * 1_024 * 1_024
+
+    /// The sessions folder with symlinks resolved, as given when it doesn't
+    /// exist (yet).
+    public let root: URL
+
+    public init(root: URL) {
+        self.root = Self.canonical(root) ?? root.standardizedFileURL
+    }
+
+    // MARK: - Listing
+
+    /// All sessions, most recent first.
+    public func list() -> [SessionRecord] {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.creationDateKey, .isDirectoryKey],
+            options: .skipsHiddenFiles,
+        ) else { return [] }
+        return entries
+            .compactMap { try? session(id: $0.lastPathComponent) }
+            .sorted { $0.start == $1.start ? $0.id > $1.id : $0.start > $1.start }
+    }
+
+    /// The session with folder name `id`.
+    public func session(id: String) throws -> SessionRecord {
+        let folder = try folder(for: id)
+        let meta = readJSON(SessionFiles.metaFile, in: folder)
+        let rawName = meta["name"] as? String ?? ""
+        let event = meta["calendar_event"] as? [String: Any]
+        let transcription = meta["transcription_meta"] as? [String: Any]
+        let description = readText(SessionFiles.descriptionFile, in: folder)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return SessionRecord(
+            id: id,
+            folder: folder,
+            title: rawName.isEmpty ? id : rawName,
+            isUntitled: rawName.isEmpty,
+            start: SessionFiles.parseDate(meta["startedAt"]) ?? SessionFiles.creationDate(of: folder),
+            end: SessionFiles.parseDate(meta["endedAt"]),
+            language: meta["language"] as? String,
+            notes: meta["notes"] as? String ?? "",
+            description: description?.isEmpty == false ? description : nil,
+            hasTranscript: isFileInside(SessionFiles.transcriptFile, folder),
+            hasSummary: isFileInside(SessionFiles.summaryFile, folder),
+            participants: SessionFiles.participants(from: meta),
+            calendarTitle: event?["title"] as? String,
+            calendarOrganizer: event?["organizer"] as? String,
+            calendarAttendees: Self.attendees(event?["attendees"]),
+            transcribedAudioSeconds: (transcription?["audio_seconds"] as? NSNumber)?.doubleValue,
+        )
+    }
+
+    // MARK: - Artifacts
+
+    public func transcript(of record: SessionRecord) -> String? {
+        readText(SessionFiles.transcriptFile, in: record.folder)
+    }
+
+    public func summary(of record: SessionRecord) -> String? {
+        readText(SessionFiles.summaryFile, in: record.folder)
+    }
+
+    /// Length of the recording in seconds: the audio file, else the
+    /// recording window, else the audio length the transcriber saw.
+    public func durationSeconds(of record: SessionRecord) -> Double? {
+        if let audio = SessionFiles.audioURL(in: record.folder),
+           isFileInside(audio.lastPathComponent, record.folder),
+           let seconds = SessionFiles.audioDurationSeconds(in: record.folder) {
+            return seconds
+        }
+        if let end = record.end, end > record.start { return end.timeIntervalSince(record.start) }
+        return record.transcribedAudioSeconds
+    }
+
+    // MARK: - Path checks
+
+    /// A folder name: not empty, one path component, not hidden.
+    public static func isValidID(_ id: String) -> Bool {
+        !id.isEmpty
+            && id.utf8.count <= 255
+            && !id.hasPrefix(".")
+            && !id.contains("/")
+            && !id.contains("\0")
+    }
+
+    func folder(for id: String) throws -> URL {
+        guard Self.isValidID(id) else { throw LookupError.invalidID(id) }
+        guard let folder = Self.canonical(root.appendingPathComponent(id)),
+              folder.deletingLastPathComponent().path == root.path,
+              (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        else { throw LookupError.notFound(id) }
+        return folder
+    }
+
+    /// The real path of `name` when it is a regular file directly inside
+    /// `folder` after symlinks are resolved.
+    private func fileInside(_ name: String, _ folder: URL) -> URL? {
+        guard let file = Self.canonical(folder.appendingPathComponent(name)),
+              file.deletingLastPathComponent().path == folder.path,
+              let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true,
+              (values.fileSize ?? 0) <= Self.maxFileBytes
+        else { return nil }
+        return file
+    }
+
+    private func isFileInside(_ name: String, _ folder: URL) -> Bool {
+        fileInside(name, folder) != nil
+    }
+
+    private func readText(_ name: String, in folder: URL) -> String? {
+        guard let file = fileInside(name, folder) else { return nil }
+        return try? String(contentsOf: file, encoding: .utf8)
+    }
+
+    private func readJSON(_ name: String, in folder: URL) -> [String: Any] {
+        guard let file = fileInside(name, folder),
+              let data = try? Data(contentsOf: file),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return [:] }
+        return json
+    }
+
+    /// `realpath(3)`: absolute, symlinks resolved, `nil` when the path
+    /// doesn't exist.
+    static func canonical(_ url: URL) -> URL? {
+        guard let resolved = realpath(url.path, nil) else { return nil }
+        defer { free(resolved) }
+        return URL(fileURLWithPath: String(cString: resolved))
+    }
+
+    private static func attendees(_ raw: Any?) -> [SessionRecord.Attendee] {
+        guard let array = raw as? [[String: Any]] else { return [] }
+        return array.map { attendee in
+            SessionRecord.Attendee(
+                name: attendee["name"] as? String,
+                email: attendee["email"] as? String,
+                status: attendee["status"] as? String,
+            )
+        }
+    }
+}

@@ -134,6 +134,32 @@ struct SessionFormatContractTests {
         #expect(timing.micStartEpoch == nil && timing.sysStartEpoch == nil)
     }
 
+    @Test(
+        "The MCP server's reader (SessionStore) reads a pinned session as the app does",
+        arguments: [current, python],
+    )
+    func sessionStoreMatchesApp(name: String) throws {
+        let session = try Self.copySession(name)
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+
+        let row = SessionManager.sessionRow(session)
+        let detail = SessionManager.sessionDetail(session)
+        let store = SessionStore(root: session.deletingLastPathComponent())
+        let record = try store.session(id: name)
+        #expect(record.title == row.name)
+        #expect(record.isUntitled == row.isUntitled)
+        #expect(record.start == row.date)
+        #expect(record.end == row.endedAt)
+        #expect(record.language == row.language)
+        #expect(record.hasTranscript == row.hasTranscript)
+        #expect(record.hasSummary == row.hasSummary)
+        #expect(record.notes == detail.notes)
+        #expect(record.participants == detail.participants)
+        #expect(store.summary(of: record) == detail.summary)
+        #expect(store.transcript(of: record) == detail.transcript)
+        #expect(store.list().map(\.id) == [name])
+    }
+
     @Test("History lists both pinned sessions")
     func historyListsPinnedSessions() throws {
         let current = try Self.copySession(Self.current)

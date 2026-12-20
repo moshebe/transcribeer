@@ -4,6 +4,11 @@ import PackageDescription
 let package = Package(
     name: "TranscribeerApp",
     platforms: [.macOS(.v15)],
+    products: [
+        .executable(name: "TranscribeerApp", targets: ["TranscribeerApp"]),
+        .executable(name: "TranscribeerE2E", targets: ["TranscribeerE2E"]),
+        .executable(name: "transcribeer-mcp", targets: ["TranscribeerMCP"]),
+    ],
     dependencies: [
         .package(url: "https://github.com/dduan/TOMLDecoder.git", from: "0.2.2"),
         .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.18.0"),
@@ -28,10 +33,12 @@ let package = Package(
                 .linkedLibrary("archive"),
             ]
         ),
-        // Reads session folders from disk. Foundation and AVFoundation only:
-        // no SwiftUI, AppKit or WhisperKit here.
+        // Reads session folders from disk. Foundation, AVFoundation and
+        // TOMLDecoder only: the MCP server links it and must stay small and
+        // start fast, so no SwiftUI, AppKit or WhisperKit here.
         .target(
             name: "TranscribeerSessions",
+            dependencies: ["TOMLDecoder"],
             path: "Sources/TranscribeerSessions",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
@@ -75,6 +82,15 @@ let package = Package(
             path: "Sources/TranscribeerE2E",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // Read-only MCP server over stdio (`transcribeer-mcp`). Ships inside
+        // the app bundle next to the app binary.
+        .executableTarget(
+            name: "TranscribeerMCP",
+            dependencies: ["TranscribeerSessions"],
+            path: "Sources/TranscribeerMCP",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
         .testTarget(
             name: "TranscribeerCoreTests",
             dependencies: [
@@ -95,6 +111,14 @@ let package = Package(
             name: "TranscribeerE2ETests",
             dependencies: ["TranscribeerE2E", "TranscribeerCore", "TranscribeerSessions"],
             path: "Tests/TranscribeerE2ETests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Session reader and MCP protocol tests, plus one subprocess check of
+        // the built `transcribeer-mcp` binary.
+        .testTarget(
+            name: "TranscribeerMCPTests",
+            dependencies: ["TranscribeerMCP", "TranscribeerSessions"],
+            path: "Tests/TranscribeerMCPTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
