@@ -170,4 +170,22 @@ struct SessionResultHistoryTests {
 
         #expect(files == ["transcript.txt", "transcript.txt", "transcription.json"])
     }
+
+    @Test("Retention removes a previous transcript left by an earlier sweep")
+    func retentionRetriesPreviousTranscript() throws {
+        let session = try Self.makeSession()
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+        try "S".write(to: session.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+        try SessionManager.commitResult(.transcription, in: session, files: ["transcript.txt": "T1"], meta: [:])
+        try SessionManager.commitResult(.transcription, in: session, files: ["transcript.txt": "T2"], meta: [:])
+        // An earlier sweep removed the current transcript only.
+        try FileManager.default.removeItem(at: session.appendingPathComponent("transcript.txt"))
+        var settings = AppConfig.RetentionSettings()
+        settings.deleteTranscript = true
+
+        let files = RetentionService.filesToRemove(in: session, settings: settings)
+
+        #expect(files.map(\.lastPathComponent) == ["transcript.txt", "transcription.json"])
+        #expect(files.allSatisfy { $0.deletingLastPathComponent().lastPathComponent == SessionManager.previousFolder })
+    }
 }

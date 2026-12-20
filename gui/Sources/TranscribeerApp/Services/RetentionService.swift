@@ -70,9 +70,12 @@ enum RetentionService {
         if settings.deleteAudio, hasSummary || hasTranscript {
             files += audioFiles(in: session)
         }
-        if settings.deleteTranscript, hasSummary, FileManager.default.fileExists(atPath: transcript.path) {
-            files.append(transcript)
-            // The kept previous version is a transcript too.
+        if settings.deleteTranscript, hasSummary {
+            if FileManager.default.fileExists(atPath: transcript.path) {
+                files.append(transcript)
+            }
+            // The kept previous version is a transcript too. Checked on its
+            // own, so a sweep that removed only the current one retries it.
             files += SessionManager.previousFiles(.transcription, in: session)
         }
         return files
