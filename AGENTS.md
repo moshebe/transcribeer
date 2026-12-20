@@ -140,6 +140,8 @@ make gui               # build + launch
 The bundle holds two signed executables in `Contents/MacOS`: `TranscribeerApp` and `transcribeer-mcp`. The Makefile
 signs inside-out (`SIGN_MCP`, then `SIGN_BUNDLE` without `--deep`), so the MCP server keeps its own identifier and
 gets none of the app's entitlements. Check with `codesign --verify --deep --strict gui/.build/Transcribeer.app`.
+After a change to the build-dev or signing steps, run `scripts/check-build-dev-stamp.sh`: it checks that a failed
+signing step never leaves the bundle reported as up to date.
 
 ## Workflow
 

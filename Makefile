@@ -426,6 +426,11 @@ build-dev: gui-build
 		exit 0; \
 	fi; \
 	set -e; \
+	: "Drop the stamp before the bundle or the .unsigned copies change and"; \
+	: "touch it only after both signing steps pass. Otherwise a failed"; \
+	: "codesign leaves the old stamp next to fresh .unsigned copies, and the"; \
+	: "next run reports an unsigned bundle as up to date."; \
+	rm -f $(APP_STAMP); \
 	mkdir -p $(APP_MACOS) $(APP_RESOURCES); \
 	rm -f $(APP_MACOS)/TranscribeerApp.unsigned; \
 	: "Atomic replace: copy to a sibling then rename(2). The running app's"; \
@@ -476,6 +481,7 @@ gui: build-dev spotlight-link
 # Use this when you want to run the production binary (no DEV badge).
 build-release: gui-build-release
 	@set -e; \
+	rm -f $(APP_STAMP); \
 	mkdir -p $(APP_MACOS) $(APP_RESOURCES); \
 	cp gui/.build/release/TranscribeerApp $(APP_MACOS)/TranscribeerApp.new; \
 	mv -f $(APP_MACOS)/TranscribeerApp.new $(APP_MACOS)/TranscribeerApp; \
