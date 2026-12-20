@@ -220,6 +220,13 @@ extension PipelineE2ETests {
         #expect(SessionManager.sessionRow(session).lastFailure?.stage == .summarization)
     }
 
+    @Test("A gate that sees no request fails at its deadline instead of hanging")
+    func gateDeadline() async {
+        await withKnownIssue {
+            await RequestGate().waitForRequest(deadline: .milliseconds(50))
+        }
+    }
+
     // MARK: - Helpers
 
     /// What the seeded session holds before a run.
@@ -319,8 +326,26 @@ final class RequestGate: Sendable {
         _ = semaphore.wait(timeout: .now() + 10)
     }
 
-    func waitForRequest() async {
-        for await _ in arrivals { return }
+    /// Wait until a request is held. Records a test failure and returns
+    /// after `deadline` when none arrives, so a broken test fails instead of
+    /// hanging the run.
+    func waitForRequest(deadline: Duration = .seconds(10), sourceLocation: SourceLocation = #_sourceLocation) async {
+        let arrived = await withTaskGroup(of: Bool.self) { group in
+            group.addTask { [arrivals] in
+                for await _ in arrivals { return true }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: deadline)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        if !arrived {
+            Issue.record("no request reached the mock server within \(deadline)", sourceLocation: sourceLocation)
+        }
     }
 
     func release() {
