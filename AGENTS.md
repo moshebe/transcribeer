@@ -5,6 +5,16 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
 ## Layout
 
 - `gui/` — SwiftUI menubar app (SPM, `TranscribeerApp` target). **Primary code surface.**
+  Other `gui/` targets:
+  - `TranscribeerCore` — transcription, diarization, audio processing (links WhisperKit)
+  - `TranscribeerSessions` — reads session folders (`meta.json`, transcript, summary, participants) and parses
+    `transcript.txt`. Foundation, AVFoundation and TOMLDecoder only: no SwiftUI, AppKit or WhisperKit. The app
+    (`SessionManager`) and the MCP server both use it, so read a session field here, not in a second parser.
+  - `TranscribeerMCP` — executable `transcribeer-mcp`: read-only MCP server over stdio (tools `list_meetings`,
+    `get_meeting`, `search_meetings`). Hand-written JSON-RPC, no MCP SDK. Speaks the legacy `initialize`
+    handshake (2024-11-05 … 2025-11-25) and the per-request `_meta` era (2026-07-28, `server/discover`).
+    stdout is protocol only; log to stderr. Every id and file read is checked to stay inside the sessions folder.
+  - `TranscribeerE2E` — speech fixture gate for `make e2e`
 - `capture/` — Core Audio process tap + AVAudioEngine audio recorder (CaptureCore library)
 - `tests/e2e/` — end-to-end gates run by `make e2e` (speech fixtures; see `tests/e2e/README.md`)
 - `obsidian-plugin/` — TS plugin (esbuild, vanilla `main.ts`)
@@ -86,6 +96,11 @@ Log errors with `.localizedDescription`, not the full `error` object.
 - Table-driven tests via `arguments:` (see `AppStateTests`)
 - `@testable import TranscribeerApp`
 - Run: `cd gui && swift test` (or `swift test --filter <Name>`)
+- MCP server: `swift test --filter TranscribeerMCPTests` — reader tests on the pinned sessions, protocol tests that
+  drive `MCPServer.handle(line:)` in-process, and `MCPProcessTests`, which starts the built `transcribeer-mcp` over
+  pipes (`swift test` builds it). By hand:
+  `swift build --product transcribeer-mcp && .build/debug/transcribeer-mcp --sessions-dir ../tests/e2e/sessions`,
+  then type one JSON-RPC message per line.
 - Pure-logic tests only in gui — no UI automation, no network (the one exception: `PipelineE2ETests` talks to its
   own mock server on 127.0.0.1)
 
@@ -96,6 +111,8 @@ E2E (`make e2e`; no API keys, no TCC, no audio hardware):
 - Contract tests: `SessionFormatContractTests` read the pinned sessions in `tests/e2e/sessions/` (current and
   Python-era `meta.json`, `timing.json`, `transcript.txt`) and check the writers still produce that shape. On a
   format change, keep reading the old shape and add a new pinned folder; never edit a pinned file to match.
+  They also check that `SessionStore` (the MCP server's reader) reads each pinned session as `SessionManager` does.
+- MCP gate: `TranscribeerMCPTests` (reader, protocol, and the built binary over pipes). Runs in `swift test` too.
 - Pipeline gate: `PipelineE2ETests` runs `PipelineRunner.processSession` on a session folder against
   `MockOpenAIServer` (cloud transcription + summary via the Ollama backend) and checks `transcript.txt`,
   `summary.md`, `description.txt`, `meta.json`, and the chunk retry path. Runs in `swift test` too.
@@ -119,6 +136,10 @@ Full app bundle:
 make build-dev         # produces gui/.build/Transcribeer.app
 make gui               # build + launch
 ```
+
+The bundle holds two signed executables in `Contents/MacOS`: `TranscribeerApp` and `transcribeer-mcp`. The Makefile
+signs inside-out (`SIGN_MCP`, then `SIGN_BUNDLE` without `--deep`), so the MCP server keeps its own identifier and
+gets none of the app's entitlements. Check with `codesign --verify --deep --strict gui/.build/Transcribeer.app`.
 
 ## Workflow
 
