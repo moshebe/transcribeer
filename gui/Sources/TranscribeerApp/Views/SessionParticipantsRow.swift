@@ -1,4 +1,5 @@
 import SwiftUI
+import TranscribeerSessions
 
 /// Compact single-line list of meeting participants captured while the
 /// session was recording. Truncates with ellipsis; full roster with role

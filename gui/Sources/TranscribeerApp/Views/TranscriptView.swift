@@ -1,5 +1,6 @@
 import SwiftUI
 import TranscribeerCore
+import TranscribeerSessions
 
 /// Renders a parsed transcript as a stack of speaker rows with clickable
 /// timestamps. Tapping a timestamp seeks the session's audio player.
@@ -70,6 +71,12 @@ struct TranscriptView: View {
                 withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo(last.id, anchor: .bottom)
                 }
+            }
+            .onAppear {
+                // Opened from a History result: the match may be far down, and
+                // `onChange` does not fire for the initial value. Wait one
+                // tick so the lazy stack has laid out its rows.
+                DispatchQueue.main.async { scrollToActiveMatch(proxy) }
             }
             .onChange(of: searchToken) { _, _ in scrollToActiveMatch(proxy) }
             .onChange(of: activeLineIndex) { _, _ in scrollToActiveMatch(proxy) }

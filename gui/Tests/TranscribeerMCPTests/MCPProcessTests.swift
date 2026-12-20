@@ -1,0 +1,65 @@
+import Foundation
+import Testing
+
+/// Starts the built `transcribeer-mcp` binary and talks to it over pipes, as
+/// an AI assistant does: real stdin/stdout framing, stderr kept apart.
+struct MCPProcessTests {
+    /// Marker for `Bundle(for:)`: the test bundle sits in the build products
+    /// folder, next to the `transcribeer-mcp` binary.
+    private final class BundleMarker {}
+
+    static var binary: URL {
+        Bundle(for: BundleMarker.self).bundleURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("transcribeer-mcp")
+    }
+
+    @Test("The binary does a real handshake and list_meetings over pipes")
+    func handshakeOverPipes() throws {
+        let binary = Self.binary
+        try #require(
+            FileManager.default.isExecutableFile(atPath: binary.path),
+            "build transcribeer-mcp first: swift build --product transcribeer-mcp",
+        )
+        let process = Process()
+        process.executableURL = binary
+        process.arguments = ["--sessions-dir", PinnedSessions.folder.path]
+        let stdin = Pipe()
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardInput = stdin
+        process.standardOutput = stdout
+        process.standardError = stderr
+        try process.run()
+
+        let requests = [
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","#
+                + #""capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_meetings","arguments":{}}}"#,
+        ]
+        stdin.fileHandleForWriting.write(Data((requests.joined(separator: "\n") + "\n").utf8))
+        // End of input is the stdio shutdown signal: the server must exit.
+        try stdin.fileHandleForWriting.close()
+
+        let output = stdout.fileHandleForReading.readDataToEndOfFile()
+        let errors = stderr.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+
+        let lines = (String(bytes: output, encoding: .utf8) ?? "").split(separator: "\n").map(String.init)
+        #expect(lines.count == 2, "one reply per request, nothing else on stdout: \(lines)")
+        let replies = try lines.map { line in
+            try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+        }
+        let initialize = try #require(replies.first?["result"] as? [String: Any])
+        #expect(initialize["protocolVersion"] as? String == "2025-06-18")
+
+        let list = try #require(replies.last?["result"] as? [String: Any])
+        let structured = try #require(list["structuredContent"] as? [String: Any])
+        let ids = (structured["meetings"] as? [[String: Any]])?.compactMap { $0["id"] as? String }
+        #expect(Set(ids ?? []) == ["v0.3-two-source", "v0.1-python"])
+
+        #expect((String(bytes: errors, encoding: .utf8) ?? "").contains("transcribeer-mcp:"), "logs go to stderr")
+    }
+}

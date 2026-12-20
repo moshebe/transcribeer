@@ -3,6 +3,7 @@ import CaptureCore
 import Foundation
 import os.log
 import TranscribeerCore
+import TranscribeerSessions
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "pipeline")
 

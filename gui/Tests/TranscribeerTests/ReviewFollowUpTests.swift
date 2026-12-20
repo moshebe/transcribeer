@@ -49,6 +49,20 @@ struct SessionSearchTests {
         #expect(!SessionSearch.matches(name: "Weekly Sync", query: "retro"))
     }
 
+    @Test("Title match ignores diacritics; a content hit keeps a row listed")
+    func diacriticsAndContentHits() {
+        #expect(SessionSearch.matches(name: "Café Sync", query: "cafe"))
+        #expect(SessionSearch.matches(name: "Weekly Sync", query: "   "))
+        #expect(!SessionSearch.matches(name: "Weekly Sync", query: "budget"))
+        #expect(SessionSearch.matches(name: "Weekly Sync", query: "budget", hasContentHit: true))
+    }
+
+    @Test("A search text is kept when the session is visible through a content hit")
+    func keepsFilterForContentHit() {
+        #expect(SessionSearch.searchText("budget", keepingVisible: "Weekly Sync", hasContentHit: true) == "budget")
+        #expect(SessionSearch.searchText("budget", keepingVisible: "Weekly Sync", hasContentHit: false).isEmpty)
+    }
+
     @Test("A filter that hides the target session is cleared")
     func clearsHidingFilter() {
         #expect(SessionSearch.searchText("retro", keepingVisible: "Weekly Sync").isEmpty)
