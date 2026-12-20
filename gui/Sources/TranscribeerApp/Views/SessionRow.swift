@@ -76,6 +76,13 @@ struct SessionRow: View {
     @ViewBuilder
     private var artifactIcons: some View {
         HStack(spacing: 4) {
+            if let failure = session.lastFailure {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.red)
+                    .help("\(failure.title): \(failure.message)")
+                    .accessibilityLabel(failure.title)
+            }
             artifactIcon(
                 systemName: "waveform",
                 present: session.hasAudio,

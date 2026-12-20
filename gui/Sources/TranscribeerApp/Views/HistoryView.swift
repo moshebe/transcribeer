@@ -139,9 +139,10 @@ struct HistoryView: View {
     /// Runs the on-disk reload only when the session just transitioned to
     /// `nil` (the pipeline finished) for the currently selected row.
     private func reloadOnPipelineFinish(newValue: URL?) {
-        guard newValue == nil, let id = selectedSessionID else { return }
-        loadDetail(sessionID: id)
+        guard newValue == nil else { return }
+        // Also without a selection: the row shows a failure of any session.
         refresh()
+        if let id = selectedSessionID { loadDetail(sessionID: id) }
     }
 
     /// Reload detail for selection changes. Skips the disk read when the
@@ -570,6 +571,14 @@ struct HistoryView: View {
                 },
                 onSplit: { splitTime in
                     splitSession(session, at: splitTime)
+                },
+                onRestore: { stage in
+                    restorePrevious(stage, session: session)
+                },
+                onDismissFailure: {
+                    SessionManager.clearFailure(session.path)
+                    refresh()
+                    loadDetail(sessionID: session.id)
                 }
             )
         } else if selectedSessionIDs.count > 1 {
@@ -744,6 +753,7 @@ struct HistoryView: View {
                 backendOverride: request.backend
             )
             statusText = result.ok ? "Transcription done." : "Transcription failed: \(result.error)"
+            refresh()
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
     }
@@ -765,8 +775,17 @@ struct HistoryView: View {
                 overrides: overrides
             )
             statusText = result.ok ? "Summary done." : "Summarization failed: \(result.error)"
+            refresh()
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
+    }
+
+    private func restorePrevious(_ stage: PipelineStage, session: Session) {
+        let result = runner.restorePrevious(stage, session: session.path, config: config)
+        let what = stage == .transcription ? "transcript" : "summary"
+        statusText = result.ok ? "Previous \(what) restored." : "Restore failed: \(result.error)"
+        refresh()
+        if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
     }
 
     @MainActor
