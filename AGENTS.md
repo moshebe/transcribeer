@@ -17,6 +17,10 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
 - macOS 15+, Apple Silicon only
 - Swift 6 (tools-version 6.0), `swiftLanguageMode(.v5)` for `gui` target
 - SPM dependencies: `TOMLDecoder`, `WhisperKit`, `SpeakerKit`, `LLM`, `HighlightedTextEditor`, `MarkdownUI`, `zstd`
+- `WhisperKit` and `SpeakerKit` are products of the `argmax-oss-swift` package (1.x; the package was named
+  `WhisperKit` before 1.0). Its manifest needs Swift tools 6.2, so Xcode 26 or later. 1.x reads model folders that
+  0.18 downloaded (same `models/<owner>/<repo>/<variant>` layout). `ChunkedTranscriber.decodingOptions` pins every
+  decoding threshold, so check WhisperKit default changes in the release notes and run `make e2e` on an upgrade.
 - `LLM` has no usable release tag, so `gui/Package.swift` locks it to one exact commit (`revision:`), not to the
   `main` branch. Upstream `main` needs Swift tools 6.3 and does not build with the current toolchain. To update
   it, change the commit hash in `Package.swift` after the toolchain moves to Swift 6.3.

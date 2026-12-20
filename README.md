@@ -16,8 +16,8 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 ## Features
 
 - **Dual-source audio capture** — records microphone and system audio separately via Core Audio process tap + AVAudioEngine, then mixes to a single timeline
-- **On-device transcription** — [WhisperKit](https://github.com/argmaxinc/WhisperKit) (CoreML, Apple Silicon optimized), Hebrew and multilingual
-- **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/WhisperKit) (Pyannote, on-device)
+- **On-device transcription** — [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, Apple Silicon optimized), Hebrew and multilingual
+- **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device)
 - **LLM summarization** — Ollama (local), OpenAI, Anthropic, or Gemini (via Google Cloud ADC)
 - **Streaming summaries** — live markdown preview as the LLM generates output
 - **Custom summary profiles** — swap in a different prompt per session without touching config
@@ -30,8 +30,8 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 | Layer | Technology |
 |-------|-----------|
 | Audio capture | Core Audio process tap + AVAudioEngine (Swift) |
-| Transcription | [WhisperKit](https://github.com/argmaxinc/WhisperKit) (CoreML, on-device) |
-| Diarization | [SpeakerKit](https://github.com/argmaxinc/WhisperKit) (Pyannote, on-device) |
+| Transcription | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, on-device) |
+| Diarization | [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device) |
 | Summarization | [Ollama](https://ollama.ai) (local), [OpenAI](https://openai.com), [Anthropic](https://anthropic.com), [Gemini](https://cloud.google.com/vertex-ai) |
 | GUI | Native SwiftUI menubar app |
 | CLI | Swift + [ArgumentParser](https://github.com/apple/swift-argument-parser) (legacy, not built by default) |
