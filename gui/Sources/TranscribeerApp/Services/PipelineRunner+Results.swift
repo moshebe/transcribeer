@@ -1,0 +1,138 @@
+import Foundation
+import TranscribeerCore
+
+/// A run that finished without a usable result. The previous result stays.
+enum PipelineResultError: LocalizedError {
+    case emptyTranscript
+    case emptySummary
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyTranscript: "The transcription returned no text."
+        case .emptySummary: "The model returned an empty summary."
+        }
+    }
+}
+
+/// Committing run results. A run keeps its output in memory and commits the
+/// files and `meta.json` values in one step at the end, through
+/// `SessionManager.commitResult`. A failed, cancelled or empty run commits
+/// nothing, so the previous result stays on disk.
+extension PipelineRunner {
+    /// Commit a finished transcription: `transcript.txt`, the language
+    /// fields and `transcription_meta`.
+    func commitTranscript(_ text: String, session: URL, config: AppConfig, startedAt: Date) throws {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PipelineResultError.emptyTranscript
+        }
+        let usage = SessionUsageRecorder.transcriptionUsage(
+            session: session,
+            config: config,
+            duration: Date().timeIntervalSince(startedAt),
+        )
+        var meta: [String: Any?] = ["transcription_meta": usage.dict()]
+        meta.updateValue(config.language.isEmpty ? nil : config.language, forKey: "language")
+        if let detected = transcriptionService.lastDetectedLanguage {
+            meta["detected_language"] = detected
+        } else if config.language != "auto" {
+            // Explicit language: clear an older auto-detection so the chip
+            // doesn't show a stale value.
+            meta.updateValue(nil, forKey: "detected_language")
+        }
+        try SessionManager.commitResult(.transcription, in: session, files: ["transcript.txt": text], meta: meta)
+    }
+
+    /// Stream summary deltas from the LLM, mirroring them into `liveSummary`
+    /// for the detail view. When the stream ends with text, generate the
+    /// sidebar description and commit `summary.md`, `description.txt` and
+    /// `summarization_meta` together. Throws `PipelineResultError.emptySummary`
+    /// for an empty reply.
+    func streamSummary(
+        session: URL,
+        transcript: String,
+        config: AppConfig,
+        prompt: String?
+    ) async throws -> String {
+        summarizingSession = session
+        liveSummary = ""
+        // Clear on any exit path — success, throw, or cancellation.
+        defer {
+            summarizingSession = nil
+            liveSummary = ""
+        }
+
+        let startedAt = Date()
+        let stream = try await SummarizationService.streamSummarize(
+            transcript: SummaryContext.userMessage(
+                transcript: transcript,
+                meeting: SummaryContext.meeting(in: session),
+            ),
+            backend: config.llmBackend,
+            model: config.llmModel,
+            ollamaHost: config.ollamaHost,
+            prompt: prompt
+        )
+
+        var accumulated = ""
+        var tokenUsage: TokenUsage?
+        for try await event in stream {
+            try Task.checkCancellation()
+            switch event {
+            case let .textDelta(fragment):
+                accumulated += fragment
+                liveSummary = accumulated
+            case let .completed(usage):
+                tokenUsage = usage
+            }
+        }
+        try Task.checkCancellation()
+        guard !accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PipelineResultError.emptySummary
+        }
+        let usage = SessionUsageRecorder.summarizationUsage(
+            config: config,
+            usage: tokenUsage,
+            duration: Date().timeIntervalSince(startedAt),
+        )
+        var files = ["summary.md": accumulated]
+        if let description = try await SessionDescriptionWriter.generate(summary: accumulated, config: config) {
+            files["description.txt"] = description
+        }
+        try SessionManager.commitResult(
+            .summarization,
+            in: session,
+            files: files,
+            meta: ["summarization_meta": usage.dict()],
+        )
+        return accumulated
+    }
+
+    /// Record a failed history run on the session, unless it was cancelled.
+    func recordJobFailure(_ result: CLIResult, stage: PipelineStage, session: URL) {
+        guard !result.ok, result.error != Self.cancelledError else { return }
+        SessionManager.recordFailure(session, SessionFailure(stage: stage, message: result.error))
+    }
+
+    /// True while a job reads or writes `session`.
+    func isProcessing(_ session: URL) -> Bool {
+        processingItem?.session == session || transcribingSession == session || summarizingSession == session
+    }
+
+    /// Swap the current result of `stage` with the previous version.
+    func restorePrevious(_ stage: PipelineStage, session: URL, config: AppConfig) -> CLIResult {
+        guard !isProcessing(session) else {
+            return CLIResult(ok: false, error: "Wait until the current run of this session ends.")
+        }
+        do {
+            try SessionManager.restorePrevious(stage, in: session)
+        } catch {
+            appendSessionLog(session, "restore previous \(stage.rawValue) failed: \(error.localizedDescription)")
+            return CLIResult(ok: false, error: error.localizedDescription)
+        }
+        appendSessionLog(session, "restored the previous \(stage.rawValue) result")
+        if let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
+            appendSessionLog(session, line)
+        }
+        return CLIResult(ok: true, error: "")
+    }
+}

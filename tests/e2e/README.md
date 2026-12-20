@@ -35,6 +35,16 @@ directions:
 If you change the format on purpose, keep reading the old shape and add a new
 pinned folder. Do not edit a pinned file to make a test pass.
 
+Additions that the pinned folders do not hold, and that older readers ignore:
+
+- `meta.json` key `last_failure` (`stage`, `message`, `failed_at`): the last
+  failed transcription or summary, until the user dismisses it or a later run
+  of that stage succeeds.
+- `previous/`: the result from before the last successful re-transcribe or
+  regenerate (`transcript.txt` or `summary.md` + `description.txt`, and
+  `transcription.json` / `summarization.json` with the `meta.json` fields of
+  that result). History's "Restore Previous" swaps it with the current one.
+
 ## Pipeline gate
 
 `gui/Tests/TranscribeerTests/PipelineE2ETests.swift` starts a session folder
@@ -56,6 +66,11 @@ It checks:
 - retry: a chunk that gets HTTP 503 twice, then succeeds, still gives a
   transcript; a chunk that fails every attempt gives the error state and no
   transcript
+- result safety (`PipelineE2ETests+ResultSafety.swift`): on a session that
+  already has a transcript and a summary, a failed, cancelled or empty
+  re-transcribe or regenerate keeps the old files and `meta.json` fields; a
+  successful one keeps the old result in `previous/`, and restore swaps it
+  back; a failure is recorded in `meta.json`
 
 Run it alone: `cd gui && swift test --filter PipelineE2ETests` (under 1 s).
 

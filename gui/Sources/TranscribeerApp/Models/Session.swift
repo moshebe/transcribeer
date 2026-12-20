@@ -30,6 +30,8 @@ struct Session: Identifiable, Equatable {
     /// same cases as `startedAt` and also while a recording is still in
     /// progress.
     let endedAt: Date?
+    /// The last failed pipeline run, until dismissed or a later run succeeds.
+    var lastFailure: SessionFailure?
 }
 
 /// Detailed data for a selected session.
@@ -57,6 +59,10 @@ struct SessionDetail {
     let transcriptionUsage: PipelineUsage?
     /// Token/cost record for the last summarization, or `nil` if not tracked.
     let summarizationUsage: PipelineUsage?
+    /// The last failed pipeline run, until dismissed or a later run succeeds.
+    var lastFailure: SessionFailure?
+    /// Stages with a previous result the user can restore.
+    var restorableStages: Set<PipelineStage> = []
 }
 
 // MARK: - Session Manager
@@ -135,6 +141,7 @@ enum SessionManager {
             hasSummary: hasSummary,
             startedAt: startedAt,
             endedAt: parseDate(meta["endedAt"]),
+            lastFailure: failure(in: meta),
         )
     }
 
@@ -161,6 +168,8 @@ enum SessionManager {
                 .flatMap(PipelineUsage.init(dict:)),
             summarizationUsage: (meta["summarization_meta"] as? [String: Any])
                 .flatMap(PipelineUsage.init(dict:)),
+            lastFailure: failure(in: meta),
+            restorableStages: Set(PipelineStage.allCases.filter { hasPrevious($0, in: dir) }),
         )
     }
 

@@ -43,7 +43,8 @@ enum RetentionService {
             let files = filesToRemove(in: session.path, settings: settings)
             guard !files.isEmpty else { continue }
 
-            let removed = files.filter { (try? remove($0)) != nil }.map(\.lastPathComponent)
+            let removed = files.filter { (try? remove($0)) != nil }
+                .map(displayName)
             guard !removed.isEmpty else { continue }
             appendRunLog(
                 session.path,
@@ -71,6 +72,8 @@ enum RetentionService {
         }
         if settings.deleteTranscript, hasSummary, FileManager.default.fileExists(atPath: transcript.path) {
             files.append(transcript)
+            // The kept previous version is a transcript too.
+            files += SessionManager.previousFiles(.transcription, in: session)
         }
         return files
     }
@@ -86,6 +89,13 @@ enum RetentionService {
         return contents
             .filter { $0.lastPathComponent.hasPrefix("audio.") }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// File name for the run log; files of the kept previous version get
+    /// their folder as a prefix.
+    private static func displayName(_ url: URL) -> String {
+        let folder = url.deletingLastPathComponent().lastPathComponent
+        return folder == SessionManager.previousFolder ? "\(folder)/\(url.lastPathComponent)" : url.lastPathComponent
     }
 
     private static func hasContent(_ url: URL) -> Bool {

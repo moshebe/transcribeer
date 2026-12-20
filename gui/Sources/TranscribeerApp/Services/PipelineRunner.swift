@@ -336,14 +336,12 @@ final class PipelineRunner {
     /// Transcribe, and summarize when `summarize`, one finished recording.
     func processSession(_ session: URL, config: AppConfig, summarize: Bool) async {
         let transcriptPath = session.appendingPathComponent("transcript.txt")
-        let summaryPath = session.appendingPathComponent("summary.md")
         let logger = SessionLogger(logPath: session.appendingPathComponent("run.log"))
 
         // Transcribe (WhisperKit + SpeakerKit)
         guard await performTranscription(
             config: config,
             session: session,
-            transcriptPath: transcriptPath,
             logger: logger
         ) else { return }
 
@@ -356,7 +354,6 @@ final class PipelineRunner {
         await performSummarization(
             config: config,
             transcriptPath: transcriptPath,
-            summaryPath: summaryPath,
             session: session,
             logger: logger
         )
@@ -449,7 +446,6 @@ final class PipelineRunner {
     private func performTranscription(
         config: AppConfig,
         session: URL,
-        transcriptPath: URL,
         logger: SessionLogger
     ) async -> Bool {
         await waitForRecordingToEnd(
@@ -467,16 +463,7 @@ final class PipelineRunner {
                 session: session,
                 config: config
             )
-            try result.write(to: transcriptPath, atomically: true, encoding: .utf8)
-            SessionManager.setLanguage(session, config.language)
-            if let detected = transcriptionService.lastDetectedLanguage {
-                SessionManager.setDetectedLanguage(session, detected)
-            }
-            SessionUsageRecorder.recordTranscription(
-                session: session,
-                config: config,
-                duration: Date().timeIntervalSince(startedAt),
-            )
+            try commitTranscript(result, session: session, config: config, startedAt: startedAt)
             logger.log("transcription done")
             return true
         } catch is CancellationError {
@@ -485,6 +472,10 @@ final class PipelineRunner {
             setProcessingState(.idle)
             return false
         } catch {
+            SessionManager.recordFailure(
+                session,
+                SessionFailure(stage: .transcription, message: error.localizedDescription),
+            )
             let message = "Transcription failed: \(error.localizedDescription)"
             reportFailure(message, userFacing: message, logger: logger)
             return false
@@ -494,7 +485,6 @@ final class PipelineRunner {
     private func performSummarization(
         config: AppConfig,
         transcriptPath: URL,
-        summaryPath: URL,
         session: URL,
         logger: SessionLogger
     ) async {
@@ -505,71 +495,23 @@ final class PipelineRunner {
             let transcript = try String(contentsOf: transcriptPath, encoding: .utf8)
             let customPrompt = SummarizationService.loadPromptProfile(promptProfile)
             _ = try await streamSummary(
-                session: transcriptPath.deletingLastPathComponent(),
+                session: session,
                 transcript: transcript,
-                summaryPath: summaryPath,
                 config: config,
                 prompt: customPrompt
             )
             logger.log("summarization done")
+        } catch is CancellationError {
+            logger.log("summarization cancelled")
         } catch {
+            // Non-fatal — the transcript is what matters — but recorded on the
+            // session so the user sees it in History.
             logger.log("summarization failed: \(error.localizedDescription)")
-            // Non-fatal — transcript is what matters.
+            SessionManager.recordFailure(
+                session,
+                SessionFailure(stage: .summarization, message: error.localizedDescription),
+            )
         }
-    }
-
-    /// Stream summary deltas from the LLM, mirroring them into `liveSummary`
-    /// for the detail view to render in real time. Writes the final text to
-    /// `summaryPath` before clearing the live state, so there is no flash of
-    /// stale disk content between stream-end and the caller's reload.
-    func streamSummary(
-        session: URL,
-        transcript: String,
-        summaryPath: URL,
-        config: AppConfig,
-        prompt: String?
-    ) async throws -> String {
-        summarizingSession = session
-        liveSummary = ""
-        // Clear on any exit path — success, throw, or cancellation.
-        defer {
-            summarizingSession = nil
-            liveSummary = ""
-        }
-
-        let startedAt = Date()
-        let stream = try await SummarizationService.streamSummarize(
-            transcript: SummaryContext.userMessage(
-                transcript: transcript,
-                meeting: SummaryContext.meeting(in: session),
-            ),
-            backend: config.llmBackend,
-            model: config.llmModel,
-            ollamaHost: config.ollamaHost,
-            prompt: prompt
-        )
-
-        var accumulated = ""
-        var tokenUsage: TokenUsage?
-        for try await event in stream {
-            try Task.checkCancellation()
-            switch event {
-            case let .textDelta(fragment):
-                accumulated += fragment
-                liveSummary = accumulated
-            case let .completed(usage):
-                tokenUsage = usage
-            }
-        }
-        try accumulated.write(to: summaryPath, atomically: true, encoding: .utf8)
-        SessionUsageRecorder.recordSummarization(
-            session: session,
-            config: config,
-            usage: tokenUsage,
-            duration: Date().timeIntervalSince(startedAt),
-        )
-        await SessionDescriptionWriter.write(session: session, summary: accumulated, config: config)
-        return accumulated
     }
 
     private func finishSession(_ session: URL, config: AppConfig, showDone: Bool = true) async {
