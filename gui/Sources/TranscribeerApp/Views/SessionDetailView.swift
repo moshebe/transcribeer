@@ -331,6 +331,7 @@ struct SessionDetailView: View {
             .help("Output language for the next summary. Click Regenerate to apply.")
             summaryTabBarAction
         case .transcript:
+            transcriptCopyButton
             RetranscribeMenu(
                 config: config,
                 language: $selectedLanguage,
@@ -432,6 +433,7 @@ struct SessionDetailView: View {
             modelOptions: summaryModelOptions,
             isBusy: isSummarizingThisSession,
             summaryStartedAt: summaryStartedAt,
+            summaryText: summaryText,
             selectedProfile: $selectedProfile,
             selectedModel: $selectedSummaryModel,
             focus: $summaryFocus,
@@ -696,6 +698,15 @@ private struct SessionStatusToast: View {
 }
 
 private extension SessionDetailView {
+    var transcriptCopyButton: some View {
+        CopyButton(
+            title: "Copy",
+            text: { detail.transcript },
+            isDisabled: detail.transcript.isEmpty,
+            help: "Copy the transcript",
+        )
+    }
+
     @ToolbarContentBuilder
     var sessionToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {

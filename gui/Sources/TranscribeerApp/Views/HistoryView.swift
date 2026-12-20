@@ -427,6 +427,10 @@ struct HistoryView: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(session.path.path, forType: .string)
         }
+        Button("Copy Summary") {
+            ClipboardCopier.copySummary(ofSessionAt: session.path)
+        }
+        .disabled(!session.hasSummary)
         Divider()
         SessionContextActions(
             session: session,
