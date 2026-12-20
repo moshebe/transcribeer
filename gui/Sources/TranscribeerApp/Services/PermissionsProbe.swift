@@ -56,7 +56,7 @@ final class PermissionsProbe {
     /// No check shows a consent dialog.
     func refresh() {
         microphone = PermissionsCatalog.microphoneStatus(AVCaptureDevice.authorizationStatus(for: .audio))
-        systemAudio = PermissionsCatalog.systemAudioStatus(preflightResult: Self.audioCapturePreflight())
+        systemAudio = PermissionsCatalog.systemAudioStatus(preflightResult: systemAudioPreflight())
         accessibility = PermissionsCatalog.accessibilityStatus(isTrusted: checkAccessibility())
         logger.debug(
             "permissions mic=\(String(describing: self.microphone), privacy: .public) sysaudio=\(String(describing: self.systemAudio), privacy: .public) ax=\(String(describing: self.accessibility), privacy: .public)"
@@ -69,13 +69,18 @@ final class PermissionsProbe {
     /// creating a tap, and creating a tap shows the prompt. `TCCAccessPreflight`
     /// reads the state only. It is a private symbol, so it is looked up at run
     /// time and the result is `nil` (state unknown) if it is missing.
-    private static func audioCapturePreflight() -> Int32? {
+    private static let audioCapturePreflight: (@convention(c) (CFString, CFDictionary?) -> Int32)? = {
         typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int32
+        // The handle stays open on purpose. The symbol is used until the app quits.
         guard let handle = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW),
               let symbol = dlsym(handle, "TCCAccessPreflight")
         else { return nil }
-        let preflight = unsafeBitCast(symbol, to: Preflight.self)
-        return preflight("kTCCServiceAudioCapture" as CFString, nil)
+        return unsafeBitCast(symbol, to: Preflight.self)
+    }()
+
+    /// Result of the preflight, or `nil` when it is not available.
+    @ObservationIgnored var systemAudioPreflight: () -> Int32? = {
+        PermissionsProbe.audioCapturePreflight?("kTCCServiceAudioCapture" as CFString, nil)
     }
 
     /// `AXIsProcessTrustedWithOptions(nil)` returns the current trusted state

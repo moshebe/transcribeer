@@ -283,7 +283,7 @@ struct TranscribeerApp: App {
                 runner.startRecording(config: ConfigManager.load())
             }
         }
-        appDelegate.onCompletion = { action in
+        appDelegate.completions.setHandler { action in
             Task { @MainActor in performCompletion(action) }
         }
         appDelegate.onCancelAutoRecord = {

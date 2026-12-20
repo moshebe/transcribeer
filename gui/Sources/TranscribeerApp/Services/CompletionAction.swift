@@ -63,3 +63,51 @@ extension CompletionAction {
         }
     }
 }
+
+// MARK: - Search filter
+
+/// The History sidebar search, as pure functions.
+enum SessionSearch {
+    static func matches(name: String, query: String) -> Bool {
+        query.isEmpty || name.lowercased().contains(query.lowercased())
+    }
+
+    /// The search text to use when the app jumps to the session called `name`.
+    /// An active filter that hides the session is cleared. Otherwise it stays.
+    static func searchText(_ current: String, keepingVisible name: String) -> String {
+        matches(name: name, query: current) ? current : ""
+    }
+}
+
+// MARK: - Early delivery
+
+/// Holds values that arrive before a handler exists, and hands them over
+/// when it is installed. A notification click can reach the app delegate
+/// before the SwiftUI scene sets its callback.
+final class PendingDelivery<Value> {
+    private let lock = NSLock()
+    private var pending: [Value] = []
+    private var handler: ((Value) -> Void)?
+
+    /// Deliver now if a handler exists. Otherwise keep the value.
+    func deliver(_ value: Value) {
+        lock.lock()
+        guard let handler else {
+            pending.append(value)
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+        handler(value)
+    }
+
+    /// Install the handler and deliver everything that waited, in order.
+    func setHandler(_ newHandler: @escaping (Value) -> Void) {
+        lock.lock()
+        handler = newHandler
+        let waiting = pending
+        pending = []
+        lock.unlock()
+        waiting.forEach(newHandler)
+    }
+}

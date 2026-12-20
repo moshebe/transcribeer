@@ -702,7 +702,7 @@ private extension SessionDetailView {
         CopyButton(
             title: "Copy",
             text: { detail.transcript },
-            isDisabled: detail.transcript.isEmpty,
+            isDisabled: !CopyButton.canCopy(text: detail.transcript, isBusy: isTranscribingThisSession),
             help: "Copy the transcript",
         )
     }

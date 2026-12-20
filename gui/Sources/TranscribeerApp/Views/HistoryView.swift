@@ -68,7 +68,7 @@ struct HistoryView: View {
             refresh()
             profiles = PromptProfileManager.listProfiles()
             DockVisibility.windowDidAppear()
-            applyFocusRequest()
+            applyFocusRequest(refreshFirst: false)
         }
         .onChange(of: focus.pendingSessionPath) { _, _ in
             applyFocusRequest()
@@ -110,10 +110,13 @@ struct HistoryView: View {
 
     /// Select the session another part of the app asked for (menu bar item,
     /// notification). Refreshes first, so a session that just finished shows up.
-    private func applyFocusRequest() {
+    /// `onAppear` has just refreshed, so it passes `refreshFirst: false`.
+    private func applyFocusRequest(refreshFirst: Bool = true) {
         guard let path = focus.take() else { return }
-        refresh()
-        guard sessions.contains(where: { $0.id == path }) else { return }
+        if refreshFirst { refresh() }
+        guard let target = sessions.first(where: { $0.id == path }) else { return }
+        // An active search could hide the session. Clear it only then.
+        searchText = SessionSearch.searchText(searchText, keepingVisible: target.name)
         selectedSessionIDs = [path]
         loadDetail(sessionID: path)
     }
@@ -568,9 +571,7 @@ struct HistoryView: View {
     // MARK: - Helpers
 
     private var filteredSessions: [Session] {
-        if searchText.isEmpty { return sessions }
-        let query = searchText.lowercased()
-        return sessions.filter { $0.name.lowercased().contains(query) }
+        sessions.filter { SessionSearch.matches(name: $0.name, query: searchText) }
     }
 
     /// Sessions bucketed into Apple Notes–style date groups (Today,

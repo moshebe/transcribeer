@@ -9,6 +9,11 @@ struct CopyButton: View {
     var isDisabled = false
     var help = "Copy to clipboard"
 
+    /// Copy is allowed when there is text and no run is still writing it.
+    static func canCopy(text: String, isBusy: Bool) -> Bool {
+        !isBusy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     @State private var copiedToken = 0
     @State private var showCopied = false
 
