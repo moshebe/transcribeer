@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 struct OnboardingPermissionsView: View {
@@ -9,29 +10,11 @@ struct OnboardingPermissionsView: View {
 
             Form {
                 Section {
-                    permissionCard(
-                        icon: "mic.fill",
-                        title: "Microphone",
-                        description: "Required to record your voice.",
-                        granted: probe.microphoneGranted,
-                        settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-                    )
-                    permissionCard(
-                        icon: "display",
-                        title: "System Audio Recording",
-                        description: "Required to capture meeting audio.",
-                        granted: probe.screenRecordingGranted,
-                        settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-                    )
-                    permissionCard(
-                        icon: "accessibility",
-                        title: "Accessibility",
-                        description: "Required for the global keyboard shortcut.",
-                        granted: probe.accessibilityGranted,
-                        settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-                    )
+                    ForEach(PermissionsCatalog.requirements) { requirement in
+                        permissionCard(requirement, status: probe.status(for: requirement.kind))
+                    }
                 } footer: {
-                    Text("You'll be prompted automatically when a feature needs a permission.")
+                    Text("macOS asks for Microphone and System Audio Recording the first time you record.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -57,36 +40,30 @@ struct OnboardingPermissionsView: View {
 
     // MARK: - Permission card
 
-    private func permissionCard(
-        icon: String,
-        title: String,
-        description: String,
-        granted: Bool,
-        settingsURL: String
-    ) -> some View {
+    private func permissionCard(_ requirement: PermissionRequirement, status: PermissionStatus) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
+            Image(systemName: requirement.icon)
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .frame(width: 28)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(requirement.title)
                     .font(.body)
-                Text(description)
+                Text(requirement.description)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
 
-            if granted {
+            if status == .granted {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .accessibilityLabel("Granted")
             } else {
-                Button("Grant") {
-                    openSettings(settingsURL)
+                Button(buttonTitle(for: requirement.kind, status: status)) {
+                    grant(requirement, status: status)
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Color.accentColor)
@@ -95,8 +72,20 @@ struct OnboardingPermissionsView: View {
         .padding(.vertical, 4)
     }
 
-    private func openSettings(_ urlString: String) {
-        guard let url = URL(string: urlString) else { return }
+    private func buttonTitle(for kind: PermissionKind, status: PermissionStatus) -> String {
+        if kind == .microphone, status == .notDetermined { return "Allow" }
+        return "Open Settings"
+    }
+
+    /// The user clicked the button, so a prompt is fine here. Only the
+    /// microphone has an API to ask. For the other permissions the pane in
+    /// System Settings is the place.
+    private func grant(_ requirement: PermissionRequirement, status: PermissionStatus) {
+        if requirement.kind == .microphone, status == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+            return
+        }
+        guard let url = URL(string: requirement.settingsURL) else { return }
         NSWorkspace.shared.open(url)
     }
 }

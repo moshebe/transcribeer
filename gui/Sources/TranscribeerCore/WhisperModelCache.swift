@@ -2,11 +2,6 @@ import Foundation
 
 /// Locates WhisperKit model folders already on disk, using the layout `HubApi`
 /// produces under `downloadBase` (`models/<owner>/<repo>/<variant>`).
-///
-/// WhisperKit 0.18 and 1.x use the same layout, so a model downloaded before
-/// the 1.x upgrade loads without a new download. 1.x no longer uses
-/// `TextDecoderContextPrefill.mlmodelc`; an old folder may still hold it, and
-/// WhisperKit ignores it.
 public enum WhisperModelCache {
     public static let defaultRepo = "argmaxinc/whisperkit-coreml"
 
@@ -40,8 +35,8 @@ public enum WhisperModelCache {
     /// `model.mil` refers to.
     ///
     /// A download that stopped part way can leave a bundle without
-    /// `weights/weight.bin` (WhisperKit 0.18 returned such a folder when a
-    /// download was cancelled). WhisperKit cannot load it, so it must not
+    /// `weights/weight.bin` (WhisperKit returns such a folder when a download
+    /// is cancelled). WhisperKit cannot load it, so it must not
     /// count as cached: the caller then downloads the model again, and the
     /// hub fetches only the files that are missing.
     static func isComplete(bundle: URL) -> Bool {

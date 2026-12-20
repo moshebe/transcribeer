@@ -15,6 +15,9 @@ extension PipelineRunner {
         let error: String
     }
 
+    /// `CLIResult.error` of a run the user cancelled.
+    static let cancelledError = "Cancelled"
+
     /// Re-transcribe a session from its audio. Queued behind any recording or
     /// re-run already processing, so two jobs never share the transcription
     /// service; returns "Already queued" for a duplicate request.
@@ -45,7 +48,6 @@ extension PipelineRunner {
         languageOverride: String?,
         backendOverride: String?
     ) async -> CLIResult {
-        let txPath = session.appendingPathComponent("transcript.txt")
         var cfg = config
         if let languageOverride {
             cfg.language = languageOverride
@@ -79,20 +81,13 @@ extension PipelineRunner {
             if case .transcribing = processingState { setProcessingState(previousState) }
         }
 
+        let startedAt = Date()
         do {
             let result = try await transcriptionService.transcribe(
                 session: session,
                 config: cfg
             )
-            try result.write(to: txPath, atomically: true, encoding: .utf8)
-            SessionManager.setLanguage(session, cfg.language)
-            if let detected = transcriptionService.lastDetectedLanguage {
-                SessionManager.setDetectedLanguage(session, detected)
-            } else if cfg.language != "auto" {
-                // Explicit language override — clear any previous auto-detection so
-                // the chip doesn't show a stale value after a manual re-transcribe.
-                SessionManager.setDetectedLanguage(session, nil)
-            }
+            try commitTranscript(result, session: session, config: cfg, startedAt: startedAt)
             if let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
                 appendSessionLog(session, line)
             }
@@ -100,7 +95,7 @@ extension PipelineRunner {
         } catch is CancellationError {
             historyLogger.info("re-transcribe cancelled")
             appendSessionLog(session, "re-transcribe cancelled")
-            return CLIResult(ok: false, error: "Cancelled")
+            return CLIResult(ok: false, error: Self.cancelledError)
         } catch {
             let detail = error.localizedDescription
             historyLogger.error(
@@ -111,7 +106,9 @@ extension PipelineRunner {
                 """
             )
             appendSessionLog(session, "re-transcribe failed: \(detail)")
-            return CLIResult(ok: false, error: detail)
+            let result = CLIResult(ok: false, error: detail)
+            recordJobFailure(result, stage: .transcription, session: session)
+            return result
         }
     }
 
@@ -160,10 +157,11 @@ extension PipelineRunner {
         overrides: SummarizeOverrides
     ) async -> CLIResult {
         let txPath = session.appendingPathComponent("transcript.txt")
-        let smPath = session.appendingPathComponent("summary.md")
 
         guard FileManager.default.fileExists(atPath: txPath.path) else {
-            return CLIResult(ok: false, error: "Transcript file not found")
+            let result = CLIResult(ok: false, error: "Transcript file not found")
+            recordJobFailure(result, stage: .summarization, session: session)
+            return result
         }
 
         let effectiveConfig = applyOverrides(overrides, to: config)
@@ -179,7 +177,7 @@ extension PipelineRunner {
         // Run inside a stored Task so `cancelProcessing` can tear it down
         // mid-stream — the caller's Task isn't reachable from the runner.
         let work: Task<CLIResult, Never> = Task { [weak self] in
-            guard let self else { return CLIResult(ok: false, error: "Cancelled") }
+            guard let self else { return CLIResult(ok: false, error: Self.cancelledError) }
             do {
                 let transcript = try String(contentsOf: txPath, encoding: .utf8)
                 let basePrompt = SummarizationService.loadPromptProfile(profile)
@@ -189,13 +187,12 @@ extension PipelineRunner {
                 _ = try await self.streamSummary(
                     session: session,
                     transcript: transcript,
-                    summaryPath: smPath,
                     config: effectiveConfig,
                     prompt: prompt
                 )
                 return CLIResult(ok: true, error: "")
             } catch is CancellationError {
-                return CLIResult(ok: false, error: "Cancelled")
+                return CLIResult(ok: false, error: Self.cancelledError)
             } catch {
                 return CLIResult(ok: false, error: error.localizedDescription)
             }
@@ -209,12 +206,13 @@ extension PipelineRunner {
         if result.ok, let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
             appendSessionLog(session, line)
         }
-        if !result.ok, result.error == "Cancelled" {
+        if !result.ok, result.error == Self.cancelledError {
             historyLogger.info("re-summarize cancelled")
             appendSessionLog(session, "re-summarize cancelled")
         } else if !result.ok {
             historyLogger.error("re-summarize failed: \(result.error, privacy: .public)")
             appendSessionLog(session, "re-summarize failed: \(result.error)")
+            recordJobFailure(result, stage: .summarization, session: session)
         }
         return result
     }

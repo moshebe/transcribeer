@@ -1,13 +1,13 @@
 {
   "compilerOptions": {
-    "baseUrl": ".",
     "module": "ESNext",
     "target": "ES2022",
     "noImplicitAny": true,
     "moduleResolution": "bundler",
     "isolatedModules": true,
     "strictNullChecks": true,
-    "lib": ["ES2022", "DOM"]
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"]
   },
   "include": ["**/*.ts"]
 }

@@ -10,6 +10,11 @@ struct SummaryControlsRow: View {
     let modelOptions: [SummaryModelOption]
     let isBusy: Bool
     let summaryStartedAt: Date?
+    /// Current summary Markdown. Copied as is by the Copy button.
+    let summaryText: String
+    /// True while `summaryText` is the live stream of a first summary. A
+    /// regenerate keeps the old summary on screen, and that one can be copied.
+    let isSummaryStreaming: Bool
 
     @Binding var selectedProfile: String
     @Binding var selectedModel: SummaryModelOption?
@@ -22,6 +27,12 @@ struct SummaryControlsRow: View {
             profilePicker
             modelPicker
             if isBusy { timerBadge } else { focusField }
+            CopyButton(
+                title: "Copy",
+                text: { summaryText },
+                isDisabled: !CopyButton.canCopy(text: summaryText, isBusy: isSummaryStreaming),
+                help: "Copy the summary as Markdown",
+            )
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)

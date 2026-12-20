@@ -9,9 +9,9 @@
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "esbuild": "^0.25.0",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "obsidian": "latest",
-    "typescript": "^5.7.0"
+    "typescript": "^7.0.2"
   }
 }

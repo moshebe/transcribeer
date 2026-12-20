@@ -52,6 +52,52 @@ struct MeetingNotesExporterTests {
         #expect(summary.hasSuffix("# Second Name - Summary\n\nsummary body"))
     }
 
+    @Test("re-export without local audio keeps the exported audio copy and its reference")
+    func reexportKeepsAudioCopyWithoutLocalAudio() throws {
+        let (root, session, notes) = try Self.makeFolders()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "summary v1".write(to: session.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+        try Data("audio bytes".utf8).write(to: session.appendingPathComponent("audio.m4a"))
+        SessionManager.setName(session, "Standup")
+        try MeetingNotesExporter.export(session: session, to: notes, includeAudio: true)
+        let copy = notes.appendingPathComponent("2026-10-19-standup-audio.m4a")
+        #expect(FileManager.default.fileExists(atPath: copy.path))
+
+        // Retention removed the local audio; then the summary is regenerated.
+        try FileManager.default.removeItem(at: session.appendingPathComponent("audio.m4a"))
+        try "summary v2".write(to: session.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+        let written = try MeetingNotesExporter.export(session: session, to: notes, includeAudio: true)
+
+        #expect(try Data(contentsOf: copy) == Data("audio bytes".utf8), "the only copy stays")
+        let summary = try String(contentsOf: try #require(written.first), encoding: .utf8)
+        #expect(summary.contains("audio: 2026-10-19-standup-audio.m4a\n"))
+        #expect(summary.hasSuffix("summary v2"))
+    }
+
+    @Test("re-export after a rename with local audio replaces the audio copy")
+    func reexportReplacesAudioCopy() throws {
+        let (root, session, notes) = try Self.makeFolders()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "summary".write(to: session.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)
+        try Data("audio bytes".utf8).write(to: session.appendingPathComponent("audio.m4a"))
+        SessionManager.setName(session, "First")
+        try MeetingNotesExporter.export(session: session, to: notes, includeAudio: true)
+        SessionManager.setName(session, "Second")
+        try MeetingNotesExporter.export(session: session, to: notes, includeAudio: true)
+
+        let names = try FileManager.default.contentsOfDirectory(atPath: notes.path).sorted()
+        #expect(names == ["2026-10-19-second-audio.m4a", "2026-10-19-second-summary.md"])
+    }
+
+    static func makeFolders() throws -> (root: URL, session: URL, notes: URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let session = root.appendingPathComponent("sessions/2026-10-19-1248")
+        let notes = root.appendingPathComponent("notes")
+        try FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        return (root, session, notes)
+    }
+
     @Test("missing folder throws")
     func missingFolder() {
         let missing = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)")

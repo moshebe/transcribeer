@@ -138,7 +138,7 @@ struct PipelineE2ETests {
 
 /// What the mock API answers. Not on the main actor: the server handler
 /// runs on its own queue.
-private enum Canned {
+enum Canned {
     static let apiKey = "e2e-test-key"
     static let segmentText = "Hello from the mock transcription."
     static let summary = """
@@ -154,13 +154,23 @@ private enum Canned {
 /// The mock server plus the cloud seam pointed at it. `stop()` restores
 /// the live environment.
 @MainActor
-private struct MockCloud {
+struct MockCloud {
+    typealias Reply = @Sendable () -> MockOpenAIServer.Response
+
     static let retryPolicy = CloudRetryPolicy(maxAttempts: 4, baseDelay: 0.01, maxDelay: 0.05, maxRetryAfter: 0.05)
 
     let server: MockOpenAIServer
     let config: AppConfig
 
-    init(failFirstTranscriptions: Int) async throws {
+    /// `transcription`, `summary` and `description` replace the canned
+    /// answer of that call (after the first `failFirstTranscriptions`
+    /// uploads fail). A reply may block to hold a request in flight.
+    init(
+        failFirstTranscriptions: Int = 0,
+        transcription: Reply? = nil,
+        summary: Reply? = nil,
+        description: Reply? = nil,
+    ) async throws {
         let calls = OSAllocatedUnfairLock(initialState: 0)
         server = try MockOpenAIServer { request in
             switch request.path {
@@ -169,14 +179,13 @@ private struct MockCloud {
                     count += 1
                     return count
                 }
-                return call <= failFirstTranscriptions
-                    ? .error(503)
-                    : .transcription([(start: 0.5, end: 3, text: Canned.segmentText)])
+                guard call > failFirstTranscriptions else { return .error(503) }
+                return transcription?() ?? .transcription([(start: 0.5, end: 3, text: Canned.segmentText)])
             case "/v1/chat/completions":
                 // The description call uses `SummarizationService.descriptionPrompt`.
                 return request.bodyText.contains("exactly one sentence")
-                    ? .chatStream(Canned.description)
-                    : .chatStream(Canned.summary)
+                    ? description?() ?? .chatStream(Canned.description)
+                    : summary?() ?? .chatStream(Canned.summary)
             default:
                 return .error(404)
             }

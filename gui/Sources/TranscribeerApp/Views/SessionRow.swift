@@ -10,6 +10,9 @@ struct SessionRow: View {
     let session: Session
     /// Position in the processing queue, when the session waits there.
     var queuePosition: Int?
+    /// Why the row matches the History search, when the match is in the
+    /// session content and not in the title.
+    var matchSnippet: HistorySearchSnippet?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -20,6 +23,14 @@ struct SessionRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 artifactIcons
+            }
+
+            if let matchSnippet {
+                Text(Self.attributed(matchSnippet))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
 
             // Always show the date/time line. Named sessions (e.g. Zoom
@@ -50,6 +61,14 @@ struct SessionRow: View {
         .padding(.vertical, 2)
     }
 
+    /// Snippet text with the matched part in bold, primary colour.
+    private static func attributed(_ snippet: HistorySearchSnippet) -> AttributedString {
+        var match = AttributedString(snippet.match)
+        match.font = .system(size: 11, weight: .bold)
+        match.foregroundColor = .primary
+        return AttributedString(snippet.prefix) + match + AttributedString(snippet.suffix)
+    }
+
     /// Small glyph trio on the right of each row showing which artifacts
     /// exist for the session: audio, transcript, summary. A dimmed glyph
     /// means the artifact is missing — so users can see at a glance whether
@@ -57,6 +76,13 @@ struct SessionRow: View {
     @ViewBuilder
     private var artifactIcons: some View {
         HStack(spacing: 4) {
+            if let failure = session.lastFailure {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.red)
+                    .help("\(failure.title): \(failure.message)")
+                    .accessibilityLabel(failure.title)
+            }
             artifactIcon(
                 systemName: "waveform",
                 present: session.hasAudio,

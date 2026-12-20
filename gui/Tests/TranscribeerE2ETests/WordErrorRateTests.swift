@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import TranscribeerCore
+import TranscribeerSessions
 @testable import TranscribeerE2E
 
 struct WordErrorRateTests {

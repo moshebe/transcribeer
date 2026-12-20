@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TranscribeerCore
 
-/// Builds model folders on disk in the layout WhisperKit 0.18 downloaded them.
+/// Builds model folders on disk in the layout WhisperKit downloads them.
 struct WhisperModelCacheTests {
     private static let milWithWeights = #"tensor<fp16, [1]> w = const()[val = tensor<fp16, [1]>"#
         + #"(BLOBFILE(path = string("@model_path/weights/weight.bin"), offset = uint64(64)))];"#
@@ -39,27 +39,27 @@ struct WhisperModelCacheTests {
         }
     }
 
-    private func writeOldModel(_ variant: String, repo: String = WhisperModelCache.defaultRepo) throws -> URL {
+    private func writeModel(_ variant: String, repo: String = WhisperModelCache.defaultRepo) throws -> URL {
         let folder = variantFolder(variant, repo: repo)
         for name in ["AudioEncoder.mlmodelc", "TextDecoder.mlmodelc", "MelSpectrogram.mlmodelc"] {
             try writeBundle(name, in: folder)
         }
-        // 0.18 downloaded the prefill model too; 1.x does not use it.
+        // WhisperKit downloads the prefill model too.
         try writeBundle("TextDecoderContextPrefill.mlmodelc", in: folder)
         try Data("{}".utf8).write(to: folder.appendingPathComponent("config.json"))
         return folder
     }
 
-    @Test("A complete model downloaded by WhisperKit 0.18 is found without a new download")
+    @Test("A complete downloaded model is found without a new download")
     func oldCompleteModelIsCached() throws {
-        let folder = try writeOldModel("openai_whisper-large-v3_turbo")
+        let folder = try writeModel("openai_whisper-large-v3_turbo")
         let found = WhisperModelCache.folder(variant: "openai_whisper-large-v3_turbo", repo: nil, downloadBase: base)
         #expect(found?.standardizedFileURL == folder.standardizedFileURL)
     }
 
     @Test("A model in a custom repo is found under that repo")
     func customRepo() throws {
-        let folder = try writeOldModel("ivrit-ai_whisper-large-v3-turbo", repo: "owner/custom-coreml")
+        let folder = try writeModel("ivrit-ai_whisper-large-v3-turbo", repo: "owner/custom-coreml")
         let found = WhisperModelCache.folder(
             variant: "ivrit-ai_whisper-large-v3-turbo",
             repo: "owner/custom-coreml",
@@ -70,7 +70,7 @@ struct WhisperModelCacheTests {
 
     @Test("A bundle without the weights its model.mil refers to is not cached")
     func missingWeightsIsNotCached() throws {
-        let folder = try writeOldModel("openai_whisper-large-v3_turbo")
+        let folder = try writeModel("openai_whisper-large-v3_turbo")
         let weights = folder.appendingPathComponent("TextDecoder.mlmodelc/weights/weight.bin")
         try FileManager.default.removeItem(at: weights)
         let found = WhisperModelCache.folder(variant: "openai_whisper-large-v3_turbo", repo: nil, downloadBase: base)
@@ -86,7 +86,7 @@ struct WhisperModelCacheTests {
 
     @Test("A missing bundle is not cached")
     func missingBundle() throws {
-        let folder = try writeOldModel("openai_whisper-tiny")
+        let folder = try writeModel("openai_whisper-tiny")
         try FileManager.default.removeItem(at: folder.appendingPathComponent("AudioEncoder.mlmodelc"))
         #expect(WhisperModelCache.folder(variant: "openai_whisper-tiny", repo: nil, downloadBase: base) == nil)
     }

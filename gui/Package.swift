@@ -4,6 +4,11 @@ import PackageDescription
 let package = Package(
     name: "TranscribeerApp",
     platforms: [.macOS(.v15)],
+    products: [
+        .executable(name: "TranscribeerApp", targets: ["TranscribeerApp"]),
+        .executable(name: "TranscribeerE2E", targets: ["TranscribeerE2E"]),
+        .executable(name: "transcribeer-mcp", targets: ["TranscribeerMCP"]),
+    ],
     dependencies: [
         .package(url: "https://github.com/dduan/TOMLDecoder.git", from: "0.2.2"),
         // WhisperKit and SpeakerKit ship in the Argmax open-source SDK (renamed from
@@ -30,10 +35,20 @@ let package = Package(
                 .linkedLibrary("archive"),
             ]
         ),
+        // Reads session folders from disk. Foundation, AVFoundation and
+        // TOMLDecoder only: the MCP server links it and must stay small and
+        // start fast, so no SwiftUI, AppKit or WhisperKit here.
+        .target(
+            name: "TranscribeerSessions",
+            dependencies: ["TOMLDecoder"],
+            path: "Sources/TranscribeerSessions",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         // Shared business logic — no GUI coupling
         .target(
             name: "TranscribeerCore",
             dependencies: [
+                "TranscribeerSessions",
                 "TOMLDecoder",
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
                 .product(name: "SpeakerKit", package: "argmax-oss-swift"),
@@ -47,6 +62,7 @@ let package = Package(
             name: "TranscribeerApp",
             dependencies: [
                 "TranscribeerCore",
+                "TranscribeerSessions",
                 "ZstdExtractor",
                 .product(name: "CaptureCore", package: "capture"),
                 .product(name: "HighlightedTextEditor", package: "HighlightedTextEditor"),
@@ -61,10 +77,19 @@ let package = Package(
             name: "TranscribeerE2E",
             dependencies: [
                 "TranscribeerCore",
+                "TranscribeerSessions",
                 .product(name: "CaptureCore", package: "capture"),
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
             ],
             path: "Sources/TranscribeerE2E",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Read-only MCP server over stdio (`transcribeer-mcp`). Ships inside
+        // the app bundle next to the app binary.
+        .executableTarget(
+            name: "TranscribeerMCP",
+            dependencies: ["TranscribeerSessions"],
+            path: "Sources/TranscribeerMCP",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
@@ -79,15 +104,23 @@ let package = Package(
         ),
         .testTarget(
             name: "TranscribeerTests",
-            dependencies: ["TranscribeerApp", "ZstdExtractor"],
+            dependencies: ["TranscribeerApp", "TranscribeerSessions", "ZstdExtractor"],
             path: "Tests/TranscribeerTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // Fast checks of the e2e gate itself (WER, fixture files). No model.
         .testTarget(
             name: "TranscribeerE2ETests",
-            dependencies: ["TranscribeerE2E", "TranscribeerCore"],
+            dependencies: ["TranscribeerE2E", "TranscribeerCore", "TranscribeerSessions"],
             path: "Tests/TranscribeerE2ETests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Session reader and MCP protocol tests, plus one subprocess check of
+        // the built `transcribeer-mcp` binary.
+        .testTarget(
+            name: "TranscribeerMCPTests",
+            dependencies: ["TranscribeerMCP", "TranscribeerSessions"],
+            path: "Tests/TranscribeerMCPTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

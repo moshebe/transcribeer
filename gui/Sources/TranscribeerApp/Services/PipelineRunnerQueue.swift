@@ -90,7 +90,7 @@ extension PipelineRunner {
         processingQueue.removeAll { $0.session == session }
         for item in removed {
             appendSessionLog(session, "removed from the processing queue")
-            item.completion?(CLIResult(ok: false, error: "Cancelled"))
+            item.completion?(CLIResult(ok: false, error: Self.cancelledError))
         }
     }
 
