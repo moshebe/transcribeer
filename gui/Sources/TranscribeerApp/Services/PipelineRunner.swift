@@ -1,7 +1,9 @@
 import AVFoundation
+import CaptureCore
 import Foundation
 import os.log
 import TranscribeerCore
+import TranscribeerSessions
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "pipeline")
 
@@ -45,6 +47,8 @@ final class PipelineRunner {
     /// distinguished from manual ones later.
     struct MeetingAutoStartContext: Equatable {
         var appName: String
+        /// Bundle ID of the detected meeting app; picks the title reader.
+        var appBundleID: String?
         var title: String?
         var delaySeconds: Int
     }
@@ -77,6 +81,9 @@ final class PipelineRunner {
     var isCancelling = false
 
     let transcriptionService = TranscriptionService()
+
+    /// Warns while recording when the mic or system audio goes silent.
+    let silentAudioWatcher = SilentAudioWatcher()
 
     /// Observable source of meeting participants scraped from Zoom's UI.
     /// Kept as a property so the UI layer can read `.snapshot` for live state.
@@ -224,11 +231,18 @@ final class PipelineRunner {
 
         // Record — in-process via CaptureCore (uses app's TCC permission)
         logger.log("capture started")
+        let micActivity = SignalActivityMonitor()
+        let sysActivity = SignalActivityMonitor()
+        silentAudioWatcher.log = logger.log
+        silentAudioWatcher.start(mic: micActivity, system: sysActivity)
         let recordResult = await CaptureService.record(
             to: session,
             duration: nil,
-            audio: config.audio
+            audio: config.audio,
+            micActivity: micActivity,
+            sysActivity: sysActivity
         )
+        silentAudioWatcher.stop()
         stopParticipantsCapture()
         releaseRecordingState()
 
@@ -322,14 +336,12 @@ final class PipelineRunner {
     /// Transcribe, and summarize when `summarize`, one finished recording.
     func processSession(_ session: URL, config: AppConfig, summarize: Bool) async {
         let transcriptPath = session.appendingPathComponent("transcript.txt")
-        let summaryPath = session.appendingPathComponent("summary.md")
         let logger = SessionLogger(logPath: session.appendingPathComponent("run.log"))
 
         // Transcribe (WhisperKit + SpeakerKit)
         guard await performTranscription(
             config: config,
             session: session,
-            transcriptPath: transcriptPath,
             logger: logger
         ) else { return }
 
@@ -342,7 +354,6 @@ final class PipelineRunner {
         await performSummarization(
             config: config,
             transcriptPath: transcriptPath,
-            summaryPath: summaryPath,
             session: session,
             logger: logger
         )
@@ -435,7 +446,6 @@ final class PipelineRunner {
     private func performTranscription(
         config: AppConfig,
         session: URL,
-        transcriptPath: URL,
         logger: SessionLogger
     ) async -> Bool {
         await waitForRecordingToEnd(
@@ -453,16 +463,7 @@ final class PipelineRunner {
                 session: session,
                 config: config
             )
-            try result.write(to: transcriptPath, atomically: true, encoding: .utf8)
-            SessionManager.setLanguage(session, config.language)
-            if let detected = transcriptionService.lastDetectedLanguage {
-                SessionManager.setDetectedLanguage(session, detected)
-            }
-            SessionUsageRecorder.recordTranscription(
-                session: session,
-                config: config,
-                duration: Date().timeIntervalSince(startedAt),
-            )
+            try commitTranscript(result, session: session, config: config, startedAt: startedAt)
             logger.log("transcription done")
             return true
         } catch is CancellationError {
@@ -471,6 +472,10 @@ final class PipelineRunner {
             setProcessingState(.idle)
             return false
         } catch {
+            SessionManager.recordFailure(
+                session,
+                SessionFailure(stage: .transcription, message: error.localizedDescription),
+            )
             let message = "Transcription failed: \(error.localizedDescription)"
             reportFailure(message, userFacing: message, logger: logger)
             return false
@@ -480,7 +485,6 @@ final class PipelineRunner {
     private func performSummarization(
         config: AppConfig,
         transcriptPath: URL,
-        summaryPath: URL,
         session: URL,
         logger: SessionLogger
     ) async {
@@ -491,71 +495,23 @@ final class PipelineRunner {
             let transcript = try String(contentsOf: transcriptPath, encoding: .utf8)
             let customPrompt = SummarizationService.loadPromptProfile(promptProfile)
             _ = try await streamSummary(
-                session: transcriptPath.deletingLastPathComponent(),
+                session: session,
                 transcript: transcript,
-                summaryPath: summaryPath,
                 config: config,
                 prompt: customPrompt
             )
             logger.log("summarization done")
+        } catch is CancellationError {
+            logger.log("summarization cancelled")
         } catch {
+            // Non-fatal — the transcript is what matters — but recorded on the
+            // session so the user sees it in History.
             logger.log("summarization failed: \(error.localizedDescription)")
-            // Non-fatal — transcript is what matters.
+            SessionManager.recordFailure(
+                session,
+                SessionFailure(stage: .summarization, message: error.localizedDescription),
+            )
         }
-    }
-
-    /// Stream summary deltas from the LLM, mirroring them into `liveSummary`
-    /// for the detail view to render in real time. Writes the final text to
-    /// `summaryPath` before clearing the live state, so there is no flash of
-    /// stale disk content between stream-end and the caller's reload.
-    func streamSummary(
-        session: URL,
-        transcript: String,
-        summaryPath: URL,
-        config: AppConfig,
-        prompt: String?
-    ) async throws -> String {
-        summarizingSession = session
-        liveSummary = ""
-        // Clear on any exit path — success, throw, or cancellation.
-        defer {
-            summarizingSession = nil
-            liveSummary = ""
-        }
-
-        let startedAt = Date()
-        let stream = try await SummarizationService.streamSummarize(
-            transcript: SummaryContext.userMessage(
-                transcript: transcript,
-                meeting: SummaryContext.meeting(in: session),
-            ),
-            backend: config.llmBackend,
-            model: config.llmModel,
-            ollamaHost: config.ollamaHost,
-            prompt: prompt
-        )
-
-        var accumulated = ""
-        var tokenUsage: TokenUsage?
-        for try await event in stream {
-            try Task.checkCancellation()
-            switch event {
-            case let .textDelta(fragment):
-                accumulated += fragment
-                liveSummary = accumulated
-            case let .completed(usage):
-                tokenUsage = usage
-            }
-        }
-        try accumulated.write(to: summaryPath, atomically: true, encoding: .utf8)
-        SessionUsageRecorder.recordSummarization(
-            session: session,
-            config: config,
-            usage: tokenUsage,
-            duration: Date().timeIntervalSince(startedAt),
-        )
-        await SessionDescriptionWriter.write(session: session, summary: accumulated, config: config)
-        return accumulated
     }
 
     private func finishSession(_ session: URL, config: AppConfig, showDone: Bool = true) async {
@@ -566,7 +522,7 @@ final class PipelineRunner {
         if showDone {
             setProcessingState(.done(sessionPath: session.path))
         }
-        NotificationManager.notifyDone(sessionName: SessionManager.displayName(session))
+        NotificationManager.notifyDone(sessionName: SessionManager.displayName(session), sessionPath: session.path)
         Task {
             await IntegrationDispatcher.dispatch(session: session, config: config)
         }
@@ -607,17 +563,26 @@ extension PipelineRunner {
 
     /// Poll the Zoom AX topic every 2 s until a title is found. No-op when the Zoom enricher
     /// is disabled — same contract as `startParticipantsCapture`.
+    /// A Slack huddle reads its title once; `SlackHuddleTitleReader` always returns one.
     ///
     /// Once a non-nil title is observed it is sticky for the rest of the
     /// session: later polls that return nil (e.g. the meeting window closed
     /// before recording stops) do not wipe the UI label.
     private func startTitlePolling(config: AppConfig) {
-        guard config.zoomEnricherEnabled else { return }
         titlePollTask?.cancel()
         if let title = meetingAutoStartContext?.title {
             applyMeetingTitle(title)
             return
         }
+        if meetingAutoStartContext?.appBundleID == MeetingDetector.slackBundleID {
+            titlePollTask = Task { @MainActor [weak self] in
+                let title = await SlackHuddleTitleReader.meetingTitle()
+                guard !Task.isCancelled else { return }
+                self?.applyMeetingTitle(title)
+            }
+            return
+        }
+        guard config.zoomEnricherEnabled else { return }
         titlePollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 let title = await ZoomTitleReader.meetingTitle()
@@ -634,7 +599,10 @@ extension PipelineRunner {
     func applyMeetingTitle(_ title: String) {
         liveMeetingTitle = title
         guard meetingAutoStarted, let session = currentSession else { return }
-        SessionManager.setAutomaticName(session, title, source: .zoom)
+        let source: SessionNameSource = meetingAutoStartContext?.appBundleID == MeetingDetector.slackBundleID
+            ? .slack
+            : .zoom
+        SessionManager.setAutomaticName(session, title, source: source)
     }
 
     private func stopTitlePolling() {

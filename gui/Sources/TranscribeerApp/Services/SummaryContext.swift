@@ -1,4 +1,5 @@
 import Foundation
+import TranscribeerSessions
 
 /// Builds the summarizer's user message: what we know about the meeting,
 /// followed by the transcript.

@@ -81,10 +81,18 @@ extension TranscriptionService {
             cloudTask = nil
         }
 
-        let appSegments = try await withTaskCancellationHandler {
-            try await task.value
-        } onCancel: {
-            task.cancel()
+        let appSegments: [LabeledSegment]
+        do {
+            appSegments = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+        } catch {
+            // URLSession reports a cancelled upload as `URLError.cancelled`.
+            // Callers tell a cancel from a failure by `CancellationError`.
+            if Task.isCancelled { throw CancellationError() }
+            throw error
         }
 
         liveSegments = appSegments.map(Self.toLiveSegment)

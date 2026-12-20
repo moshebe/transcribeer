@@ -9,6 +9,55 @@ enum NotificationManager {
     static let cancelAutoRecordAction = "cancel_auto_record"
     static let meetingIdentifier = "meeting_detected"
     static let meetingCountdownIdentifier = "meeting_auto_record_countdown"
+    /// Silent-audio warnings during a recording. No actions: a click on one
+    /// must not start or stop a recording.
+    static let silentAudioCategory = "SILENT_AUDIO_WARNING"
+    /// "Transcription complete". Carries the session path in `userInfo`.
+    static let sessionDoneCategory = "SESSION_DONE"
+    static let showInFinderAction = "show_in_finder"
+    static let sessionPathKey = "sessionPath"
+
+    // MARK: - Response routing
+
+    /// What the app does when the user responds to a notification.
+    enum ResponseIntent: Equatable {
+        case record
+        case cancelAutoRecord
+        case completion(CompletionAction)
+        case none
+    }
+
+    /// Map a notification response to an intent.
+    ///
+    /// Each action counts only in the category that owns it. A click on the
+    /// notification body starts a recording only for the meeting-detected
+    /// prompt. Status notifications ("Transcription complete", errors) and
+    /// the countdown body (recording is already queued) do nothing.
+    ///
+    /// A click on "Transcription complete" opens the session in History. Its
+    /// "Show in Finder" button reveals the folder. Both need the session path
+    /// in `userInfo`; without it they do nothing.
+    static func intent(
+        actionIdentifier: String,
+        categoryIdentifier: String,
+        userInfo: [AnyHashable: Any] = [:]
+    ) -> ResponseIntent {
+        if categoryIdentifier == sessionDoneCategory {
+            guard let path = userInfo[sessionPathKey] as? String, !path.isEmpty else { return .none }
+            switch actionIdentifier {
+            case UNNotificationDefaultActionIdentifier: return .completion(.primary(sessionPath: path))
+            case showInFinderAction: return .completion(.secondary(sessionPath: path))
+            default: return .none
+            }
+        }
+        return switch (categoryIdentifier, actionIdentifier) {
+        case (meetingCategory, recordAction), (meetingCategory, UNNotificationDefaultActionIdentifier): .record
+        case (meetingCountdownCategory, cancelAutoRecordAction): .cancelAutoRecord
+        // Arrives during a recording; only the notification itself is shown.
+        case (silentAudioCategory, _): .none
+        default: .none
+        }
+    }
 
     static func setup() {
         let center = UNUserNotificationCenter.current()
@@ -29,7 +78,19 @@ enum NotificationManager {
             options: [.destructive, .foreground]
         )
 
+        let showInFinder = UNNotificationAction(
+            identifier: showInFinderAction,
+            title: "Show in Finder",
+            options: []
+        )
+
         center.setNotificationCategories([
+            UNNotificationCategory(
+                identifier: sessionDoneCategory,
+                actions: [showInFinder],
+                intentIdentifiers: [],
+                options: []
+            ),
             UNNotificationCategory(
                 identifier: meetingCategory,
                 actions: [startAction, dismissAction],
@@ -46,13 +107,28 @@ enum NotificationManager {
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
+    /// `UNUserNotificationCenter.current()` raises an exception in a process
+    /// without an app bundle, such as `swift test` running the pipeline. The
+    /// app always runs from a bundle.
+    private static var canUseNotificationCenter: Bool {
+        Bundle.main.bundleURL.pathExtension == "app"
+    }
+
     /// Post a one-shot notification with `sound = .default` and a fresh UUID
     /// identifier. Used for the idempotent "transcription complete"-style alerts.
-    private static func postTransient(title: String, body: String) {
+    private static func postTransient(
+        title: String,
+        body: String,
+        category: String? = nil,
+        userInfo: [String: String] = [:]
+    ) {
+        guard canUseNotificationCenter else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
+        if let category { content.categoryIdentifier = category }
+        content.userInfo = userInfo
         UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
@@ -60,8 +136,13 @@ enum NotificationManager {
         ))
     }
 
-    static func notifyDone(sessionName: String) {
-        postTransient(title: "Transcription complete", body: "Session saved: \(sessionName)")
+    static func notifyDone(sessionName: String, sessionPath: String) {
+        postTransient(
+            title: "Transcription complete",
+            body: "Session saved: \(sessionName)",
+            category: sessionDoneCategory,
+            userInfo: [sessionPathKey: sessionPath]
+        )
     }
 
     static func notifyError(_ message: String) {
@@ -122,6 +203,41 @@ enum NotificationManager {
             trigger: nil
         )
         UNUserNotificationCenter.current().add(request)
+    }
+
+    // MARK: - Silent audio while recording
+
+    static func silentSourceIdentifier(_ source: SilentSource) -> String {
+        "silent_audio." + source.rawValue
+    }
+
+    /// One notification per silent episode. A fixed identifier per source
+    /// replaces, not stacks, a notification left from an earlier episode.
+    static func notifySilentSource(_ source: SilentSource) {
+        guard canUseNotificationCenter else { return }
+        UNUserNotificationCenter.current().add(silentSourceRequest(source))
+    }
+
+    static func silentSourceRequest(_ source: SilentSource) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = source.notificationTitle
+        content.body = source.notificationBody
+        content.sound = .default
+        content.categoryIdentifier = silentAudioCategory
+        content.interruptionLevel = .timeSensitive
+        return UNNotificationRequest(
+            identifier: silentSourceIdentifier(source),
+            content: content,
+            trigger: nil
+        )
+    }
+
+    static func removeSilentSourceNotification(_ source: SilentSource) {
+        guard canUseNotificationCenter else { return }
+        let center = UNUserNotificationCenter.current()
+        let identifier = silentSourceIdentifier(source)
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
     }
 
     static func cancelMeetingCountdown() {

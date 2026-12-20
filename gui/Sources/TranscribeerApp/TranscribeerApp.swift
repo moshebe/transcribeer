@@ -59,6 +59,7 @@ struct TranscribeerApp: App {
     @State private var autoRecordCountdown: AutoRecordCountdown?
     @State private var resourceGovernor = ResourceGovernor()
     @State private var onboardingState = OnboardingState()
+    @State var historyFocus = HistoryFocus()
     /// Timestamp of the most recent auto-stop triggered by a meeting-ended
     /// detection. Used to suppress detector flicker that would otherwise
     /// spawn a second session dir seconds after the first one stopped.
@@ -101,7 +102,7 @@ struct TranscribeerApp: App {
         }
 
         Window("Recording History", id: "history") {
-            HistoryView(config: $config, runner: runner)
+            HistoryView(config: $config, runner: runner, focus: historyFocus)
         }
         .windowToolbarStyle(.unifiedCompact)
         .defaultSize(width: 900, height: 600)
@@ -158,6 +159,7 @@ struct TranscribeerApp: App {
             }
 
         case .recording:
+            SilentAudioWarningItems(watcher: runner.silentAudioWatcher)
             RecordingMenuItems(runner: runner)
 
         case .awaitingPostRecordingChoice:
@@ -196,8 +198,11 @@ struct TranscribeerApp: App {
 
         case .done(let path):
             Text("✓ Done")
-            Button("📁 Open Session") {
-                NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            Button("Open Session") {
+                performCompletion(.primary(sessionPath: path))
+            }
+            Button("Show in Finder") {
+                performCompletion(.secondary(sessionPath: path))
             }
             Divider()
             Button("Start Recording") {
@@ -227,7 +232,7 @@ struct TranscribeerApp: App {
         Button("Quit") { NSApp.terminate(nil) }
     }
 
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openWindow) var openWindow
 
     // MARK: - Lifecycle
 
@@ -267,6 +272,7 @@ struct TranscribeerApp: App {
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
         meetingDetector.start()
+        runner.silentAudioWatcher.meetingEvidence = { [meetingDetector] in meetingDetector.evidence }
         showFirstRunOnboardingIfNeeded()
 
         // Wire notification "Start Recording" action → startRecording
@@ -276,6 +282,9 @@ struct TranscribeerApp: App {
                 NotificationManager.cancelMeetingNotification()
                 runner.startRecording(config: ConfigManager.load())
             }
+        }
+        appDelegate.completions.setHandler { action in
+            Task { @MainActor in performCompletion(action) }
         }
         appDelegate.onCancelAutoRecord = {
             Task { @MainActor in
@@ -450,6 +459,7 @@ struct TranscribeerApp: App {
         runner.meetingAutoStartContext = autoStarted
             ? PipelineRunner.MeetingAutoStartContext(
                 appName: meetingDetector.detectedApp?.name ?? "unknown",
+                appBundleID: meetingDetector.detectedApp?.bundleID,
                 title: title,
                 delaySeconds: max(0, config.meetingAutoRecordDelay),
             )
@@ -461,15 +471,19 @@ struct TranscribeerApp: App {
         }
     }
 
-    /// Resolve the best-known meeting title. Today only Zoom is supported via
-    /// its AX topic; other apps return `nil` until dedicated enrichers land.
-    /// Returns `nil` immediately when the user has disabled the Zoom enricher
-    /// in Settings so no AX walk is performed.
+    /// Resolve the best-known meeting title. Zoom uses its AX topic and returns
+    /// `nil` when the user has disabled the Zoom enricher, so no AX walk runs.
+    /// A Slack huddle always gets a title (see `SlackHuddleTitleReader`).
+    /// Other apps return `nil` until dedicated enrichers land.
     private func meetingTitle() async -> String? {
-        guard config.zoomEnricherEnabled,
-              meetingDetector.detectedApp?.bundleID == "us.zoom.xos"
-        else { return nil }
-        return await ZoomTitleReader.meetingTitle()
+        switch meetingDetector.detectedApp?.bundleID {
+        case MeetingDetector.zoomBundleID:
+            config.zoomEnricherEnabled ? await ZoomTitleReader.meetingTitle() : nil
+        case MeetingDetector.slackBundleID:
+            await SlackHuddleTitleReader.meetingTitle()
+        default:
+            nil
+        }
     }
 
     /// Send a notification announcing auto-record has started.
@@ -579,5 +593,22 @@ extension TranscribeerApp {
         default:
             break
         }
+    }
+}
+
+// MARK: - Completion actions
+
+extension TranscribeerApp {
+    /// Run a menu bar or notification action on a finished session.
+    @MainActor
+    func performCompletion(_ action: CompletionAction) {
+        action.perform(
+            focus: historyFocus,
+            openHistoryWindow: {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: "history")
+            },
+            reveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+        )
     }
 }

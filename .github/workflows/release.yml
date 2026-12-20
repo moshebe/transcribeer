@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955  # v4.3.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.tag }}
 
@@ -32,6 +32,14 @@ jobs:
 
       - name: Select Xcode
         run: sudo xcode-select --switch /Applications/Xcode.app
+
+      - name: Test capture
+        working-directory: capture
+        run: swift test
+
+      - name: Test gui
+        working-directory: gui
+        run: swift test
 
       - name: Build release app bundle
         run: make build-release

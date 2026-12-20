@@ -24,6 +24,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 - **Native SwiftUI menubar app** — start/stop recording from the menu bar, session browser, settings UI
 - **CLI** — scriptable pipeline (`record`, `transcribe`, `summarize`, `run`)
 - **Obsidian plugin** — auto-imports sessions into your vault as notes
+- **AI assistants (MCP)** — a read-only MCP server lets Claude Desktop, Claude Code or Cursor answer questions about your meetings
 
 ## Tech Stack
 
@@ -99,6 +100,18 @@ Each session is stored as a folder under `~/.transcribeer/sessions/` containing:
 - `transcript.txt` — full transcript with speaker labels
 - `summary.md` — LLM-generated summary
 
+### Meeting detection
+
+The app detects a meeting when the microphone is in use for 5 seconds and a supported app is in a call:
+Zoom, Slack (huddles in the desktop app), Microsoft Teams, FaceTime, Webex, Google Meet (installed as a Chrome app),
+Tuple, Around, WhatsApp and Discord.
+It then offers to record, or starts recording for the apps you select in **Settings → Auto-Record Apps**.
+
+- Zoom counts only while its meeting window process runs.
+- Slack counts only while a Slack process records the microphone and plays audio, which is a huddle.
+  Slack open, or a voice or video clip, does not count. The huddle ends when Slack stops using audio.
+- A Slack huddle in a browser is not detected as Slack.
+
 ## Configuration
 
 Config is stored at `~/.transcribeer/config.toml`:
@@ -106,7 +119,8 @@ Config is stored at `~/.transcribeer/config.toml`:
 ```toml
 [pipeline]
 mode = "record+transcribe+summarize"   # record-only | record+transcribe | record+transcribe+summarize
-zoom_auto_record = false               # auto-start when a Zoom meeting is detected
+meeting_auto_record = false            # auto-start when a meeting is detected
+meeting_auto_record_apps = ["us.zoom.xos"]  # bundle IDs allowed to auto-start
 
 [transcription]
 language = "auto"                      # auto, he, en, etc.
@@ -170,6 +184,43 @@ Each imported note includes:
 - Date, tags, and source path in frontmatter
 - The LLM summary as the note body
 - The full transcript in a collapsible callout block
+
+## AI Assistants (MCP)
+
+`transcribeer-mcp` is a small MCP server that ships inside the app bundle. An AI assistant starts it and can then list, read and search your meetings. It reads the session folders only: it cannot record, change or delete anything. Nothing starts it until you add it to an assistant.
+
+The assistant gets read access to **all** your meetings: titles, participants, notes, summaries and transcripts.
+
+**Settings → Integrations → AI assistants (MCP)** shows the server path and copies the setup text for you. For a Homebrew or DMG install:
+
+Claude Code:
+
+```bash
+claude mcp add transcribeer -- /Applications/Transcribeer.app/Contents/MacOS/transcribeer-mcp
+```
+
+Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`) or Cursor (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "transcribeer": {
+      "command": "/Applications/Transcribeer.app/Contents/MacOS/transcribeer-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+Tools:
+
+| Tool | What it does |
+|------|--------------|
+| `list_meetings` | Meetings newest first: id, title, start, duration, participants, whether a transcript and summary exist. Filters: date range, text in the title. Paged with `limit` and `cursor`. |
+| `get_meeting` | One meeting: details, notes, summary. The transcript only when asked, in pages (`transcript_offset`, `transcript_max_chars`). |
+| `search_meetings` | Case-insensitive search in titles, summaries and transcripts. Returns short snippets with timestamps. |
+
+The server reads the app's sessions folder: `[paths] sessions_dir` in `~/.transcribeer/config.toml`, else `~/.transcribeer/sessions`. To use another folder, pass `--sessions-dir <folder>` or set `TRANSCRIBEER_SESSIONS_DIR`. Logs go to stderr. Run `transcribeer-mcp --help` for details.
 
 ## Building from Source
 

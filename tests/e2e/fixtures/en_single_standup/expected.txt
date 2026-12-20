@@ -1,0 +1,1 @@
+Speaker: Good morning everyone, this is the weekly status meeting. Yesterday we finished the billing report and fixed two bugs in the export screen. Today I will review the design document and update the release notes. There are no blockers right now.

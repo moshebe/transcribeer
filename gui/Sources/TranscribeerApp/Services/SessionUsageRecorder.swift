@@ -1,19 +1,19 @@
 import Foundation
 
-/// Builds + persists the `PipelineUsage` records for a session's
+/// Builds the `PipelineUsage` records for a session's
 /// transcription and summarization. Extracted from `PipelineRunner` so the
-/// runner stays under SwiftLint's type-body-length cap and the persistence
-/// logic is testable in isolation.
+/// runner stays under SwiftLint's type-body-length cap. The runner commits
+/// the records together with the result files.
 @MainActor
 enum SessionUsageRecorder {
-    /// Persist `transcription_meta`. Audio duration is rederived from the
-    /// session's recorded file so the same call works for both live and
-    /// re-transcribe paths.
-    static func recordTranscription(
+    /// The `transcription_meta` record of a run. Audio duration is rederived
+    /// from the session's recorded file so the same call works for both live
+    /// and re-transcribe paths. The caller commits it with the transcript.
+    static func transcriptionUsage(
         session: URL,
         config: AppConfig,
         duration: TimeInterval,
-    ) {
+    ) -> PipelineUsage {
         let backend = config.transcriptionBackend
         let model = transcriptionModel(for: backend, config: config)
         let audioSeconds = SessionManager.audioDurationSeconds(in: session)
@@ -22,7 +22,7 @@ enum SessionUsageRecorder {
             model: model,
             audioSeconds: audioSeconds,
         )
-        SessionManager.setTranscriptionUsage(session, PipelineUsage(
+        return PipelineUsage(
             backend: backend,
             model: model,
             inputTokens: nil,
@@ -31,24 +31,24 @@ enum SessionUsageRecorder {
             costUSD: cost,
             durationSeconds: duration,
             completedAt: Date(),
-        ))
+        )
     }
 
-    /// Persist `summarization_meta` using the token counts returned by the
-    /// LLM and the active backend/model from `config`.
-    static func recordSummarization(
-        session: URL,
+    /// The `summarization_meta` record of a run, from the token counts
+    /// returned by the LLM and the backend/model in `config`. The caller
+    /// commits it with the summary.
+    static func summarizationUsage(
         config: AppConfig,
         usage: TokenUsage?,
         duration: TimeInterval,
-    ) {
+    ) -> PipelineUsage {
         let cost = PricingCatalog.summarizationCost(
             backend: config.llmBackend,
             model: config.llmModel,
             inputTokens: usage?.inputTokens,
             outputTokens: usage?.outputTokens,
         )
-        SessionManager.setSummarizationUsage(session, PipelineUsage(
+        return PipelineUsage(
             backend: config.llmBackend,
             model: config.llmModel,
             inputTokens: usage?.inputTokens,
@@ -57,7 +57,7 @@ enum SessionUsageRecorder {
             costUSD: cost,
             durationSeconds: duration,
             completedAt: Date(),
-        ))
+        )
     }
 
     /// Resolve the model id reported in `transcription_meta` for a given

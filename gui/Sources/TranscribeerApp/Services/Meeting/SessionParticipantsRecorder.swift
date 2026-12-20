@@ -1,4 +1,5 @@
 import Foundation
+import TranscribeerSessions
 import os
 
 /// Bridges `ZoomParticipantsWatcher` snapshots into a recording session's

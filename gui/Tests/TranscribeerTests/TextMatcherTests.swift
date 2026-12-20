@@ -9,6 +9,12 @@ struct TextMatcherTests {
         #expect(TextMatcher.count(of: "", in: "anything") == 0)
     }
 
+    @Test("Ignores diacritics so a History search query also matches in the find bar")
+    func diacriticInsensitive() {
+        #expect(TextMatcher.count(of: "cafe", in: "Café and cafe") == 2)
+        #expect(TextMatcher.count(of: "בוקר", in: "בּוֹקֶר טוֹב") == 1)
+    }
+
     @Test("Overlapping matches advance past each occurrence")
     func nonOverlapping() {
         #expect(TextMatcher.count(of: "aa", in: "aaaa") == 2)

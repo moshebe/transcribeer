@@ -1,20 +1,22 @@
 import Foundation
 import os.log
 
-/// Generates and persists the one-sentence sidebar description for a session.
+/// Generates the one-sentence sidebar description for a session.
 ///
 /// Runs as a best-effort follow-up after the main summary stream finishes, so
 /// the History sidebar can show what a meeting was about instead of the
 /// `# Meeting Summary` heading. Failures are logged but never propagated —
 /// the summary itself is the canonical artifact and we don't want a flaky
-/// extra LLM call to mark the whole pipeline failed.
+/// extra LLM call to mark the whole pipeline failed. The caller commits the
+/// description together with the summary, so a description from an older
+/// summary never stays next to a new one.
 enum SessionDescriptionWriter {
     private static let logger = Logger(subsystem: "com.transcribeer", category: "description")
 
-    /// Write `description.txt` next to `summary.md` for the given session.
-    /// No-op when the description comes back empty; cancellation is silent,
-    /// other errors are logged as warnings.
-    static func write(session: URL, summary: String, config: AppConfig) async {
+    /// The description of `summary`, or `nil` when it comes back empty or the
+    /// call fails. Throws only `CancellationError`, so a cancelled run stops
+    /// before it commits anything.
+    static func generate(summary: String, config: AppConfig) async throws -> String? {
         do {
             let description = try await SummarizationService.generateDescription(
                 summary: summary,
@@ -22,15 +24,16 @@ enum SessionDescriptionWriter {
                 model: config.llmModel,
                 ollamaHost: config.ollamaHost,
             )
-            guard !description.isEmpty else { return }
-            let path = session.appendingPathComponent("description.txt")
-            try description.write(to: path, atomically: true, encoding: .utf8)
-        } catch is CancellationError {
-            // Cancellation was already logged upstream.
+            try Task.checkCancellation()
+            return description.isEmpty ? nil : description
         } catch {
+            // A cancelled URLSession request surfaces as `URLError.cancelled`.
+            try Task.checkCancellation()
+            if error is CancellationError { throw error }
             logger.warning(
                 "description generation failed: \(error.localizedDescription, privacy: .public)",
             )
+            return nil
         }
     }
 }

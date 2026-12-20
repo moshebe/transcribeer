@@ -8,8 +8,9 @@ private let logger = Logger(subsystem: "com.transcribeer", category: "meeting-no
 /// so tools outside the app (an Obsidian vault, a notes repo) can pick them up.
 ///
 /// Each file carries a `transcribeer_session` key. Re-exporting a session
-/// first removes the files carrying its key (and the audio copy they name),
-/// so renames and re-summaries replace the old notes instead of piling up.
+/// replaces the files carrying its key, so renames and re-summaries don't
+/// pile up. The audio copy they name is replaced only by a new copy of the
+/// local recording, never just deleted.
 ///
 /// With `exportIncludeAudio` the recording is copied too, which turns the
 /// folder into a backup — point it at an iCloud Drive or Google Drive folder
@@ -62,23 +63,22 @@ enum MeetingNotesExporter {
         let language = meta["detected_language"] as? String ?? meta["language"] as? String
         let header = Header(title: title, date: date, language: language, sessionID: sessionID)
 
-        try removePreviousExports(of: sessionID, in: folder)
+        let previous = try previousExports(of: sessionID, in: folder)
 
         let summary = nonEmptyContents(of: session.appendingPathComponent("summary.md"))
         let transcript = nonEmptyContents(of: session.appendingPathComponent("transcript.txt"))
         let transcriptName = "\(base)-transcript.md"
-        let audio = includeAudio ? SessionManager.audioURL(in: session) : nil
-        let audioName = audio.map { "\(base)-audio.\($0.pathExtension)" }
-        let audioExtra = audioName.map { ["\(audioKey): \($0)"] } ?? []
 
         var written: [URL] = []
-        if let audio, let audioName {
-            let dest = folder.appendingPathComponent(audioName)
-            // An audio-only export has no note naming it, so replace in place.
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.copyItem(at: audio, to: dest)
-            written.append(dest)
-        }
+        let audioName = try exportAudio(
+            from: includeAudio ? SessionManager.audioURL(in: session) : nil,
+            base: base,
+            previous: previous.audioNames,
+            in: folder,
+            written: &written,
+        )
+        let audioExtra = audioName.map { ["\(audioKey): \($0)"] } ?? []
+
         if let summary {
             let note = frontmatter(
                 header,
@@ -96,7 +96,51 @@ enum MeetingNotesExporter {
             try note.write(to: dest, atomically: true, encoding: .utf8)
             written.append(dest)
         }
+        // Old notes go only after the new ones are written; a note with the
+        // same name was already replaced in place.
+        let kept = Set(written.map(\.lastPathComponent))
+        for note in previous.notes where !kept.contains(note.lastPathComponent) {
+            try FileManager.default.removeItem(at: note)
+        }
         return written
+    }
+
+    /// Copy the local recording as `<base>-audio.<ext>` and return the name
+    /// the notes reference. An older copy is removed only after a new copy
+    /// was written from local audio. Without local audio (retention removed
+    /// it, or audio export is off) the older copy can be the only one left,
+    /// so it stays and the notes keep naming it.
+    private static func exportAudio(
+        from audio: URL?,
+        base: String,
+        previous: [String],
+        in folder: URL,
+        written: inout [URL],
+    ) throws -> String? {
+        let fm = FileManager.default
+        guard let audio else {
+            return previous.first { fm.fileExists(atPath: folder.appendingPathComponent($0).path) }
+        }
+        let name = "\(base)-audio.\(audio.pathExtension)"
+        let dest = folder.appendingPathComponent(name)
+        // Copy next to the destination first, so a failed copy keeps the old one.
+        let temp = folder.appendingPathComponent(".\(name).\(UUID().uuidString).partial")
+        try fm.copyItem(at: audio, to: temp)
+        do {
+            if fm.fileExists(atPath: dest.path) {
+                _ = try fm.replaceItemAt(dest, withItemAt: temp)
+            } else {
+                try fm.moveItem(at: temp, to: dest)
+            }
+        } catch {
+            try? fm.removeItem(at: temp)
+            throw error
+        }
+        written.append(dest)
+        for old in previous where old != name {
+            try? fm.removeItem(at: folder.appendingPathComponent(old))
+        }
+        return name
     }
 
     // MARK: - Helpers
@@ -151,25 +195,31 @@ enum MeetingNotesExporter {
         "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
-    /// Only files whose frontmatter names this exact session are removed.
-    private static func removePreviousExports(of sessionID: String, in folder: URL) throws {
+    /// Notes from an earlier export of this session, and the audio copies
+    /// they name. Only files whose frontmatter names this exact session count.
+    private static func previousExports(
+        of sessionID: String,
+        in folder: URL,
+    ) throws -> (notes: [URL], audioNames: [String]) {
         let marker = "\(sessionKey): \(sessionID)"
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        for file in files where file.pathExtension == "md" {
+        var notes: [URL] = []
+        var audioNames: [String] = []
+        for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where file.pathExtension == "md" {
             guard let head = try? String(contentsOf: file, encoding: .utf8).prefix(1024),
                   head.hasPrefix("---")
             else { continue }
             let lines = head.split(separator: "\n")
             guard lines.contains(where: { $0 == marker }) else { continue }
-            // The audio copy is named in the notes; a bare filename only, so a
-            // crafted note can't point the removal outside `folder`.
+            notes.append(file)
+            // A bare filename only, so a crafted note can't point outside `folder`.
             if let audioLine = lines.first(where: { $0.hasPrefix("\(audioKey): ") }) {
                 let name = String(audioLine.dropFirst(audioKey.count + 2))
-                if !name.isEmpty, !name.contains("/"), name != ".", name != ".." {
-                    try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+                if !name.isEmpty, !name.contains("/"), name != ".", name != "..", !audioNames.contains(name) {
+                    audioNames.append(name)
                 }
             }
-            try FileManager.default.removeItem(at: file)
         }
+        return (notes, audioNames)
     }
 }

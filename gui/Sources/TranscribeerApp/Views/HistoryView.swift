@@ -1,7 +1,10 @@
 import AppKit
+import os
 import SwiftUI
 import TranscribeerCore
 import UniformTypeIdentifiers
+
+private let logger = Logger(subsystem: "com.transcribeer", category: "history")
 
 // Existing coordinator view owns history selection, detail, import, and pipeline bindings;
 // splitting it safely is a separate refactor from this crash fix.
@@ -9,11 +12,20 @@ import UniformTypeIdentifiers
 struct HistoryView: View {
     @Binding var config: AppConfig
     let runner: PipelineRunner
+    /// Sessions other parts of the app ask this window to select.
+    let focus: HistoryFocus
 
     @State private var sessions: [Session] = []
     @State private var selectedSessionIDs: Set<String> = []
     @State private var detail: SessionDetail?
     @State private var searchText = ""
+    /// Content matches for `contentHitsQuery`. Title matches need no search
+    /// and show at once; these arrive after the debounce and the index scan.
+    @State private var contentHits: [String: HistorySearchHit] = [:]
+    @State private var contentHitsQuery = ""
+    /// Bumped by `refresh()` so an open search re-runs when files change.
+    @State private var sessionsRevision = 0
+    @State private var searchService = HistorySearchService()
     @State private var profiles: [String] = ["default"]
     @State private var statusText = ""
     /// Sessions queued for confirmation — either a right-clicked row or the
@@ -66,6 +78,10 @@ struct HistoryView: View {
             refresh()
             profiles = PromptProfileManager.listProfiles()
             DockVisibility.windowDidAppear()
+            applyFocusRequest(refreshFirst: false)
+        }
+        .onChange(of: focus.pendingSessionPath) { _, _ in
+            applyFocusRequest()
         }
         .task(id: config.transcriptionBackend) { await refreshTranscriptionAvailability() }
         .onDisappear {
@@ -102,13 +118,31 @@ struct HistoryView: View {
         }
     }
 
+    /// Select the session another part of the app asked for (menu bar item,
+    /// notification). Refreshes first, so a session that just finished shows up.
+    /// `onAppear` has just refreshed, so it passes `refreshFirst: false`.
+    private func applyFocusRequest(refreshFirst: Bool = true) {
+        guard let path = focus.take() else { return }
+        if refreshFirst { refresh() }
+        guard let target = sessions.first(where: { $0.id == path }) else { return }
+        // An active search could hide the session. Clear it only then.
+        searchText = SessionSearch.searchText(
+            searchText,
+            keepingVisible: target.name,
+            hasContentHit: activeContentHits[path] != nil,
+        )
+        selectedSessionIDs = [path]
+        loadDetail(sessionID: path)
+    }
+
     /// Shared handler for the transcribing/summarizing-session observers.
     /// Runs the on-disk reload only when the session just transitioned to
     /// `nil` (the pipeline finished) for the currently selected row.
     private func reloadOnPipelineFinish(newValue: URL?) {
-        guard newValue == nil, let id = selectedSessionID else { return }
-        loadDetail(sessionID: id)
+        guard newValue == nil else { return }
+        // Also without a selection: the row shows a failure of any session.
         refresh()
+        if let id = selectedSessionID { loadDetail(sessionID: id) }
     }
 
     /// Reload detail for selection changes. Skips the disk read when the
@@ -239,7 +273,7 @@ struct HistoryView: View {
         // Mac: the Voice Memos folder if we can actually read it, else the
         // Desktop (where exports and manual recordings land). Only a default;
         // user can navigate anywhere in the picker.
-        panel.directoryURL = defaultImportDirectory()
+        panel.directoryURL = SessionImporter.defaultImportDirectory()
 
         // Block until user picks. .OK = chose at least one file.
         guard panel.runModal() == .OK else { return }
@@ -253,7 +287,7 @@ struct HistoryView: View {
 
         for url in urls {
             do {
-                let sessionURL = try importSessionFromFile(url: url)
+                let sessionURL = try SessionImporter.importAudio(from: url, sessionsDir: config.expandedSessionsDir)
                 if firstImportedID == nil {
                     firstImportedID = sessionURL.path
                 }
@@ -276,54 +310,6 @@ struct HistoryView: View {
         } else {
             statusText = "Imported \(imported); \(failed.count) failed: \(failed.joined(separator: "; "))"
         }
-    }
-
-    /// Create a new session directory for `url` and copy the file in as
-    /// `audio.<ext>` (normalising m4a/wav names so the rest of the pipeline
-    /// finds it via `SessionManager.audioURL(in:)`). Preserves the original
-    /// filename (minus extension) as the session's display name via meta.json.
-    private func importSessionFromFile(url: URL) throws -> URL {
-        let sessionDir = SessionManager.newSession(sessionsDir: config.expandedSessionsDir)
-        let ext = url.pathExtension.lowercased()
-        // SessionManager.audioURL looks for audio.m4a then audio.wav. For any
-        // other audio type, fall back to .m4a so AVFoundation still picks it
-        // up (it doesn't need the extension to match the container).
-        let targetName = (ext == "m4a" || ext == "wav") ? "audio.\(ext)" : "audio.m4a"
-        let targetURL = sessionDir.appendingPathComponent(targetName)
-        try FileManager.default.copyItem(at: url, to: targetURL)
-
-        // Persist the original filename as the display name.
-        let baseName = url.deletingPathExtension().lastPathComponent
-        if !baseName.isEmpty {
-            SessionManager.setName(sessionDir, baseName)
-        }
-        return sessionDir
-    }
-
-    /// Pick a sensible default starting folder for the import panel. Prefers
-    /// a Voice Memos container we can actually read; falls back to Desktop,
-    /// then Downloads, then the user's home directory. Readability is checked
-    /// via `contentsOfDirectory`, not just existence — the Voice Memos folder
-    /// exists on every Mac but is TCC-gated on modern macOS and `fileExists`
-    /// wrongly reports it as usable.
-    private func defaultImportDirectory() -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let candidates: [URL] = [
-            home.appendingPathComponent(
-                "Library/Group Containers/group.com.apple.VoiceMemos.shared/Recordings",
-            ),
-            home.appendingPathComponent(
-                "Library/Containers/com.apple.VoiceMemos/Data/Library/Recordings",
-            ),
-            home.appendingPathComponent(
-                "Library/Application Support/com.apple.voicememos/Recordings",
-            ),
-            home.appendingPathComponent("Desktop"),
-            home.appendingPathComponent("Downloads"),
-            home,
-        ]
-        let fm = FileManager.default
-        return candidates.first { (try? fm.contentsOfDirectory(atPath: $0.path)) != nil }
     }
 
     @ViewBuilder
@@ -383,14 +369,22 @@ struct HistoryView: View {
             ForEach(groupedSessions, id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.sessions) { session in
-                        SessionRow(session: session, queuePosition: runner.queuePosition(of: session.path))
+                        SessionRow(
+                            session: session,
+                            queuePosition: runner.queuePosition(of: session.path),
+                            matchSnippet: activeContentHits[session.id]?.snippet,
+                        )
                             .tag(session.id)
                             .contextMenu { contextMenuItems(for: session) }
                     }
                 }
             }
         }
-        .searchable(text: $searchText, placement: .sidebar, prompt: "Search sessions…")
+        .searchable(text: $searchText, placement: .sidebar, prompt: "Search title, notes, summary, transcript…")
+        // `.task(id:)` cancels the previous search when the query changes.
+        .task(id: SearchTrigger(query: searchText, revision: sessionsRevision)) {
+            await runContentSearch()
+        }
         .navigationTitle("Transcribeer")
         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 380)
         .onDeleteCommand {
@@ -427,6 +421,10 @@ struct HistoryView: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(session.path.path, forType: .string)
         }
+        Button("Copy Summary") {
+            ClipboardCopier.copySummary(ofSessionAt: session.path)
+        }
+        .disabled(!session.hasSummary)
         Divider()
         SessionContextActions(
             session: session,
@@ -487,6 +485,7 @@ struct HistoryView: View {
             SessionDetailView(
                 session: session,
                 detail: detail,
+                findRequest: findRequest(for: session),
                 profiles: profiles,
                 runner: runner,
                 config: config,
@@ -507,6 +506,8 @@ struct HistoryView: View {
                 },
                 onSaveNotes: { newNotes in
                     SessionManager.setNotes(session.path, newNotes)
+                    // Re-run an open search so a stale notes snippet goes away.
+                    sessionsRevision += 1
                 },
                 onTranscribe: { request in
                     transcribe(session: session, request: request)
@@ -522,6 +523,14 @@ struct HistoryView: View {
                 },
                 onSplit: { splitTime in
                     splitSession(session, at: splitTime)
+                },
+                onRestore: { stage in
+                    restorePrevious(stage, session: session)
+                },
+                onDismissFailure: {
+                    SessionManager.clearFailure(session.path)
+                    refresh()
+                    loadDetail(sessionID: session.id)
                 }
             )
         } else if selectedSessionIDs.count > 1 {
@@ -548,9 +557,55 @@ struct HistoryView: View {
     // MARK: - Helpers
 
     private var filteredSessions: [Session] {
-        if searchText.isEmpty { return sessions }
-        let query = searchText.lowercased()
-        return sessions.filter { $0.name.lowercased().contains(query) }
+        let hits = activeContentHits
+        return sessions.filter { session in
+            SessionSearch.matches(name: session.name, query: searchText, hasContentHit: hits[session.id] != nil)
+        }
+    }
+
+    private struct SearchTrigger: Equatable {
+        let query: String
+        let revision: Int
+    }
+
+    /// Content hits for the query the user sees now. Hits of an older query
+    /// are ignored so a slow search never shows stale rows.
+    private var activeContentHits: [String: HistorySearchHit] {
+        contentHitsQuery == searchText ? contentHits : [:]
+    }
+
+    /// Find-bar request for the selected session: the query and the tab where
+    /// the match is. `nil` when the row matched by title only.
+    private func findRequest(for session: Session) -> SessionDetailView.FindRequest? {
+        guard let hit = activeContentHits[session.id], let query = HistorySearchFolding.normalizedQuery(searchText)
+        else { return nil }
+        switch hit.field {
+        case .summary: return .init(query: query, tab: .summary)
+        case .transcript: return .init(query: query, tab: .transcript)
+        case .notes: return .init(query: query, tab: .notes)
+        case .title, .participants: return nil
+        }
+    }
+
+    private func runContentSearch() async {
+        let query = searchText
+        guard HistorySearchFolding.normalizedQuery(query) != nil else {
+            contentHits = [:]
+            contentHitsQuery = ""
+            return
+        }
+        // Debounce: a newer keystroke cancels this task during the sleep.
+        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+        let targets = sessions.map { HistorySearchTarget(id: $0.id, path: $0.path) }
+        do {
+            let hits = try await searchService.search(query: query, in: targets)
+            contentHits = hits
+            contentHitsQuery = query
+        } catch is CancellationError {
+            return
+        } catch {
+            logger.error("history search failed: \(error.localizedDescription)")
+        }
     }
 
     /// Sessions bucketed into Apple Notes–style date groups (Today,
@@ -566,6 +621,7 @@ struct HistoryView: View {
     }
 
     private func refresh() {
+        sessionsRevision += 1
         sessions = SessionManager.listSessions(sessionsDir: config.expandedSessionsDir)
         // Drop selections for sessions that no longer exist (e.g. deleted
         // from disk) so the detail pane doesn't show stale rows.
@@ -649,6 +705,7 @@ struct HistoryView: View {
                 backendOverride: request.backend
             )
             statusText = result.ok ? "Transcription done." : "Transcription failed: \(result.error)"
+            refresh()
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
     }
@@ -670,8 +727,17 @@ struct HistoryView: View {
                 overrides: overrides
             )
             statusText = result.ok ? "Summary done." : "Summarization failed: \(result.error)"
+            refresh()
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
+    }
+
+    private func restorePrevious(_ stage: PipelineStage, session: Session) {
+        let result = runner.restorePrevious(stage, session: session.path, config: config)
+        let what = stage == .transcription ? "transcript" : "summary"
+        statusText = result.ok ? "Previous \(what) restored." : "Restore failed: \(result.error)"
+        refresh()
+        if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
     }
 
     @MainActor

@@ -194,8 +194,8 @@ public enum DualSourceTranscriber {
 
         let micOutput = try await micTask
         let sysOutput = try await sysTask
-        let micSegments = micOutput?.segments
-        let sysSegments = sysOutput?.segments
+        let micSegments = micOutput.map { removeHallucinations($0.segments, source: "mic", audioURL: mic) }
+        let sysSegments = sysOutput.map { removeHallucinations($0.segments, source: "sys", audioURL: sys) }
         let detectedLanguage = micOutput?.detectedLanguage ?? sysOutput?.detectedLanguage
 
         // Both sources came back empty — nothing to transcribe. Surface an
@@ -337,6 +337,31 @@ public enum DualSourceTranscriber {
         return (mic, sys)
     }
 
+    /// Run `HallucinationFilter` on one source and log what it removed.
+    /// `audioURL` is that source's audio, read only if a segment needs a
+    /// silence check. Segment times must be relative to that file.
+    /// Logs counts only: AGENTS.md forbids transcript text in logs.
+    public static func removeHallucinations(
+        _ segments: [TranscriptSegment],
+        source: String,
+        audioURL: URL?
+    ) -> [TranscriptSegment] {
+        let output = HallucinationFilter.apply(segments, isSilent: AudioLevelMap.lazySilenceCheck(url: audioURL))
+        let report = output.report
+        if !report.isEmpty {
+            logger.info(
+                """
+                hallucination filter source=\(source, privacy: .public) \
+                in=\(segments.count, privacy: .public) \
+                loopRemoved=\(report.loopSegmentsRemoved, privacy: .public) \
+                phraseRemoved=\(report.phraseSegmentsRemoved, privacy: .public) \
+                trimmed=\(report.segmentsTrimmed, privacy: .public)
+                """
+            )
+        }
+        return output.segments
+    }
+
     // MARK: - Legacy mixed
 
     private static func transcribeLegacyMixed(
@@ -356,7 +381,7 @@ public enum DualSourceTranscriber {
             budget,
             onProgress
         )
-        let segments = chunkedOutput.segments
+        let segments = removeHallucinations(chunkedOutput.segments, source: "mixed", audioURL: mixed)
 
         let labeled: [LabeledSegment]
         if cfg.diarization == "off" || cfg.diarization == "none" {

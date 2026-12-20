@@ -1,11 +1,15 @@
 import AppKit
 import SwiftUI
 import TranscribeerCore
+import TranscribeerSessions
 import WhisperKit
 
 struct SessionDetailView: View {
     let session: Session
     let detail: SessionDetail
+    /// Set when the user opened this session from a History search result:
+    /// the find bar starts with the query on the tab that holds the match.
+    var findRequest: FindRequest?
     let profiles: [String]
     let runner: PipelineRunner
     /// Used to seed the summary model picker with the app-wide default and
@@ -19,6 +23,9 @@ struct SessionDetailView: View {
     let onOpenDir: () -> Void
     let onDelete: () -> Void
     let onSplit: (TimeInterval) -> Void
+    /// Swap the current transcript or summary with its previous version.
+    let onRestore: (PipelineStage) -> Void
+    let onDismissFailure: () -> Void
 
     /// Everything the detail view wants to override for a single regenerate:
     /// prompt profile, model, and one-shot "focus on X" instructions. A nil
@@ -76,6 +83,8 @@ struct SessionDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+
+            failureBanner
 
             if let audioURL = detail.audioURL {
                 AudioPlayerView(
@@ -173,6 +182,7 @@ struct SessionDetailView: View {
     /// Reset per-session editable state. Called on first load and whenever
     /// the selected session changes so nothing leaks between sessions.
     private func syncFields() {
+        defer { applyFindRequest() }
         name = detail.name
         notes = detail.notes
         summaryFocus = ""
@@ -247,7 +257,7 @@ struct SessionDetailView: View {
                 .foregroundStyle(.secondary)
 
             if let lang = detail.detectedLanguage {
-                detectedLanguageChip(lang)
+                DetectedLanguageChip(language: lang, onTranscribe: onTranscribe)
             }
 
             if !detail.participants.isEmpty {
@@ -258,39 +268,6 @@ struct SessionDetailView: View {
         .padding(.horizontal, 20)
         .padding(.top, 16)
         .padding(.bottom, 12)
-    }
-
-    // MARK: - Detected language chip
-
-    private func detectedLanguageChip(_ lang: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "waveform")
-                .foregroundStyle(.secondary)
-                .font(.caption)
-            Text("Detected: \(TranscriptionLanguage.displayName(for: lang))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Menu {
-                Button("Re-transcribe as Hebrew") {
-                    onTranscribe(.init(language: TranscriptionLanguage.hebrew.rawValue, backend: nil))
-                }
-                Button("Re-transcribe as English") {
-                    onTranscribe(.init(language: TranscriptionLanguage.english.rawValue, backend: nil))
-                }
-                Button("Re-transcribe (auto-detect)") {
-                    onTranscribe(.init(language: nil, backend: nil))
-                }
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.quaternary, in: Capsule())
     }
 
     // MARK: - Tab bar
@@ -329,8 +306,11 @@ struct SessionDetailView: View {
             .controlSize(.small)
             .disabled(isSummarizingThisSession)
             .help("Output language for the next summary. Click Regenerate to apply.")
+            restoreButton(.summarization, busy: isSummarizingThisSession)
             summaryTabBarAction
         case .transcript:
+            restoreButton(.transcription, busy: isTranscribingThisSession)
+            transcriptCopyButton
             RetranscribeMenu(
                 config: config,
                 language: $selectedLanguage,
@@ -402,7 +382,7 @@ struct SessionDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 0) {
-                usageStrip(detail.summarizationUsage, hidden: isSummarizingThisSession)
+                usageStrip(detail.summarizationUsage, hidden: isStreamingSummary)
                 SummaryMarkdownView(
                     text: summaryText,
                     searchQuery: findVisible ? findQuery : "",
@@ -411,13 +391,6 @@ struct SessionDetailView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-    }
-
-    /// While the LLM is streaming for *this* session, render the in-memory
-    /// accumulator so users see text land as it arrives. Otherwise show the
-    /// on-disk summary — that's the canonical store.
-    private var summaryText: String {
-        isSummarizingThisSession ? runner.liveSummary : detail.summary
     }
 
     private var isSummarizingThisSession: Bool {
@@ -432,6 +405,8 @@ struct SessionDetailView: View {
             modelOptions: summaryModelOptions,
             isBusy: isSummarizingThisSession,
             summaryStartedAt: summaryStartedAt,
+            summaryText: summaryText,
+            isSummaryStreaming: isStreamingSummary,
             selectedProfile: $selectedProfile,
             selectedModel: $selectedSummaryModel,
             focus: $summaryFocus,
@@ -450,12 +425,12 @@ struct SessionDetailView: View {
         } else {
             let match = activeTranscriptMatch(in: lines)
             VStack(spacing: 0) {
-                usageStrip(detail.transcriptionUsage, hidden: isTranscribingThisSession)
+                usageStrip(detail.transcriptionUsage, hidden: isStreamingTranscript)
                 TranscriptView(
                     lines: lines,
                     onSeek: { playerVM.seek(to: $0) },
                     playheadTime: playerVM.hasAudio ? playerVM.currentTime : nil,
-                    isStreaming: isTranscribingThisSession,
+                    isStreaming: isStreamingTranscript,
                     otherLabel: config.audio.otherLabel,
                     searchQuery: findVisible ? findQuery : "",
                     activeLineIndex: match?.lineIndex,
@@ -505,6 +480,22 @@ private extension SessionDetailView {
         SessionStatusToast(statusText: $statusText)
     }
 
+    /// The last failed run, until dismissed or a later run succeeds.
+    @ViewBuilder
+    var failureBanner: some View {
+        if let failure = detail.lastFailure {
+            SessionFailureBanner(failure: failure, onDismiss: onDismissFailure)
+        }
+    }
+
+    func restoreButton(_ stage: PipelineStage, busy: Bool) -> some View {
+        RestorePreviousButton(
+            stage: stage,
+            isVisible: detail.restorableStages.contains(stage) && !busy,
+            onRestore: onRestore,
+        )
+    }
+
     func scheduleStatusClear(for newValue: String) {
         statusClearTask?.cancel()
         guard !newValue.isEmpty, !newValue.hasSuffix("…") else { return }
@@ -526,6 +517,23 @@ private extension SessionDetailView {
 // MARK: - SessionDetailView: transcript helpers + export
 
 private extension SessionDetailView {
+    /// The on-disk summary — the canonical store. It stays on screen while a
+    /// new one is generated, and is replaced only when that run succeeds.
+    /// Only a session with no summary yet shows the LLM stream as it arrives.
+    var summaryText: String {
+        isStreamingSummary ? runner.liveSummary : detail.summary
+    }
+
+    var isStreamingSummary: Bool {
+        isSummarizingThisSession && detail.summary.isEmpty
+    }
+
+    /// Live segments replace the view only while there is no transcript yet;
+    /// an existing transcript stays until the new one is committed.
+    var isStreamingTranscript: Bool {
+        isTranscribingThisSession && detail.transcript.isEmpty
+    }
+
     /// Leading-aligned strip of pipeline-usage badges shown above the summary
     /// and transcript bodies. Hidden while the corresponding stage is streaming,
     /// since mid-run metadata is stale.
@@ -540,12 +548,12 @@ private extension SessionDetailView {
 
     /// Lines to render in the transcript tab.
     ///
-    /// While WhisperKit is actively transcribing *this* session, show the live
-    /// segments. For dual-source transcription the speaker label is already
-    /// known (self / other); for legacy single-file it shows "…" until the
-    /// diarization pass completes.
+    /// While WhisperKit transcribes *this* session for the first time, show
+    /// the live segments. For dual-source transcription the speaker label is
+    /// already known (self / other); for legacy single-file it shows "…"
+    /// until the diarization pass completes.
     var transcriptLines: [TranscriptLine] {
-        if isTranscribingThisSession {
+        if isStreamingTranscript {
             let segments = runner.transcriptionService.liveSegments
                 .sorted { $0.start < $1.start }
             return segments.enumerated().map { idx, seg in
@@ -585,6 +593,14 @@ private extension SessionDetailView {
 
 // MARK: - SessionDetailView: find (⌘F)
 
+extension SessionDetailView {
+    /// Find-bar start state for a session opened from a History search result.
+    struct FindRequest: Equatable {
+        let query: String
+        let tab: Tab
+    }
+}
+
 private extension SessionDetailView {
     @ViewBuilder
     var findBar: some View {
@@ -601,6 +617,15 @@ private extension SessionDetailView {
             )
             .padding(12)
         }
+    }
+
+    /// Starts the find bar from a History search result. Does not take focus
+    /// away from the sidebar list.
+    func applyFindRequest() {
+        guard let findRequest else { return }
+        activeTab = findRequest.tab
+        findQuery = findRequest.query
+        findVisible = true
     }
 
     func openFind() {
@@ -659,43 +684,18 @@ private extension SessionDetailView {
     }
 }
 
-// MARK: - SessionStatusToast
-
-/// Floating pill shown at the bottom of the session detail view for
-/// transient status messages (export success, errors, etc.).
-/// Extracted to keep `SessionDetailView`'s body line count within limits.
-private struct SessionStatusToast: View {
-    @Binding var statusText: String
-
-    private var isError: Bool {
-        let lower = statusText.lowercased()
-        return lower.contains("failed") || lower.contains("error")
-    }
-
-    var body: some View {
-        if !statusText.isEmpty {
-            HStack(spacing: 8) {
-                Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(isError ? .red : .green)
-                Text(statusText)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.primary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(.separator.opacity(0.3), lineWidth: 1),
-            )
-            .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
-            .padding(.bottom, 20)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-}
-
 private extension SessionDetailView {
+    var transcriptCopyButton: some View {
+        CopyButton(
+            title: "Copy",
+            text: { detail.transcript },
+            // Copies what is on screen. A re-run keeps the old transcript
+            // there, so it stays copyable; a first run's live text is partial.
+            isDisabled: !CopyButton.canCopy(text: detail.transcript, isBusy: isStreamingTranscript),
+            help: "Copy the transcript",
+        )
+    }
+
     @ToolbarContentBuilder
     var sessionToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {

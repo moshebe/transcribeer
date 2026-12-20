@@ -186,6 +186,9 @@ enum SessionSplitter {
 
         let (left, right) = partitionTranscript(text, at: splitTime)
         writeOrRemove(text: left, at: originalPath)
+        // The previous version covers the whole recording; restoring it
+        // after the split would undo the split for this half only.
+        SessionManager.discardPrevious(.transcription, in: originalDir)
         if !right.isEmpty {
             let newPath = newDir.appendingPathComponent("transcript.txt")
             try? right.write(to: newPath, atomically: true, encoding: .utf8)

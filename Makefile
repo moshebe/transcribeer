@@ -31,6 +31,22 @@ APP_STAMP    = $(PROJECT_DIR)/gui/.build/.build-dev.stamp
 # would otherwise treat it as a nested executable and bail with
 # errSecInternalComponent.
 APP_UNSIGNED_BACKUP = $(PROJECT_DIR)/gui/.build/TranscribeerApp.unsigned
+# Read-only MCP server (gui target TranscribeerMCP). It ships next to the app
+# binary, so a brew/DMG install has it at
+# /Applications/Transcribeer.app/Contents/MacOS/transcribeer-mcp. Nothing
+# starts it: an AI assistant runs it after the user adds it there.
+MCP_BINARY   = transcribeer-mcp
+MCP_IDENTIFIER = com.transcribeer.mcp
+MCP_UNSIGNED_BACKUP = $(PROJECT_DIR)/gui/.build/$(MCP_BINARY).unsigned
+# Sign inside-out: the MCP server first with its own identifier and no
+# entitlements (it reads files only), then the bundle. The bundle step has no
+# --deep, so it keeps the server's signature instead of giving it the app's
+# entitlements (microphone, calendars, JIT). Each step falls back to signing
+# without the hardened runtime, like before.
+SIGN_MCP = codesign --force --sign "$(EFFECTIVE_IDENTITY)" --identifier $(MCP_IDENTIFIER) --options runtime $(APP_MACOS)/$(MCP_BINARY) 2>/dev/null || \
+	  codesign --force --sign "$(EFFECTIVE_IDENTITY)" --identifier $(MCP_IDENTIFIER) $(APP_MACOS)/$(MCP_BINARY)
+SIGN_BUNDLE = codesign --force --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) --options runtime $(APP_BUNDLE) 2>/dev/null || \
+	  codesign --force --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) $(APP_BUNDLE)
 
 # SwiftPM resource bundles (e.g. swift-transformers_Hub.bundle, which WhisperKit
 # needs to load a tokenizer). Each module's generated `Bundle.module` accessor
@@ -67,7 +83,7 @@ LSREGISTER = /System/Library/Frameworks/CoreServices.framework/Versions/A/Framew
 OBSIDIAN_VAULT ?= $(HOME)/Library/Mobile Documents/com~apple~CloudDocs/$(shell id -un)
 OBSIDIAN_PLUGIN_DIR = $(OBSIDIAN_VAULT)/.obsidian/plugins/transcribeer
 
-.PHONY: gui gui-build gui-build-release build-dev build-release build-dev-variant gui-dev-variant logs help dev dev-uninstall dev-restart start stop open spotlight-link obsidian-plugin lint lint-fix lint-strict clean reset-mac-permissions sign check-identity setup-dev-cert verify-capture dmg release
+.PHONY: gui gui-build gui-build-release build-dev build-release build-dev-variant gui-dev-variant logs help dev dev-uninstall dev-restart start stop open spotlight-link obsidian-plugin lint lint-fix lint-strict clean reset-mac-permissions sign check-identity setup-dev-cert verify-capture e2e dmg release
 
 help:
 	@echo "dev targets:"
@@ -96,6 +112,9 @@ help:
 	@echo "  make lint           run swiftlint (requires: brew install swiftlint)"
 	@echo "  make lint-fix       auto-fix swiftlint-correctable violations"
 	@echo "  make lint-strict    run swiftlint with --strict (warnings fail)"
+	@echo "  make e2e             end-to-end gates: session format contracts, pipeline against a mock"
+	@echo "                       OpenAI server, speech fixtures through the app's transcription code"
+	@echo "                       (downloads $(E2E_MODEL) once)"
 	@echo "  make verify-capture  manual real-audio pipeline check (needs built .app + TCC)"
 	@echo "  make dmg             build release .app then package as dist/Transcribeer-<version>.dmg"
 	@echo "  make release VERSION=x.y.z  tag + push; CI attaches DMG and opens Cask PR"
@@ -113,6 +132,25 @@ lint-fix:
 lint-strict:
 	@command -v swiftlint >/dev/null || { echo "swiftlint not installed. Run: brew install swiftlint"; exit 1; }
 	swiftlint lint --strict --config $(PROJECT_DIR)/.swiftlint.yml
+
+# ── e2e (no API keys, no TCC, no audio hardware) ──────────────────────────────
+# 1. Contract tests (SessionFormatContractTests, also part of `swift test`):
+#    pinned session folders in tests/e2e/sessions still load, and the writers
+#    still produce their shape.
+# 2. Pipeline gate (PipelineE2ETests, also part of `swift test`): a session
+#    folder through PipelineRunner.processSession against a local mock of the
+#    OpenAI API (cloud transcription + summary), then the files on disk.
+# 3. MCP server (TranscribeerMCPTests, also part of `swift test`): the session
+#    reader on the pinned sessions, the protocol in-process, and the built
+#    transcribeer-mcp binary over pipes.
+# 4. Speech fixture gate: tests/e2e/fixtures through DualSourceTranscriber with
+#    a small WhisperKit model, fails when a fixture's WER is above its maxWER.
+#    The model lands in ~/.transcribeer/models (the app's cache) on first run.
+E2E_MODEL ?= openai_whisper-tiny
+
+e2e:
+	cd gui && swift test --filter 'TranscribeerE2ETests|SessionFormatContractTests|PipelineE2ETests|TranscribeerMCPTests'
+	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --model "$(E2E_MODEL)"
 
 # ── verify capture (manual E2E, needs built .app + TCC) ────────────────────
 verify-capture:
@@ -223,8 +261,8 @@ check-identity:
 sign: check-identity
 	@if [ -d $(APP_BUNDLE) ]; then \
 		echo "→ signing $(APP_BUNDLE)"; \
-		codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) --options runtime $(APP_BUNDLE) 2>/dev/null || \
-		  codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) $(APP_BUNDLE); \
+		if [ -f $(APP_MACOS)/$(MCP_BINARY) ]; then $(SIGN_MCP); fi; \
+		$(SIGN_BUNDLE); \
 	else \
 		echo "→ skip app bundle (not built)"; \
 	fi
@@ -357,6 +395,7 @@ spotlight-link:
 	@if [ -e $(SPOTLIGHT_APP_LINK) ] && [ ! -f $(SPOTLIGHT_APP_LINK).managed ]; then \
 		echo "⚠  $(SPOTLIGHT_APP_LINK) exists and isn't a copy we manage — leaving it alone"; \
 	elif cmp -s $(APP_MACOS)/TranscribeerApp $(SPOTLIGHT_APP_LINK)/Contents/MacOS/TranscribeerApp 2>/dev/null \
+	     && cmp -s $(APP_MACOS)/$(MCP_BINARY) $(SPOTLIGHT_APP_LINK)/Contents/MacOS/$(MCP_BINARY) 2>/dev/null \
 	     && cmp -s $(APP_CONTENTS)/Info.plist $(SPOTLIGHT_APP_LINK)/Contents/Info.plist 2>/dev/null; then \
 		: ; \
 	else \
@@ -375,11 +414,11 @@ spotlight-link:
 # gui-build-release: compile without DEV_BUILD flag (production binary, no badge).
 gui-build:
 	cd gui && swift build -c release -q -Xswiftc -DDEV_BUILD
-	@echo "✓ gui binary: gui/.build/release/TranscribeerApp"
+	@echo "✓ gui binary: gui/.build/release/TranscribeerApp (+ $(MCP_BINARY))"
 
 gui-build-release:
 	cd gui && swift build -c release -q
-	@echo "✓ gui binary (release): gui/.build/release/TranscribeerApp"
+	@echo "✓ gui binary (release): gui/.build/release/TranscribeerApp (+ $(MCP_BINARY))"
 
 # build-dev is incremental: a no-op `swift build` paired with an unsigned
 # release binary that matches APP_UNSIGNED_BACKUP byte-for-byte skips the
@@ -392,6 +431,8 @@ gui-build-release:
 build-dev: gui-build
 	@if [ -f $(APP_STAMP) ] && [ -d $(APP_BUNDLE) ] \
 		&& cmp -s gui/.build/release/TranscribeerApp $(APP_UNSIGNED_BACKUP) \
+		&& cmp -s gui/.build/release/$(MCP_BINARY) $(MCP_UNSIGNED_BACKUP) \
+		&& [ -f $(APP_MACOS)/$(MCP_BINARY) ] \
 		&& cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist \
 		&& ( $(SPM_BUNDLES_PRESENT) ) \
 		&& [ ! $(APP_ENTITLEMENTS) -nt $(APP_STAMP) ] \
@@ -400,6 +441,11 @@ build-dev: gui-build
 		exit 0; \
 	fi; \
 	set -e; \
+	: "Drop the stamp before the bundle or the .unsigned copies change and"; \
+	: "touch it only after both signing steps pass. Otherwise a failed"; \
+	: "codesign leaves the old stamp next to fresh .unsigned copies, and the"; \
+	: "next run reports an unsigned bundle as up to date."; \
+	rm -f $(APP_STAMP); \
 	mkdir -p $(APP_MACOS) $(APP_RESOURCES); \
 	rm -f $(APP_MACOS)/TranscribeerApp.unsigned; \
 	: "Atomic replace: copy to a sibling then rename(2). The running app's"; \
@@ -411,6 +457,12 @@ build-dev: gui-build
 		cp gui/.build/release/TranscribeerApp $(APP_MACOS)/TranscribeerApp.new; \
 		mv -f $(APP_MACOS)/TranscribeerApp.new $(APP_MACOS)/TranscribeerApp; \
 		cp gui/.build/release/TranscribeerApp $(APP_UNSIGNED_BACKUP); \
+	fi; \
+	if ! cmp -s gui/.build/release/$(MCP_BINARY) $(MCP_UNSIGNED_BACKUP) 2>/dev/null \
+		|| [ ! -f $(APP_MACOS)/$(MCP_BINARY) ]; then \
+		cp gui/.build/release/$(MCP_BINARY) $(APP_MACOS)/$(MCP_BINARY).new; \
+		mv -f $(APP_MACOS)/$(MCP_BINARY).new $(APP_MACOS)/$(MCP_BINARY); \
+		cp gui/.build/release/$(MCP_BINARY) $(MCP_UNSIGNED_BACKUP); \
 	fi; \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || \
 		cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
@@ -433,8 +485,8 @@ build-dev: gui-build
 		rm -rf "$$iconset_root"; \
 	fi; \
 	$(COPY_SPM_BUNDLES); \
-	codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) --options runtime $(APP_BUNDLE) 2>/dev/null || \
-	  codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) $(APP_BUNDLE); \
+	$(SIGN_MCP); \
+	$(SIGN_BUNDLE); \
 	touch $(APP_STAMP); \
 	echo "✓ app bundle: $(APP_BUNDLE) (signed: $(EFFECTIVE_IDENTITY))"
 
@@ -445,14 +497,18 @@ gui: build-dev spotlight-link
 # Use this when you want to run the production binary (no DEV badge).
 build-release: gui-build-release
 	@set -e; \
+	rm -f $(APP_STAMP); \
 	mkdir -p $(APP_MACOS) $(APP_RESOURCES); \
 	cp gui/.build/release/TranscribeerApp $(APP_MACOS)/TranscribeerApp.new; \
 	mv -f $(APP_MACOS)/TranscribeerApp.new $(APP_MACOS)/TranscribeerApp; \
 	cp gui/.build/release/TranscribeerApp $(APP_UNSIGNED_BACKUP); \
+	cp gui/.build/release/$(MCP_BINARY) $(APP_MACOS)/$(MCP_BINARY).new; \
+	mv -f $(APP_MACOS)/$(MCP_BINARY).new $(APP_MACOS)/$(MCP_BINARY); \
+	cp gui/.build/release/$(MCP_BINARY) $(MCP_UNSIGNED_BACKUP); \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
 	$(COPY_SPM_BUNDLES); \
-	codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) --options runtime $(APP_BUNDLE) 2>/dev/null || \
-	  codesign --force --deep --sign "$(EFFECTIVE_IDENTITY)" --entitlements $(APP_ENTITLEMENTS) $(APP_BUNDLE); \
+	$(SIGN_MCP); \
+	$(SIGN_BUNDLE); \
 	touch $(APP_STAMP); \
 	echo "✓ app bundle (release, no DEV badge): $(APP_BUNDLE)"
 

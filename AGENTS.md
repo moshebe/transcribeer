@@ -5,8 +5,18 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
 ## Layout
 
 - `gui/` — SwiftUI menubar app (SPM, `TranscribeerApp` target). **Primary code surface.**
+  Other `gui/` targets:
+  - `TranscribeerCore` — transcription, diarization, audio processing (links WhisperKit)
+  - `TranscribeerSessions` — reads session folders (`meta.json`, transcript, summary, participants) and parses
+    `transcript.txt`. Foundation, AVFoundation and TOMLDecoder only: no SwiftUI, AppKit or WhisperKit. The app
+    (`SessionManager`) and the MCP server both use it, so read a session field here, not in a second parser.
+  - `TranscribeerMCP` — executable `transcribeer-mcp`: read-only MCP server over stdio (tools `list_meetings`,
+    `get_meeting`, `search_meetings`). Hand-written JSON-RPC, no MCP SDK. Speaks the legacy `initialize`
+    handshake (2024-11-05 … 2025-11-25) and the per-request `_meta` era (2026-07-28, `server/discover`).
+    stdout is protocol only; log to stderr. Every id and file read is checked to stay inside the sessions folder.
+  - `TranscribeerE2E` — speech fixture gate for `make e2e`
 - `capture/` — Core Audio process tap + AVAudioEngine audio recorder (CaptureCore library)
-- `tests/e2e/` — Python end-to-end tests (pytest)
+- `tests/e2e/` — end-to-end gates run by `make e2e` (speech fixtures; see `tests/e2e/README.md`)
 - `obsidian-plugin/` — TS plugin (esbuild, vanilla `main.ts`)
 - `docs/`, `assets/`, `test-samples/` — supporting material
 
@@ -16,7 +26,10 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
 
 - macOS 15+, Apple Silicon only
 - Swift 6 (tools-version 6.0), `swiftLanguageMode(.v5)` for `gui` target
-- SPM dependencies: `TOMLDecoder`, `WhisperKit`, `SpeakerKit`, `LLM`, `HighlightedTextEditor`
+- SPM dependencies: `TOMLDecoder`, `WhisperKit`, `SpeakerKit`, `LLM`, `HighlightedTextEditor`, `MarkdownUI`, `zstd`
+- `LLM` has no usable release tag, so `gui/Package.swift` locks it to one exact commit (`revision:`), not to the
+  `main` branch. Upstream `main` needs Swift tools 6.3 and does not build with the current toolchain. To update
+  it, change the commit hash in `Package.swift` after the toolchain moves to Swift 6.3.
 - Audio capture: Core Audio process tap (`AudioHardwareCreateProcessTap`) + AVAudioEngine, **not** ScreenCaptureKit/SCStream
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
@@ -83,10 +96,30 @@ Log errors with `.localizedDescription`, not the full `error` object.
 - Table-driven tests via `arguments:` (see `AppStateTests`)
 - `@testable import TranscribeerApp`
 - Run: `cd gui && swift test` (or `swift test --filter <Name>`)
-- Pure-logic tests only in gui — no UI automation, no network
+- MCP server: `swift test --filter TranscribeerMCPTests` — reader tests on the pinned sessions, protocol tests that
+  drive `MCPServer.handle(line:)` in-process, and `MCPProcessTests`, which starts the built `transcribeer-mcp` over
+  pipes (`swift test` builds it). By hand:
+  `swift build --product transcribeer-mcp && .build/debug/transcribeer-mcp --sessions-dir ../tests/e2e/sessions`,
+  then type one JSON-RPC message per line.
+- Pure-logic tests only in gui — no UI automation, no network (the one exception: `PipelineE2ETests` talks to its
+  own mock server on 127.0.0.1)
 
-E2E:
-- `cd tests/e2e && uv run pytest` (requires API keys for LLM tests)
+E2E (`make e2e`; no API keys, no TCC, no audio hardware):
+- **Run it locally.** CI does not run it by default. Run `make e2e` yourself before you report a change to
+  transcription, the pipeline or the session format as done, and put the result in the PR description.
+- CI is opt-in: add the `run-e2e` label to the pull request, or run `gh workflow run e2e.yml --ref <branch>`.
+- Contract tests: `SessionFormatContractTests` read the pinned sessions in `tests/e2e/sessions/` (current and
+  Python-era `meta.json`, `timing.json`, `transcript.txt`) and check the writers still produce that shape. On a
+  format change, keep reading the old shape and add a new pinned folder; never edit a pinned file to match.
+  They also check that `SessionStore` (the MCP server's reader) reads each pinned session as `SessionManager` does.
+- MCP gate: `TranscribeerMCPTests` (reader, protocol, and the built binary over pipes). Runs in `swift test` too.
+- Pipeline gate: `PipelineE2ETests` runs `PipelineRunner.processSession` on a session folder against
+  `MockOpenAIServer` (cloud transcription + summary via the Ollama backend) and checks `transcript.txt`,
+  `summary.md`, `description.txt`, `meta.json`, and the chunk retry path. Runs in `swift test` too.
+- Speech fixture gate: `tests/e2e/fixtures` through `DualSourceTranscriber` with `openai_whisper-tiny`,
+  fails above each fixture's `maxWER`. First run downloads the model (73 MB) into `~/.transcribeer/models`.
+- One fixture: `cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --filter <name>`
+- New or changed fixture: `uv run --no-project scripts/make_e2e_fixtures.py`, then `make e2e`
 
 ## Build & verify
 
@@ -104,6 +137,12 @@ make build-dev         # produces gui/.build/Transcribeer.app
 make gui               # build + launch
 ```
 
+The bundle holds two signed executables in `Contents/MacOS`: `TranscribeerApp` and `transcribeer-mcp`. The Makefile
+signs inside-out (`SIGN_MCP`, then `SIGN_BUNDLE` without `--deep`), so the MCP server keeps its own identifier and
+gets none of the app's entitlements. Check with `codesign --verify --deep --strict gui/.build/Transcribeer.app`.
+After a change to the build-dev or signing steps, run `scripts/check-build-dev-stamp.sh`: it checks that a failed
+signing step never leaves the bundle reported as up to date.
+
 ## Workflow
 
 
@@ -115,7 +154,7 @@ make gui               # build + launch
 ## What not to do
 
 - Don't add `ObservableObject`/`@Published` — project is fully on `@Observable`
-- Don't introduce new third-party SPM deps without checking `Package.swift` — keep the list in `CONTRIBUTING.md` honest
+- Don't introduce new third-party SPM deps without checking `Package.swift` — keep the list under Stack honest
 - Don't widen access (`internal` → `public`) in gui code — it's a single executable target
 - Don't spawn unstructured `Task { }` when `async let` or `.task { }` fits
 - Don't log raw API keys, transcripts, or session contents — use path references

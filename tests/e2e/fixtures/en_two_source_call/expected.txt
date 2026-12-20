@@ -1,0 +1,4 @@
+You: Hi Sarah, thanks for joining the call today.
+Them: Hello, happy to be here. Shall we start with the budget?
+You: Yes, the budget for the next quarter is ready for review.
+Them: Great, please send it to me before Friday.

@@ -118,6 +118,9 @@ struct IntegrationsSettingsView: View {
                 Text("Automatically writes subtitle files alongside the transcript when a recording finishes.")
                     .foregroundStyle(.secondary)
             }
+
+            // MARK: AI assistants
+            MCPSettingsSection()
         }
         .formStyle(.grouped)
         .padding(.top, 8)

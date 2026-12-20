@@ -2,16 +2,20 @@ import AppKit
 import HighlightedTextEditor
 import SwiftUI
 
-/// Case-insensitive substring matching shared by the transcript and summary
+/// Case- and diacritic-insensitive substring matching shared by the transcript and summary
 /// find features. Kept deliberately simple — plain substring, no regex.
 enum TextMatcher {
+    /// Same comparison as the History search, so a query that finds a session
+    /// there also finds the text inside it.
+    static let options = HistorySearchFolding.compareOptions
+
     /// Number of case-insensitive occurrences of `query` in `text`.
     static func count(of query: String, in text: String) -> Int {
         guard !query.isEmpty else { return 0 }
         var total = 0
         var start = text.startIndex
         while start < text.endIndex,
-              let range = text.range(of: query, options: .caseInsensitive, range: start..<text.endIndex) {
+              let range = text.range(of: query, options: options, range: start..<text.endIndex) {
             total += 1
             start = range.upperBound > range.lowerBound ? range.upperBound : text.index(after: range.lowerBound)
         }
@@ -31,7 +35,7 @@ enum TextMatcher {
         var cursor = text.startIndex
         var occurrence = 0
         while cursor < text.endIndex,
-              let range = text.range(of: query, options: .caseInsensitive, range: cursor..<text.endIndex) {
+              let range = text.range(of: query, options: options, range: cursor..<text.endIndex) {
             if cursor < range.lowerBound {
                 result += AttributedString(String(text[cursor..<range.lowerBound]))
             }
@@ -75,7 +79,7 @@ enum SearchHighlighter {
         var searchRange = full
         var occurrence = 0
         while searchRange.length > 0 {
-            let match = text.range(of: query, options: .caseInsensitive, range: searchRange)
+            let match = text.range(of: query, options: TextMatcher.options, range: searchRange)
             if match.location == NSNotFound { break }
             let isActive = occurrence == activeOccurrence
             layout.addTemporaryAttribute(
