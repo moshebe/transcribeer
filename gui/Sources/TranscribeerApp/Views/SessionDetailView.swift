@@ -6,6 +6,9 @@ import WhisperKit
 struct SessionDetailView: View {
     let session: Session
     let detail: SessionDetail
+    /// Set when the user opened this session from a History search result:
+    /// the find bar starts with the query on the tab that holds the match.
+    var findRequest: FindRequest?
     let profiles: [String]
     let runner: PipelineRunner
     /// Used to seed the summary model picker with the app-wide default and
@@ -120,7 +123,10 @@ struct SessionDetailView: View {
         } message: {
             Text("The session folder will be moved to the Trash.")
         }
-        .onAppear { syncFields() }
+        .onAppear {
+            syncFields()
+            applyFindRequest()
+        }
         // `.task(id:)` runs on first appear *and* whenever the host changes,
         // so there's no need for a separate plain `.task`.
         .task(id: config.ollamaHost) { await refreshSummaryModels() }
@@ -140,6 +146,7 @@ struct SessionDetailView: View {
             nameSaveTask?.cancel()
             nameSaveTask = nil
             syncFields()
+            applyFindRequest()
         }
         // Work around the state-sync race where this view is rendered with a
         // new `session` but the parent's `detail` state hasn't caught up yet
@@ -587,6 +594,14 @@ private extension SessionDetailView {
 
 // MARK: - SessionDetailView: find (⌘F)
 
+extension SessionDetailView {
+    /// Find-bar start state for a session opened from a History search result.
+    struct FindRequest: Equatable {
+        let query: String
+        let tab: Tab
+    }
+}
+
 private extension SessionDetailView {
     @ViewBuilder
     var findBar: some View {
@@ -603,6 +618,15 @@ private extension SessionDetailView {
             )
             .padding(12)
         }
+    }
+
+    /// Starts the find bar from a History search result. Does not take focus
+    /// away from the sidebar list.
+    func applyFindRequest() {
+        guard let findRequest else { return }
+        activeTab = findRequest.tab
+        findQuery = findRequest.query
+        findVisible = true
     }
 
     func openFind() {

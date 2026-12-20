@@ -1,7 +1,10 @@
 import AppKit
+import os
 import SwiftUI
 import TranscribeerCore
 import UniformTypeIdentifiers
+
+private let logger = Logger(subsystem: "com.transcribeer", category: "history")
 
 // Existing coordinator view owns history selection, detail, import, and pipeline bindings;
 // splitting it safely is a separate refactor from this crash fix.
@@ -16,6 +19,13 @@ struct HistoryView: View {
     @State private var selectedSessionIDs: Set<String> = []
     @State private var detail: SessionDetail?
     @State private var searchText = ""
+    /// Content matches for `contentHitsQuery`. Title matches need no search
+    /// and show at once; these arrive after the debounce and the index scan.
+    @State private var contentHits: [String: HistorySearchHit] = [:]
+    @State private var contentHitsQuery = ""
+    /// Bumped by `refresh()` so an open search re-runs when files change.
+    @State private var sessionsRevision = 0
+    @State private var searchService = HistorySearchService()
     @State private var profiles: [String] = ["default"]
     @State private var statusText = ""
     /// Sessions queued for confirmation — either a right-clicked row or the
@@ -116,7 +126,11 @@ struct HistoryView: View {
         if refreshFirst { refresh() }
         guard let target = sessions.first(where: { $0.id == path }) else { return }
         // An active search could hide the session. Clear it only then.
-        searchText = SessionSearch.searchText(searchText, keepingVisible: target.name)
+        searchText = SessionSearch.searchText(
+            searchText,
+            keepingVisible: target.name,
+            hasContentHit: activeContentHits[path] != nil,
+        )
         selectedSessionIDs = [path]
         loadDetail(sessionID: path)
     }
@@ -402,14 +416,22 @@ struct HistoryView: View {
             ForEach(groupedSessions, id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.sessions) { session in
-                        SessionRow(session: session, queuePosition: runner.queuePosition(of: session.path))
+                        SessionRow(
+                            session: session,
+                            queuePosition: runner.queuePosition(of: session.path),
+                            matchSnippet: activeContentHits[session.id]?.snippet,
+                        )
                             .tag(session.id)
                             .contextMenu { contextMenuItems(for: session) }
                     }
                 }
             }
         }
-        .searchable(text: $searchText, placement: .sidebar, prompt: "Search sessions…")
+        .searchable(text: $searchText, placement: .sidebar, prompt: "Search title, notes, summary, transcript…")
+        // `.task(id:)` cancels the previous search when the query changes.
+        .task(id: SearchTrigger(query: searchText, revision: sessionsRevision)) {
+            await runContentSearch()
+        }
         .navigationTitle("Transcribeer")
         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 380)
         .onDeleteCommand {
@@ -510,6 +532,7 @@ struct HistoryView: View {
             SessionDetailView(
                 session: session,
                 detail: detail,
+                findRequest: findRequest(for: session),
                 profiles: profiles,
                 runner: runner,
                 config: config,
@@ -571,7 +594,55 @@ struct HistoryView: View {
     // MARK: - Helpers
 
     private var filteredSessions: [Session] {
-        sessions.filter { SessionSearch.matches(name: $0.name, query: searchText) }
+        let hits = activeContentHits
+        return sessions.filter { session in
+            SessionSearch.matches(name: session.name, query: searchText, hasContentHit: hits[session.id] != nil)
+        }
+    }
+
+    private struct SearchTrigger: Equatable {
+        let query: String
+        let revision: Int
+    }
+
+    /// Content hits for the query the user sees now. Hits of an older query
+    /// are ignored so a slow search never shows stale rows.
+    private var activeContentHits: [String: HistorySearchHit] {
+        contentHitsQuery == searchText ? contentHits : [:]
+    }
+
+    /// Find-bar request for the selected session: the query and the tab where
+    /// the match is. `nil` when the row matched by title only.
+    private func findRequest(for session: Session) -> SessionDetailView.FindRequest? {
+        guard let hit = activeContentHits[session.id], let query = HistorySearchFolding.normalizedQuery(searchText)
+        else { return nil }
+        switch hit.field {
+        case .summary: return .init(query: query, tab: .summary)
+        case .transcript: return .init(query: query, tab: .transcript)
+        case .notes: return .init(query: query, tab: .notes)
+        case .title, .participants: return nil
+        }
+    }
+
+    private func runContentSearch() async {
+        let query = searchText
+        guard HistorySearchFolding.normalizedQuery(query) != nil else {
+            contentHits = [:]
+            contentHitsQuery = ""
+            return
+        }
+        // Debounce: a newer keystroke cancels this task during the sleep.
+        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+        let targets = sessions.map { HistorySearchTarget(id: $0.id, path: $0.path) }
+        do {
+            let hits = try await searchService.search(query: query, in: targets)
+            contentHits = hits
+            contentHitsQuery = query
+        } catch is CancellationError {
+            return
+        } catch {
+            logger.error("history search failed: \(error.localizedDescription)")
+        }
     }
 
     /// Sessions bucketed into Apple Notes–style date groups (Today,
@@ -587,6 +658,7 @@ struct HistoryView: View {
     }
 
     private func refresh() {
+        sessionsRevision += 1
         sessions = SessionManager.listSessions(sessionsDir: config.expandedSessionsDir)
         // Drop selections for sessions that no longer exist (e.g. deleted
         // from disk) so the detail pane doesn't show stale rows.
