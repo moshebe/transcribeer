@@ -140,6 +140,12 @@ struct SubtitleFormatterTests {
         #expect(last.contains("00:00:09.000 --> 00:00:10.000"))
     }
 
+    @Test("A zero-duration cue before a long silence ends after three seconds, not at the next cue")
+    func zeroDurationCueBeforeSilenceIsCapped() {
+        let text = SubtitleFormatter.format([line(12, 12, "You", "Yes"), line(50, 55, "Them", "Later")], as: .srt)
+        #expect(text.contains("00:00:12,000 --> 00:00:15,000\n[You] Yes"))
+    }
+
     @Test("Every cue parsed from a short-line transcript has end after start")
     func parsedShortLinesHavePositiveDuration() {
         let lines = TranscriptParser.parse(

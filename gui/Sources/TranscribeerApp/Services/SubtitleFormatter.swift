@@ -48,7 +48,11 @@ enum SubtitleFormatter {
     ///
     /// `transcript.txt` holds whole seconds, so a short line has `end == start`.
     /// WebVTT requires `end > start`. Such a cue ends where the next cue
-    /// starts, if that is later. Else it lasts one second.
+    /// starts, if that is later, but after `maxFilledDuration` at most, so one
+    /// word before a long silence does not stay on screen. With no later cue
+    /// it lasts one second.
+    static let maxFilledDuration: Double = 3
+
     static func timedCues(_ lines: [TranscriptLine]) -> [TranscriptLine] {
         let cues = lines.filter { !$0.text.isEmpty }
         return cues.enumerated().map { index, line in
@@ -56,7 +60,7 @@ enum SubtitleFormatter {
             let end = SessionFiles.validSeconds(line.end) ?? 0
             guard end <= start else { return line }
             let next = cues.dropFirst(index + 1).first.flatMap { SessionFiles.validSeconds($0.start) }
-            let fixedEnd = next.flatMap { $0 > start ? $0 : nil } ?? start + 1
+            let fixedEnd = next.flatMap { $0 > start ? min($0, start + maxFilledDuration) : nil } ?? start + 1
             return TranscriptLine(id: line.id, start: start, end: fixedEnd, speaker: line.speaker, text: line.text)
         }
     }
