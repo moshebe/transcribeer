@@ -1,5 +1,8 @@
 # Phase 5 — Follow-ups (deferred)
 
+Status (checked 2026-12-20): none of these is done. No map-reduce summary, silence removal, dictation or
+`SMAppService` code exists in `gui/Sources`. The app has no Settings toggle for launch at login.
+
 These are documented so we don't lose them. Not in the current initiative;
 each is a separate PR after Phase 4 lands.
 

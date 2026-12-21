@@ -1,5 +1,14 @@
 # Phase 4 — Export, Hotkey, Prompt, Integrations
 
+Status (checked 2026-12-21): shipped in v0.2.0 as direct commits `cd05e60` and `c42af51`, except SRT/VTT export.
+- Track 4.1 (SRT/VTT): not working on `main`. Settings has the SRT and VTT toggles, but no code writes `.srt` or `.vtt` files.
+  `IntegrationDispatcher` only logs that auto-export is configured. Open PR #67 adds the writer.
+- Track 4.2 (global hotkey): done. `Services/GlobalHotkeyManager.swift`.
+- Track 4.3 (post-recording prompt): done. `Views/PostRecordingSheet.swift`. The code default for `promptOnStop` is `false`.
+- Track 4.4 (integrations): done except one acceptance criterion. The SRT auto-export criterion fails on `main` for the same reason as Track 4.1; open PR #67 fixes it.
+  Files: `Views/IntegrationsSettingsView.swift`, `Services/IntegrationDispatcher.swift`.
+- Track 4.5 (long-recording confirmation): done. `Views/LongRecordingConfirmationSheet.swift`.
+
 Estimated size: 2-3 days.
 
 ## Track 4.1 — SRT/VTT export
