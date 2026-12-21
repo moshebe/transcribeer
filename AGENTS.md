@@ -15,6 +15,7 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
     handshake (2024-11-05 … 2025-11-25) and the per-request `_meta` era (2026-07-28, `server/discover`).
     stdout is protocol only; log to stderr. Every id and file read is checked to stay inside the sessions folder.
   - `TranscribeerE2E` — speech fixture gate for `make e2e`
+  - `ZstdExtractor` — small C target: unpacks `.tar.zst` model archives with libzstd and libarchive
 - `capture/` — Core Audio process tap + AVAudioEngine audio recorder (CaptureCore library)
 - `tests/e2e/` — end-to-end gates run by `make e2e` (speech fixtures; see `tests/e2e/README.md`)
 - `obsidian-plugin/` — TS plugin (esbuild, vanilla `main.ts`)
@@ -53,7 +54,7 @@ Follow `.swiftlint.yml` as ground truth. Run `make lint` before committing.
 ### Style patterns actually used in this codebase
 
 - **Switch expressions** for simple mapping (Swift 5.9+): `case .idle: ""` not `case .idle: return ""`
-- **`@Observable`** for view models and services (`PipelineRunner`, `ModelCatalogService`, `ZoomWatcher`)
+- **`@Observable`** for view models and services (`PipelineRunner`, `ModelCatalogService`, `MeetingDetector`)
 - **`@State private var runner = PipelineRunner()`** in app/view root — not `@StateObject`
 - **Caseless `enum` for namespaces** (`PromptProfileManager`, `ShellEnvironment`, `KeychainHelper`, `SessionManager`, `ConfigManager`)
 - **Nested types** for scoped concepts (`ProfileError` nested in `PromptProfileManager`, `Probe` inside `OllamaHostStatus`)
@@ -131,6 +132,7 @@ E2E (`make e2e`; no API keys, no TCC, no audio hardware):
 cd gui
 swift build            # compile check — do this after any Swift change
 swift test             # run Swift Testing suites
+(cd ../capture && swift test)   # capture library tests (CI runs them too)
 make lint              # swiftlint (from repo root)
 make lint-strict       # CI-equivalent (warnings → errors)
 ```

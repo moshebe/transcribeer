@@ -2,7 +2,7 @@
 
 All notable changes are documented here.
 
-## 0.4.0
+## 0.4.0 - 2026-12-20
 
 New:
 - AI assistants can read your meetings. The app now ships `transcribeer-mcp`, a read-only MCP server with the tools `list_meetings`, `get_meeting` and `search_meetings`. Nothing starts it until you add it to a client; Settings → Integrations has the setup commands (#60).
@@ -30,11 +30,61 @@ Internal:
 - `make e2e` verifies speech fixtures, the pipeline against a mock server, the session format and the MCP server (#48, #60).
 - Housekeeping: newer GitHub Actions, updated Swift and npm packages, a pinned LLM package revision, Dependabot, and a removed stale binary (#53, #56).
 
-## chore/cleanup-tickets-and-build
+## 0.3.0 - 2026-11-18
+
+Taken from the GitHub release notes.
+
+New:
+- Match recordings to calendar events (#41).
+- Use the meeting title, participants and notes in summaries (#37).
+- Opt-in retention and audio backup to a cloud folder (#38).
+- Export meeting notes to a folder as Markdown (#29).
+- Per-session cost and token usage tracking (#20).
+- One-sentence session descriptions in the History sidebar (#22).
+- Compact per-source audio sidecars (#21).
+- A find bar (⌘F) in session tabs (#24).
+- Language and model controls in recording History (#32).
+- Refreshed model menus, and recording follow-up fixes (#33).
+- Copy Path in the History sidebar context menu (#42).
+- The dev app is copied into `~/Applications` so Spotlight finds it (#25).
+
+Fixed:
+- Recording continues through audio route changes (#34).
+- Back-to-back meetings record while earlier ones process (#35).
+- Transient cloud transcription chunk failures are retried (#36).
+- Auto language mode detects the spoken language and routes the Hebrew and English models (#27).
+- Model downloads are reliable and show progress (#26).
+- Transcript timestamps with minutes past 99 parse (#28).
+- Meeting detection runs off the main thread (#30).
+- A click on an oversized transcript line no longer crashes the app (#39).
+- A custom Whisper repo with CTranslate2 files, or a mismatched model folder, is rejected (#17).
+
+Internal:
+- Dead-code purge, formatter consolidation and small shrinks (#23).
+- Weak test probes replaced with behavior checks (#31).
+
+## 0.2.0 - 2026-07-04
+
+Pull requests in the GitHub release notes, by title:
+- Repair the menubar profile picker and the stop button (#1).
+- Improve the README and fix the release user name in the Makefile (#2).
+- Move the Homebrew formula to `moshebe/homebrew-pkg` (#4, #5).
+- Remove `install.sh` and add a `uv` install path to the README (#6).
+- Credit `@alongat` as a contributor (#7).
+- Window recording controls, microphone capture, audio import and a Settings button (#11).
+- Unbreak the build, prevent silent-audio hallucinations, fix session-detail sync and add a dev variant (#10).
+- Merge the `kostyay` fork: dual-source capture, and cloud and scheduled transcription (#12).
+- Save API keys to the Keychain on change, not only on Enter (#13).
+- Remove `flushRename` to stop a session name leaking to another session on switch (#14).
+
+The sections below are the changelog text from the `kostyay/transcribeer` fork. They came in with #12.
+Their `(#N)` numbers are pull request numbers in that fork, not in this repository.
+
+### Cloud and scheduled transcription, and a faster dev build
 
 Removed 10 closed tracking tickets from the `.tickets/` directory and optimized the Makefile build stamp mechanism (#6). This PR introduces a non-functional `.build-dev.stamp` file to avoid redundant bundle re-signing and code copying when source hasn't changed, significantly reducing iteration time during development. Concurrently, a substantial refactor of the Swift GUI codebase adds cloud transcription support via new `CloudTranscriptionService` and `CloudTranscriptionCoordinator` classes, scheduled transcription capabilities through `ScheduledTranscriptionService`, and significantly refactored UI components for history, settings, and transcription workflows. Additionally, the audio processing pipeline in `AudioChunker` was enhanced with improved chunking logic and comprehensive test coverage for CAF and AAC formats, and new backend availability detection via `TranscriptionBackendAvailability`. The Obsidian plugin gained substantial feature additions with expanded model management and transcription settings in TypeScript.
 
-## feat/openoats-capture-rewrite
+### Split-source audio capture
 
 Replaced the single-stream ScreenCaptureKit audio capture with a split-source architecture that records microphone and system audio as separate tracks. This eliminates the need for Screen Recording permission — macOS now prompts only for Microphone and the new System Audio Recording entitlement. Each session stores `audio.mic.caf`, `audio.sys.caf`, and `timing.json` alongside the mixed `audio.m4a`, enabling per-source transcription with accurate timeline alignment.
 
@@ -42,18 +92,35 @@ The mixed output is now 48 kHz AAC at 128 kbps (up from 16 kHz), significantly i
 
 New `make reset-mac-permissions` resets Microphone and System Audio Recording TCC entries (ScreenCapture has been removed). The README and first-run flow have been updated to guide users through the new permission model.
 
-## feat/recording-timestamps-ui
+### Recording times in History
 
 Added recording window timestamps to sessions, allowing users to see exact start/end times (e.g., "Jun 15 · 10:30 – 11:15") in the sidebar for calendar correlation (#4). Introduced `SessionDateFormatter` and `SessionGrouper` services that intelligently format session timestamps and organize sessions into date-based groups (Today, Yesterday, weekday names, months), with fallback support for legacy sessions lacking timestamp data. Enhanced `PipelineRunner` to persist ISO-8601 formatted start/end times to session metadata and added an `isCancelling` state indicator for improved UI responsiveness during long-running cancellation operations. Comprehensive test coverage added via new `SessionDateFormatterTests`, `SessionGrouperTests`, and `SessionManagerRecordingTimesTests` to ensure correct date formatting across timezones and edge cases.
 
-## feat/code-signing-and-zoom-delays
+### Code signing and the Zoom auto-record delay
 
 Added comprehensive code signing support with configurable identities and automatic self-signed certificate management, enabling persistent macOS TCC (Transparency, Consent, and Control) permissions across rebuilds (#3). Introduced `zoomAutoRecordDelay` configuration to allow users to customize the countdown before automatic Zoom meeting recording begins, with a new countdown notification UI and cancel action in the NotificationManager. Enhanced the build system with multiple new make targets (`setup-dev-cert`, `check-identity`, `sign`, `reset-mac-permissions`) to simplify developer workflows, entitlements management, and TCC permission troubleshooting on macOS. The capture binary and app bundle now use hardened runtime signing with proper entitlements for audio input and screen recording access, resolving permission persistence issues that previously required manual Keychain intervention.
 
-## chore/add-swiftlint-configuration
+### SwiftLint, streaming summaries and Gemini
 
 Added comprehensive SwiftUI code quality enforcement, expanded LLM backend support, and significantly enhanced the GUI application with streaming summaries and live progress tracking (#2). Introduced a new SwiftUI design principles agent skill to guide polished UI development, integrated Gemini and Vertex AI as summarization backends alongside existing providers, and rebuilt core services (PipelineRunner, TranscriptionService, SummarizationService) to support real-time streaming output and improved state management. The GUI now features live session summaries with markdown rendering, enhanced settings UI for prompt management, detailed transcription progress visualization, and improved diarization service integration, while a new linting workflow enforces SwiftUI conventions across the codebase via SwiftLint configuration.
 
-## docs/add-swiftui-expert-skill
+### Agent skills for Swift
 
 Added comprehensive agent skills for Swift development expertise with two new specialized skill frameworks (#1). The **SwiftUI Expert Skill** provides extensive guidance across 17 reference documents covering layouts, animations, state management, accessibility, performance optimization, and platform-specific patterns for macOS and iOS. The **Swift Testing Pro** skill delivers detailed best practices for writing modern Swift Testing code, including async test patterns, migration guidance from XCTest, and core testing conventions aligned with Swift 6.2+. Both skills include OpenAI agent configuration and visual assets, enabling AI assistants to provide expert-level code reviews and testing recommendations within the agent ecosystem.
+
+## 0.1.1 - 2026-04-02
+
+Fixed:
+- The app shows as "Transcribeer", not "python3.11", in System Settings → Privacy & Security.
+- A missing `resemblyzer` package shows install instructions, not a bare `ModuleNotFoundError`.
+- History has an "Open in Finder" button for the session folder.
+
+## 0.1.0 - 2026-04-02
+
+First public release, the Python version.
+- Native macOS menubar app (rumps and WKWebView).
+- Audio capture with ScreenCaptureKit (Swift).
+- Transcription with faster-whisper and the ivrit-ai model (Hebrew and English).
+- Speaker diarization with resemblyzer or pyannote.
+- Summaries with Ollama, OpenAI or Anthropic.
+- Session browser and settings UI.

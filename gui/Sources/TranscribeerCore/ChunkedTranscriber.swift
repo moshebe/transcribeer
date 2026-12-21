@@ -71,7 +71,7 @@ public enum ChunkedTranscriber {
         var kits: [WhisperKit] = []
         try await withThrowingTaskGroup(of: LoadedKit.self) { group in
             for _ in 0..<n {
-                group.addTask { LoadedKit(kit: try await WhisperKit(kitConfig)) }
+                group.addTask { try await loadKit(kitConfig) }
             }
             for try await loaded in group {
                 kits.append(loaded.kit)
@@ -207,7 +207,7 @@ public enum ChunkedTranscriber {
         language: String,
         onProgress: (@Sendable (Double) -> Void)?
     ) async throws -> TranscriptionOutput {
-        let kit = try await WhisperKit(kitConfig)
+        let kit = try await loadKit(kitConfig).kit
         var chunkResults: [(offset: Double, segments: [TranscriptSegment])] = []
         var firstDetectedLanguage: String?
         let total = chunks.count
@@ -257,6 +257,16 @@ public enum ChunkedTranscriber {
             load: true,
             download: cachedFolder == nil
         )
+    }
+
+    /// Load through `FirstLoadGate` so a cold tokenizer cache is filled by one
+    /// instance before the others start (see the gate's docs for the race).
+    /// Returns the instance in `LoadedKit`: the gate needs a `Sendable` result.
+    private static func loadKit(_ config: WhisperKitConfig) async throws -> LoadedKit {
+        let key = [config.modelRepo ?? "", config.model ?? ""].joined(separator: "/")
+        // `WhisperKitConfig` is not `Sendable`. WhisperKit's init does not change it.
+        nonisolated(unsafe) let config = config
+        return try await FirstLoadGate.shared.run(key: key) { LoadedKit(kit: try await WhisperKit(config)) }
     }
 
     private static func transcribeChunk(

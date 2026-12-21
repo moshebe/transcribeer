@@ -1,5 +1,11 @@
 # Phase 1 — Distribution
 
+Status (checked 2026-12-20): shipped in v0.2.0 as direct commits `5fc9fb3` and `c42af51`, not as pull requests.
+- Track 1.1 (Cask and DMG): done. `make dmg`, `scripts/make-dmg.sh` and the Cask update job in `.github/workflows/release.yml`.
+- Track 1.2 (Hebrew models): done, but hosted differently. The app downloads the models from a HuggingFace dataset
+  (`hfRepoBase` in `gui/Sources/TranscribeerCore/ModelManifest.swift`), not from GitHub Release assets.
+  The `models-v1` tag exists, but there is no GitHub Release for it. Read "GitHub Releases" below as the original plan.
+
 Goals: fix Homebrew, add DMG distribution, publish Hebrew CoreML models as
 GitHub Release assets so the onboarding wizard (Phase 2) has something to
 download.
