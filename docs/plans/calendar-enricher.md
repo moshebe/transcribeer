@@ -1,7 +1,5 @@
 # Calendar enricher and meeting context
 
-
-
 Status (checked 2026-12-20):
 - PR 1 is merged: #41, in v0.3.0.
 - PR 2 (export frontmatter, "Match calendar event" action, session detail row) is not done. The code has no such action,

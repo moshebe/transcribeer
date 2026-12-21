@@ -17,7 +17,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 
 - **Dual-source audio capture** — records microphone and system audio separately via Core Audio process tap + AVAudioEngine, then mixes to a single timeline
 - **On-device transcription** — [WhisperKit](https://github.com/argmaxinc/WhisperKit) (CoreML, Apple Silicon optimized), Hebrew and multilingual
-- **Other transcription backends** — Apple SpeechAnalyzer, or cloud transcription with OpenAI or Gemini (`[transcription] backend`)
+- **Other transcription backends** — Apple SpeechAnalyzer (macOS 26 or later), or cloud transcription with OpenAI or Gemini (`[transcription] backend`). Each needs its own credential; see [API Keys](#api-keys)
 - **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/WhisperKit) (Pyannote, on-device)
 - **LLM summarization** — Ollama (local), OpenAI, Anthropic, or Gemini (via Google Cloud ADC)
 - **Streaming summaries** — live markdown preview as the LLM generates output
@@ -124,7 +124,7 @@ meeting_auto_record = false            # auto-start when a meeting is detected
 meeting_auto_record_apps = ["us.zoom.xos"]  # bundle IDs allowed to auto-start
 
 [transcription]
-backend = "whisperkit"                  # whisperkit | speech_analyzer | openai | gemini
+backend = "whisperkit"                  # whisperkit | speech_analyzer (macOS 26+) | openai | gemini
 language = "auto"                      # auto, he, en, etc.
 model = "openai_whisper-large-v3_turbo"
 diarization = "pyannote"              # pyannote | none
@@ -150,9 +150,22 @@ diarize_mic_multiuser = false          # run speaker diarization on mic track
 
 ### API Keys
 
-API keys for OpenAI and Anthropic are stored in the **macOS Keychain** — never in the config file. Enter them once via **Settings** in the menubar app; they are saved securely and retrieved automatically.
+Each feature needs one credential:
 
-Gemini uses Google Cloud Application Default Credentials (ADC). Run `gcloud auth application-default login` and select your project — the app reads credentials automatically.
+| Feature | Credential |
+|---------|-----------|
+| Summarization with Ollama | None |
+| Summarization with OpenAI or Anthropic | API key |
+| Summarization with Gemini | Google Cloud Application Default Credentials (ADC) |
+| Transcription with OpenAI | API key |
+| Transcription with Gemini | Gemini API key (not ADC) |
+| Transcription with WhisperKit or Apple SpeechAnalyzer | None |
+
+API keys are stored in the **macOS Keychain**, never in the config file. Enter a key once in **Settings → Transcription** (cloud transcription) or **Settings → Summarization** (summaries). The OpenAI key is one Keychain entry that both features use. The Gemini transcription key is separate from the Gemini summarization credential.
+
+If the Keychain has no key, the app reads an environment variable: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` (`GOOGLE_API_KEY` also works for Gemini transcription).
+
+Gemini summarization uses ADC. Run `gcloud auth application-default login` and select your project — the app reads credentials automatically.
 
 ## Summary Profiles
 
