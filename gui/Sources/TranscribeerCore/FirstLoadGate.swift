@@ -13,8 +13,8 @@ public actor FirstLoadGate {
 
     /// Keys whose first load succeeded.
     private var warmed: Set<String> = []
-    /// The first load in flight for a key; other callers wait on it.
-    private var pending: [String: Task<Void, Never>] = [:]
+    /// The first load in flight for a key; other callers wait on it. Its value says if the load succeeded.
+    private var pending: [String: Task<Bool, Never>] = [:]
 
     public init() {}
 
@@ -24,13 +24,27 @@ public actor FirstLoadGate {
     ) async throws -> T {
         while !warmed.contains(key) {
             if let first = pending[key] {
-                // Wait, then re-check: if the first load failed, one waiter takes over.
-                await first.value
+                // An `await` on a finished task does not suspend, so the first caller may not
+                // have run again yet. Record the outcome here; a loop that waits for the first
+                // caller to clear `pending` would spin and never release the actor.
+                let succeeded = await first.value
+                if pending[key] == first { pending[key] = nil }
+                if succeeded { warmed.insert(key) }
+                // After a failure, the next caller through the loop takes over as the first load.
                 continue
             }
             let attempt = Task { try await load() }
-            pending[key] = Task { _ = try? await attempt.value }
-            defer { pending[key] = nil }
+            let outcome = Task {
+                do {
+                    _ = try await attempt.value
+                    return true
+                } catch {
+                    return false
+                }
+            }
+            pending[key] = outcome
+            // A waiter may already have cleared this entry and started a new first load.
+            defer { if pending[key] == outcome { pending[key] = nil } }
             let value = try await attempt.value
             warmed.insert(key)
             return value
