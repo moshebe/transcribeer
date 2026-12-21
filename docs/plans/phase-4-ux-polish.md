@@ -1,5 +1,14 @@
 # Phase 4 — Export, Hotkey, Prompt, Integrations
 
+Status (checked 2026-12-21): shipped in v0.2.0 as direct commits `cd05e60` and `c42af51`, except SRT/VTT export, which #67 added.
+- Track 4.1 (SRT/VTT): auto-export done in #67 (`SubtitleFormatter`, `SubtitleExporter`). The toggles did nothing before it.
+  The export menu with a save panel is not built.
+- Track 4.2 (global hotkey): done. `Services/GlobalHotkeyManager.swift`.
+- Track 4.3 (post-recording prompt): done. `Views/PostRecordingSheet.swift`. The code default for `promptOnStop` is `false`.
+- Track 4.4 (integrations): done. #67 added the SRT auto-export criterion.
+  Files: `Views/IntegrationsSettingsView.swift`, `Services/IntegrationDispatcher.swift`.
+- Track 4.5 (long-recording confirmation): done. `Views/LongRecordingConfirmationSheet.swift`.
+
 Estimated size: 2-3 days.
 
 ## Track 4.1 — SRT/VTT export

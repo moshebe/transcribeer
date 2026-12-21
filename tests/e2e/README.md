@@ -9,7 +9,11 @@ default. To run it in CI, add the `run-e2e` label to the pull request or run
 
 1. Session format contracts (fast, also part of `swift test`)
 2. Pipeline gate (fast, also part of `swift test`)
-3. Speech fixture gate (downloads a small model once)
+3. MCP server gate (`TranscribeerMCPTests`, also part of `swift test`)
+4. Speech fixture gate (downloads a small model once)
+
+Steps 1 to 3 run as one `swift test --filter` call. It also runs the word error
+rate unit tests (`TranscribeerE2ETests`). Step 4 is `swift run TranscribeerE2E`.
 
 ## Session format contracts
 
@@ -44,6 +48,19 @@ Additions that the pinned folders do not hold, and that older readers ignore:
   regenerate (`transcript.txt` or `summary.md` + `description.txt`, and
   `transcription.json` / `summarization.json` with the `meta.json` fields of
   that result). History's "Restore Previous" swaps it with the current one.
+
+## MCP server gate
+
+`gui/Tests/TranscribeerMCPTests` tests `transcribeer-mcp`, the read-only MCP
+server. It reads the pinned folders in `sessions/` and has three layers:
+
+- Reader tests on the pinned sessions. `SessionStore` must read each one as
+  `SessionManager` does.
+- Protocol tests that call `MCPServer.handle(line:)` in the same process.
+- `MCPProcessTests` starts the built `transcribeer-mcp` over pipes. `swift test`
+  builds it first.
+
+Run it alone: `cd gui && swift test --filter TranscribeerMCPTests`.
 
 ## Pipeline gate
 

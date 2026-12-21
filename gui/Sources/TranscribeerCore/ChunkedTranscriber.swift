@@ -71,7 +71,7 @@ public enum ChunkedTranscriber {
         var kits: [WhisperKit] = []
         try await withThrowingTaskGroup(of: WhisperKit.self) { group in
             for _ in 0..<n {
-                group.addTask { try await WhisperKit(kitConfig) }
+                group.addTask { try await loadKit(kitConfig) }
             }
             for try await kit in group {
                 kits.append(kit)
@@ -199,7 +199,7 @@ public enum ChunkedTranscriber {
         language: String,
         onProgress: (@Sendable (Double) -> Void)?
     ) async throws -> TranscriptionOutput {
-        let kit = try await WhisperKit(kitConfig)
+        let kit = try await loadKit(kitConfig)
         var chunkResults: [(offset: Double, segments: [TranscriptSegment])] = []
         var firstDetectedLanguage: String?
         let total = chunks.count
@@ -240,6 +240,13 @@ public enum ChunkedTranscriber {
             load: true,
             download: cachedFolder == nil
         )
+    }
+
+    /// Load through `FirstLoadGate` so a cold tokenizer cache is filled by one
+    /// instance before the others start (see the gate's docs for the race).
+    private static func loadKit(_ config: WhisperKitConfig) async throws -> WhisperKit {
+        let key = [config.modelRepo ?? "", config.model ?? ""].joined(separator: "/")
+        return try await FirstLoadGate.shared.run(key: key) { try await WhisperKit(config) }
     }
 
     private static func transcribeChunk(
