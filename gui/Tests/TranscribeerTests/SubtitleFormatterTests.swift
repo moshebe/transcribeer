@@ -71,10 +71,10 @@ struct SubtitleFormatterTests {
         #expect(!text.contains("[A]"))
     }
 
-    @Test("A cue never ends before it starts")
+    @Test("A cue that ends before it starts lasts one second")
     func endClamped() {
         let text = SubtitleFormatter.format([line(5, 2, "A", "x")], as: .srt)
-        #expect(text.contains("00:00:05,000 --> 00:00:05,000"))
+        #expect(text.contains("00:00:05,000 --> 00:00:06,000"))
     }
 
     @Test("Hebrew text and speaker names pass through unchanged", arguments: SubtitleFormat.allCases)
@@ -103,7 +103,10 @@ struct SubtitleFormatterTests {
         #expect(logs == ["subtitles: wrote transcript.srt"])
         #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("transcript.srt").path))
         #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("transcript.vtt").path))
-        #expect(SubtitleExporter.export(transcript: "x", to: dir, formatNames: []).isEmpty)
+        #expect(SubtitleExporter.export(transcript: "x", to: dir, formatNames: []) == [
+            "subtitles: removed transcript.srt (format is off)",
+        ])
+        #expect(SubtitleExporter.export(transcript: "x", to: dir, formatNames: []).isEmpty, "nothing left to remove")
     }
 
     @Test("A failed write is reported as a log line, not thrown")
@@ -114,5 +117,77 @@ struct SubtitleFormatterTests {
         )
         #expect(logs.count == 1)
         #expect(logs[0].hasPrefix("subtitles: could not write transcript.vtt"))
+    }
+
+    // MARK: - Cue duration
+
+    @Test("A cue with end equal to start ends at the next later start")
+    func zeroDurationEndsAtNextCue() {
+        let text = SubtitleFormatter.format(
+            [line(5, 5, "You", "Hi"), line(7, 9, "Them", "Yes")], as: .vtt,
+        )
+        #expect(text.contains("00:00:05.000 --> 00:00:07.000\n<v You>Hi"))
+    }
+
+    @Test("A zero-duration cue lasts one second when no later cue follows")
+    func zeroDurationLastCueLastsOneSecond() {
+        let same = SubtitleFormatter.format(
+            [line(5, 5, "You", "Hi"), line(5, 5, "Them", "Yes")], as: .srt,
+        )
+        #expect(same.contains("00:00:05,000 --> 00:00:06,000\n[You] Hi"))
+        #expect(same.contains("00:00:05,000 --> 00:00:06,000\n[Them] Yes"))
+        let last = SubtitleFormatter.format([line(9, 8, "You", "Bye")], as: .vtt)
+        #expect(last.contains("00:00:09.000 --> 00:00:10.000"))
+    }
+
+    @Test("Every cue parsed from a short-line transcript has end after start")
+    func parsedShortLinesHavePositiveDuration() {
+        let lines = TranscriptParser.parse(
+            "[00:03 -> 00:03] You: a\n[00:03 -> 00:03] Them: b\n[00:04 -> 00:04] You: c\n",
+        )
+        let cues = SubtitleFormatter.timedCues(lines)
+        #expect(cues.count == 3)
+        #expect(cues.allSatisfy { $0.end > $0.start })
+    }
+
+    // MARK: - Stale files
+
+    private func tempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    @Test("A format that is not enabled loses its old file, and the removal is logged")
+    func exporterRemovesDisabledFormat() throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        _ = SubtitleExporter.export(transcript: "[00:00 -> 00:02] You: old\n", to: dir, formatNames: ["srt", "vtt"])
+
+        let logs = SubtitleExporter.export(
+            transcript: "[00:00 -> 00:02] You: new\n", to: dir, formatNames: ["vtt"],
+        )
+
+        #expect(logs.contains("subtitles: removed transcript.srt (format is off)"))
+        #expect(logs.contains("subtitles: wrote transcript.vtt"))
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("transcript.srt").path))
+        let vtt = try String(contentsOf: dir.appendingPathComponent("transcript.vtt"), encoding: .utf8)
+        #expect(vtt.contains("new") && !vtt.contains("old"))
+    }
+
+    @Test("A failed write removes the old file so it cannot outlive its transcript")
+    func exporterRemovesOldFileOnFailedWrite() throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // A directory at the target path makes the write fail.
+        let target = dir.appendingPathComponent("transcript.srt")
+        try FileManager.default.createDirectory(
+            at: target.appendingPathComponent("x"), withIntermediateDirectories: true,
+        )
+
+        let logs = SubtitleExporter.export(transcript: "[00:00 -> 00:02] You: hi\n", to: dir, formatNames: ["srt"])
+
+        #expect(logs.contains { $0.hasPrefix("subtitles: could not write transcript.srt") && $0.contains("removed") })
+        #expect(!FileManager.default.fileExists(atPath: target.path))
     }
 }

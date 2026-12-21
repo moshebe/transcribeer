@@ -149,12 +149,14 @@ extension PipelineRunner {
             return CLIResult(ok: false, error: error.localizedDescription)
         }
         appendSessionLog(session, "restored the previous \(stage.rawValue) result")
-        if stage == .transcription, let text = try? String(
-            contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8
-        ) {
-            // Subtitles must match the restored transcript.
+        if stage == .transcription {
+            // Subtitles must match the restored transcript. With no readable
+            // transcript, no subtitle file stays.
+            let text = try? String(contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8)
             for line in SubtitleExporter.export(
-                transcript: text, to: session, formatNames: config.integrations.exportFormats
+                transcript: text ?? "",
+                to: session,
+                formatNames: text == nil ? [] : config.integrations.exportFormats,
             ) {
                 appendSessionLog(session, line)
             }

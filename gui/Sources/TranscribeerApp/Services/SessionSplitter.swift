@@ -55,7 +55,8 @@ enum SessionSplitter {
     static func split(
         session sessionDir: URL,
         at splitTime: TimeInterval,
-        sessionsDir: String
+        sessionsDir: String,
+        exportFormats: [String]
     ) async throws -> URL {
         guard let audioURL = SessionManager.audioURL(in: sessionDir) else {
             throw SplitError.noAudio
@@ -104,7 +105,8 @@ enum SessionSplitter {
         splitTranscript(
             originalDir: sessionDir,
             newDir: newSessionDir,
-            splitTime: splitTime
+            splitTime: splitTime,
+            exportFormats: exportFormats
         )
 
         // 6. Update metadata on both sides (times, language, name).
@@ -178,7 +180,8 @@ enum SessionSplitter {
     private static func splitTranscript(
         originalDir: URL,
         newDir: URL,
-        splitTime: TimeInterval
+        splitTime: TimeInterval,
+        exportFormats: [String]
     ) {
         let originalPath = originalDir.appendingPathComponent("transcript.txt")
         guard let text = try? String(contentsOf: originalPath, encoding: .utf8),
@@ -192,6 +195,19 @@ enum SessionSplitter {
         if !right.isEmpty {
             let newPath = newDir.appendingPathComponent("transcript.txt")
             try? right.write(to: newPath, atomically: true, encoding: .utf8)
+        }
+        // The subtitle files in the original folder cover the whole recording.
+        refreshSubtitles(in: originalDir, transcript: left, exportFormats: exportFormats)
+        refreshSubtitles(in: newDir, transcript: right, exportFormats: exportFormats)
+    }
+
+    /// Rebuild the subtitle files of one half from its new transcript. A half
+    /// without a transcript keeps no subtitle file.
+    private static func refreshSubtitles(in dir: URL, transcript: String, exportFormats: [String]) {
+        let logger = SessionLogger(logPath: dir.appendingPathComponent("run.log"))
+        let names = transcript.isEmpty ? [] : exportFormats
+        for line in SubtitleExporter.export(transcript: transcript, to: dir, formatNames: names) {
+            logger.log(line)
         }
     }
 

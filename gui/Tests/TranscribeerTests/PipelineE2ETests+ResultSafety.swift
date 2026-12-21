@@ -38,6 +38,29 @@ extension PipelineE2ETests {
         #expect(try Self.read(session, "previous/transcript.txt").contains(Self.segmentText), "restore is a swap")
     }
 
+    @Test("Restore Previous rebuilds enabled subtitles and removes the other format")
+    func restorePreviousSyncsSubtitles() async throws {
+        var mock = try await MockCloud()
+        defer { mock.stop() }
+        let session = try Self.makeSeededSession()
+        defer { Self.remove(session) }
+        mock.config.integrations.exportFormats = ["srt", "vtt"]
+        // A real session has a run.log from its first run.
+        try Data().write(to: session.appendingPathComponent("run.log"))
+        let runner = PipelineRunner()
+        #expect(await runner.transcribeSession(session, config: mock.config).ok)
+        let srt = session.appendingPathComponent("transcript.srt")
+        #expect(try Self.read(session, "transcript.srt").contains(Self.segmentText))
+
+        mock.config.integrations.exportFormats = ["vtt"]
+        #expect(runner.restorePrevious(.transcription, session: session, config: mock.config).ok)
+
+        #expect(!FileManager.default.fileExists(atPath: srt.path))
+        let vtt = try Self.read(session, "transcript.vtt")
+        #expect(!vtt.contains(Self.segmentText), "the subtitles follow the restored transcript")
+        #expect(try Self.read(session, "run.log").contains("subtitles: removed transcript.srt"))
+    }
+
     @Test("Re-transcribe failure keeps the transcript and records the failure on the session")
     func retranscribeFailureKeepsResult() async throws {
         let mock = try await MockCloud(failFirstTranscriptions: MockCloud.retryPolicy.maxAttempts)

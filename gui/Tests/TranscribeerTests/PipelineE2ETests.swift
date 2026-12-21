@@ -118,6 +118,27 @@ struct PipelineE2ETests {
         #expect(has(one, "transcript.vtt") && !has(one, "transcript.srt"))
     }
 
+    @Test("Re-transcribing with a format turned off removes that old subtitle file")
+    func disabledSubtitleFormatLosesOldFile() async throws {
+        var mock = try await MockCloud(failFirstTranscriptions: 0)
+        defer { mock.stop() }
+        mock.config.integrations.exportFormats = ["srt", "vtt"]
+        let session = try Self.makeSession(from: "en_two_source_call")
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+        await PipelineRunner().processSession(session, config: mock.config, summarize: false)
+        let srt = session.appendingPathComponent("transcript.srt")
+        #expect(FileManager.default.fileExists(atPath: srt.path))
+
+        mock.config.integrations.exportFormats = ["vtt"]
+        let result = await PipelineRunner().transcribeSession(session, config: mock.config)
+
+        #expect(result.ok, "\(result.error)")
+        #expect(!FileManager.default.fileExists(atPath: srt.path))
+        #expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("transcript.vtt").path))
+        let log = try String(contentsOf: session.appendingPathComponent("run.log"), encoding: .utf8)
+        #expect(log.contains("subtitles: removed transcript.srt"))
+    }
+
     @Test("A chunk that fails twice with HTTP 503 is retried and the transcript is written")
     func chunkRetriesAfterTwoFailures() async throws {
         let mock = try await MockCloud(failFirstTranscriptions: 2)
