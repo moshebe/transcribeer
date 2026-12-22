@@ -4,7 +4,7 @@ import os.log
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "integrations")
 
-/// Best-effort post-pipeline side-effects: clipboard copy, file export, Obsidian validation.
+/// Best-effort post-pipeline side-effects: clipboard copy, Obsidian validation.
 /// All operations catch their own errors and log to `run.log`. A failure in one integration
 /// never blocks another or propagates up to the pipeline.
 enum IntegrationDispatcher {
@@ -27,9 +27,6 @@ enum IntegrationDispatcher {
 
         // MARK: Clipboard
         await dispatchClipboard(session: session, config: config, log: log)
-
-        // MARK: File export (auto-export formats)
-        dispatchFileExport(session: session, config: config, log: log)
 
         // MARK: Obsidian vault validation
         dispatchObsidian(config: config, log: log)
@@ -75,20 +72,6 @@ enum IntegrationDispatcher {
                 log("clipboard: transcript read failed — \(error.localizedDescription)")
             }
         }
-    }
-
-    // MARK: - File export
-
-    private static func dispatchFileExport(
-        session: URL,
-        config: AppConfig,
-        log: (String) -> Void
-    ) {
-        let formats = config.integrations.exportFormats
-        guard !formats.isEmpty else { return }
-        // The pipeline already writes srt/vtt directly if the config is set.
-        // Log that auto-export is configured so users can verify it via run.log.
-        log("auto-export configured: formats=\(formats.joined(separator: ","))")
     }
 
     // MARK: - Obsidian

@@ -2,6 +2,12 @@
 
 All notable changes are documented here.
 
+## Unreleased
+
+Fixed:
+- The SRT and VTT toggles in Settings → Integrations now write `transcript.srt` and `transcript.vtt` into the session folder after each transcription and re-transcription. A split, a Restore Previous and a turned-off format keep the files in line with the transcript (#67).
+- The app no longer crashes when it loads a model on a machine with a fresh toolchain, and a first transcription with an empty tokenizer cache no longer fails (#68).
+
 ## 0.4.0 - 2026-12-20
 
 New:

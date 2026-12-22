@@ -29,6 +29,7 @@ struct SessionSplitterTests {
             session: sessionDir,
             at: 4,
             sessionsDir: sessionsDir.path,
+            exportFormats: [],
         )
 
         let leftURL = sessionDir.appendingPathComponent("audio.m4a")
@@ -44,6 +45,35 @@ struct SessionSplitterTests {
         #expect(abs(leftDuration - 4) < 0.25, "original trimmed to ~4s, got \(leftDuration)")
         #expect(abs(rightDuration - 6) < 0.25, "new session has ~6s, got \(rightDuration)")
         #expect(leftDuration < originalDuration - 1, "original must be shorter than before split")
+    }
+
+    @Test("Split rebuilds the subtitles of both halves from their own transcript")
+    @MainActor
+    func splitRebuildsSubtitles() async throws {
+        let sessionsDir = try makeTempSessionsDir()
+        defer { try? FileManager.default.removeItem(at: sessionsDir) }
+        let sessionDir = SessionManager.newSession(sessionsDir: sessionsDir.path)
+        try writeSilentM4A(to: sessionDir.appendingPathComponent("audio.m4a"), durationSeconds: 10)
+        let transcript = "[00:00 -> 00:03] You: first half words\n[00:06 -> 00:09] Them: second half words\n"
+        try transcript.write(to: sessionDir.appendingPathComponent("transcript.txt"), atomically: true, encoding: .utf8)
+        _ = SubtitleExporter.export(transcript: transcript, to: sessionDir, formatNames: ["srt", "vtt"])
+
+        let newDir = try await SessionSplitter.split(
+            session: sessionDir, at: 4, sessionsDir: sessionsDir.path, exportFormats: ["srt"],
+        )
+
+        func read(_ dir: URL, _ name: String) -> String? {
+            try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
+        }
+        let first = try #require(read(sessionDir, "transcript.srt"))
+        #expect(first.contains("first half words"))
+        #expect(!first.contains("second half words"))
+        let second = try #require(read(newDir, "transcript.srt"))
+        #expect(second.contains("second half words"))
+        #expect(!second.contains("first half words"))
+        #expect(second.contains("00:00:02,000"), "times start at zero in the second half")
+        #expect(read(sessionDir, "transcript.vtt") == nil, "a format that is off leaves no file")
+        #expect(read(newDir, "transcript.vtt") == nil)
     }
 
     // MARK: - Audio fixture helpers

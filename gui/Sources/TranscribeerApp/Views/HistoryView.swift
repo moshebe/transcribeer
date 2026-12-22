@@ -647,7 +647,10 @@ struct HistoryView: View {
         Task { @MainActor in
             do {
                 let new = try await SessionSplitter.split(
-                    session: session.path, at: splitTime, sessionsDir: config.expandedSessionsDir
+                    session: session.path,
+                    at: splitTime,
+                    sessionsDir: config.expandedSessionsDir,
+                    exportFormats: config.integrations.exportFormats
                 )
                 refresh()
                 selectedSessionIDs = [new.path]
