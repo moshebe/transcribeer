@@ -134,13 +134,12 @@ final class TranscriptionService {
     }()
 
     /// macOS 14+ compute plan: encode + decode on the Neural Engine, mel on GPU.
-    /// This matches WhisperKit's recommended configuration for Apple Silicon
-    /// and keeps the CPU free for UI work.
+    /// Keeps the CPU free for UI work. WhisperKit 1.x removed the prefill model,
+    /// so there is no prefill compute unit to set.
     private static let aneComputeOptions = ModelComputeOptions(
         melCompute: .cpuAndGPU,
         audioEncoderCompute: .cpuAndNeuralEngine,
-        textDecoderCompute: .cpuAndNeuralEngine,
-        prefillCompute: .cpuOnly
+        textDecoderCompute: .cpuAndNeuralEngine
     )
 
     // MARK: - Model loading
@@ -193,7 +192,7 @@ final class TranscriptionService {
             )
 
             let kit = try await WhisperKit(config)
-            kit.modelStateCallback = { [weak self] _, newState in
+            kit.modelStateCallback = { @Sendable [weak self] (_: ModelState?, newState: ModelState) in
                 Task { @MainActor in
                     self?.modelState = newState
                 }

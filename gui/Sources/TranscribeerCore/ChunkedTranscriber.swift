@@ -69,12 +69,12 @@ public enum ChunkedTranscriber {
         // Load N WhisperKit instances in parallel
         let n = min(chunks.count, budget.maxConcurrency)
         var kits: [WhisperKit] = []
-        try await withThrowingTaskGroup(of: WhisperKit.self) { group in
+        try await withThrowingTaskGroup(of: LoadedKit.self) { group in
             for _ in 0..<n {
                 group.addTask { try await loadKit(kitConfig) }
             }
-            for try await kit in group {
-                kits.append(kit)
+            for try await loaded in group {
+                kits.append(loaded.kit)
             }
         }
 
@@ -136,16 +136,23 @@ public enum ChunkedTranscriber {
     /// - `compressionRatioThreshold` 2.4: text that gzip shrinks more than
     ///   2.4x is a loop, so the window is decoded again at a higher temperature.
     /// - `logProbThreshold` -1.0 and `firstTokenLogProbThreshold` -1.5: low
-    ///   confidence also triggers a new decode.
-    /// - `noSpeechThreshold` 0.6: the reference value. WhisperKit 0.18 does not
-    ///   compute the no-speech probability yet (it is always 0), so this skips
-    ///   nothing today. `HallucinationFilter` measures silence in the audio instead.
+    ///   confidence also triggers a new decode. WhisperKit 1.2 changed the
+    ///   default of `firstTokenLogProbThreshold` to `nil`; this keeps -1.5.
+    /// - `noSpeechThreshold` 0.6: the reference value. Since WhisperKit 1.2 the
+    ///   no-speech probability is computed, so a window that is likely silent
+    ///   and has low confidence is not decoded again, and text the model
+    ///   invents over silence can be dropped. `HallucinationFilter` still runs
+    ///   after it and also measures silence in the audio.
+    /// - `maxInitialTimestamp` 1.0: the first timestamp of a window may not be
+    ///   later than 1 s. This is the reference value and the WhisperKit 1.2
+    ///   default (0.18 had no limit).
     /// - `temperatureFallbackCount` 5: up to five new decodes (0.2 to 1.0).
     ///   WhisperKit keeps the last try even when it still loops, so
     ///   `HallucinationFilter` runs after it.
     /// - `skipSpecialTokens`: keeps `<|0.00|>`-style tokens out of the text.
-    /// - `suppressBlank` stays off: without a prefill cache WhisperKit 0.18
-    ///   never applies it, so its effect cannot be shown.
+    /// - `suppressBlank` stays off, as before the 1.x upgrade. WhisperKit 0.18
+    ///   never applied it; 1.x does, so turning it on is a separate change that
+    ///   needs its own e2e measurement.
     /// - `.vad` chunking: cut windows at pauses. Silent windows are still decoded.
     public static func decodingOptions(language: String) -> DecodingOptions {
         let lang: String? = language == "auto" ? nil : language
@@ -159,6 +166,7 @@ public enum ChunkedTranscriber {
             temperatureFallbackCount: 5,
             detectLanguage: lang == nil,
             skipSpecialTokens: true,
+            maxInitialTimestamp: 1.0,
             suppressBlank: false,
             compressionRatioThreshold: 2.4,
             logProbThreshold: -1.0,
@@ -199,7 +207,7 @@ public enum ChunkedTranscriber {
         language: String,
         onProgress: (@Sendable (Double) -> Void)?
     ) async throws -> TranscriptionOutput {
-        let kit = try await loadKit(kitConfig)
+        let kit = try await loadKit(kitConfig).kit
         var chunkResults: [(offset: Double, segments: [TranscriptSegment])] = []
         var firstDetectedLanguage: String?
         let total = chunks.count
@@ -215,6 +223,15 @@ public enum ChunkedTranscriber {
         let segments = mergeChunkResults(chunkResults)
         let detected = language == "auto" ? firstDetectedLanguage : nil
         return TranscriptionOutput(segments: segments, detectedLanguage: detected)
+    }
+
+    /// Hands a freshly loaded `WhisperKit` out of its loading task.
+    ///
+    /// `WhisperKit` is not `Sendable` yet (planned upstream). It is safe here:
+    /// the loading task drops its reference, and afterwards exactly one task
+    /// at a time uses each instance (one chunk per kit per batch).
+    private struct LoadedKit: @unchecked Sendable {
+        let kit: WhisperKit
     }
 
     /// Intermediate result per chunk, carrying language alongside segments.
@@ -244,9 +261,12 @@ public enum ChunkedTranscriber {
 
     /// Load through `FirstLoadGate` so a cold tokenizer cache is filled by one
     /// instance before the others start (see the gate's docs for the race).
-    private static func loadKit(_ config: WhisperKitConfig) async throws -> WhisperKit {
+    /// Returns the instance in `LoadedKit`: the gate needs a `Sendable` result.
+    private static func loadKit(_ config: WhisperKitConfig) async throws -> LoadedKit {
         let key = [config.modelRepo ?? "", config.model ?? ""].joined(separator: "/")
-        return try await FirstLoadGate.shared.run(key: key) { try await WhisperKit(config) }
+        // `WhisperKitConfig` is not `Sendable`. WhisperKit's init does not change it.
+        nonisolated(unsafe) let config = config
+        return try await FirstLoadGate.shared.run(key: key) { LoadedKit(kit: try await WhisperKit(config)) }
     }
 
     private static func transcribeChunk(

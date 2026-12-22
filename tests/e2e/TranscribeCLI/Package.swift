@@ -8,13 +8,13 @@ let package = Package(
     name: "TranscribeCLI",
     platforms: [.macOS(.v15)],
     dependencies: [
-        .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "0.18.0"),
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.2.0"),
     ],
     targets: [
         .executableTarget(
             name: "transcribe-cli",
             dependencies: [
-                .product(name: "WhisperKit", package: "WhisperKit"),
+                .product(name: "WhisperKit", package: "argmax-oss-swift"),
             ],
             path: "Sources/transcribe-cli",
             swiftSettings: [.swiftLanguageMode(.v5)]

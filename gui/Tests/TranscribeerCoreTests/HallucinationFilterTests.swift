@@ -377,8 +377,9 @@ struct WhisperDecodingOptionsTests {
         #expect(options.firstTokenLogProbThreshold == -1.5)
         #expect(options.noSpeechThreshold == 0.6)
         #expect(options.temperatureFallbackCount == 5)
+        #expect(options.maxInitialTimestamp == 1.0)
         #expect(options.skipSpecialTokens)
-        // WhisperKit 0.18 does not apply it without a prefill cache; keep the old default.
+        // Off before and after the WhisperKit 1.x upgrade; turning it on needs its own e2e run.
         #expect(!options.suppressBlank)
         #expect(options.chunkingStrategy == .vad)
         #expect(options.language == (language == "auto" ? nil : language))
