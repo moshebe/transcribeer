@@ -4,6 +4,9 @@ All notable changes are documented here.
 
 ## Unreleased
 
+Changed:
+- WhisperKit moves to 1.2.0 (now the `argmax-oss-swift` package). Parts of long recordings no longer go missing when the Neural Engine is busy, the model invents less text over silence, and short recordings no longer come back empty. Transcription with the default model is about 6% slower (#61).
+
 Fixed:
 - The SRT and VTT toggles in Settings → Integrations now write `transcript.srt` and `transcript.vtt` into the session folder after each transcription and re-transcription. A split, a Restore Previous and a turned-off format keep the files in line with the transcript (#67).
 - The app no longer crashes when it loads a model on a machine with a fresh toolchain, and a first transcription with an empty tokenizer cache no longer fails (#68).
