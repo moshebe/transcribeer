@@ -25,4 +25,32 @@ struct LLMBackendTests {
         #expect(LLMBackend.from("not-a-backend") == .ollama)
         #expect(LLMBackend.from("") == .ollama)
     }
+
+    @Test("Subscription backends run a command-line tool and have no usage cost")
+    func subscriptionBackends() {
+        #expect(LLMBackend.claudeSubscription.rawValue == "claude_subscription")
+        #expect(LLMBackend.codexSubscription.rawValue == "codex_subscription")
+        #expect(LLMBackend.claudeSubscription.subscriptionCLI == .claude)
+        #expect(LLMBackend.codexSubscription.subscriptionCLI == .codex)
+        for backend in [LLMBackend.claudeSubscription, .codexSubscription] {
+            #expect(backend.auth == .subscriptionCLI)
+            #expect(backend.envVar == nil)
+            #expect(backend.hasNoUsageCost)
+        }
+        #expect(LLMBackend.ollama.hasNoUsageCost)
+        #expect(LLMBackend.openai.hasNoUsageCost == false)
+        #expect(LLMBackend.anthropic.subscriptionCLI == nil)
+    }
+
+    @MainActor
+    @Test("A subscription summary has no cost", arguments: ["claude_subscription", "codex_subscription"])
+    func subscriptionCost(backend: String) {
+        let cost = PricingCatalog.summarizationCost(
+            backend: backend,
+            model: "sonnet",
+            inputTokens: 10_000,
+            outputTokens: 500,
+        )
+        #expect(cost == 0)
+    }
 }

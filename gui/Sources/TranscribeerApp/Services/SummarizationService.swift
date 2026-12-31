@@ -16,7 +16,8 @@ enum SummarizationStreamEvent: Sendable {
     case completed(usage: TokenUsage?)
 }
 
-/// Summarizes transcripts via OpenAI, Anthropic, Gemini (Vertex AI), or Ollama.
+/// Summarizes transcripts via OpenAI, Anthropic, Gemini (Vertex AI), or Ollama,
+/// or through a subscription tool (Claude Code, Codex) with no API key.
 enum SummarizationService {
     static let defaultPrompt = """
         You are a meeting summarizer. Given a meeting transcript with speaker \
@@ -65,6 +66,14 @@ enum SummarizationService {
     ) async throws -> AsyncThrowingStream<SummarizationStreamEvent, Error> {
         guard let kind = LLMBackend(rawValue: backend) else {
             throw SummarizationError.unknownBackend(backend)
+        }
+        if let tool = kind.subscriptionCLI {
+            return try await SubscriptionCLIRunner.stream(
+                tool,
+                systemPrompt: prompt ?? defaultPrompt,
+                userMessage: transcript,
+                model: model
+            )
         }
         let (provider, resolvedModel) = try resolveProvider(kind, model: model, ollamaHost: ollamaHost)
 
@@ -210,6 +219,9 @@ enum SummarizationService {
                 throw SummarizationError.invalidOllamaHost(ollamaHost)
             }
             return (.other(url, apiKey: nil), model)
+        case .claudeSubscription, .codexSubscription:
+            // `streamSummarize` runs these through `SubscriptionCLIRunner`.
+            throw SummarizationError.unknownBackend(backend.rawValue)
         }
     }
 

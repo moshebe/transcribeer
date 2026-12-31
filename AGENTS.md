@@ -45,6 +45,13 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   `main` branch. Upstream `main` needs Swift tools 6.3 and does not build with the current toolchain. To update
   it, change the commit hash in `Package.swift` after the toolchain moves to Swift 6.3.
 - Audio capture: Core Audio process tap (`AudioHardwareCreateProcessTap`) + AVAudioEngine, **not** ScreenCaptureKit/SCStream
+- Subscription summaries (`claude_subscription`, `codex_subscription`): `SubscriptionCLIRunner` runs the installed
+  `claude` or `codex` tool in non-interactive mode. The tool owns the sign-in; the app never reads or stores its
+  token. The child process gets no API-key or provider variable (`SubscriptionCLI.billingVariablePrefixes`), and a
+  run does not start when the tool reports a paid sign-in, so a run cannot bill a key. A transcript is untrusted
+  text, so both tools run with their tools off (`--tools ""` for Claude Code, `SubscriptionCLI.codexToolFeatures`
+  for Codex). Keep it so: a tool with a shell could read a private file into a summary.
+  The JSON line formats are parsed in `SubscriptionCLIOutputParser`; check them when either tool has a new major version.
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions

@@ -334,6 +334,11 @@ struct SettingsView: View {
 
         case .gcloudADC:
             GCloudAuthStatus()
+
+        case .subscriptionCLI:
+            if let tool = backend.subscriptionCLI {
+                SubscriptionCLIStatusView(tool: tool)
+            }
         }
     }
 
