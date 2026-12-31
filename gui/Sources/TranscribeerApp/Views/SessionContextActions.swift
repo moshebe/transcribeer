@@ -11,7 +11,7 @@ import SwiftUI
 /// state.
 ///
 /// Designed to be embedded directly inside a `.contextMenu { ... }` block
-/// alongside other items (Reveal in Finder, Delete) — it renders two `Menu`
+/// alongside other items (Show in Finder, Delete) — it renders two `Menu`
 /// items, no chrome, no divider.
 struct SessionContextActions: View {
     let session: Session

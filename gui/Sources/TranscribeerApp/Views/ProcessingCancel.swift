@@ -1,0 +1,47 @@
+import AppKit
+
+/// Labels and the confirm step for cancelling a transcription or summary.
+/// "Stop" is for a recording only: stopping a recording keeps it, while
+/// cancelling processing discards the work done so far.
+enum ProcessingCancel {
+    /// From this transcription progress on, a cancel asks first.
+    static let confirmProgressThreshold = 0.2
+
+    static func title(for state: AppState) -> String? {
+        switch state {
+        case .transcribing: "Cancel Transcription"
+        case .summarizing: "Cancel Summary"
+        default: nil
+        }
+    }
+
+    /// A transcription that has done a large part of its work asks first.
+    /// A summary has no progress value and is quick to run again, so it does not ask.
+    static func needsConfirmation(state: AppState, progress: Double?) -> Bool {
+        guard case .transcribing = state, let progress else { return false }
+        return progress >= confirmProgressThreshold
+    }
+
+    /// Cancel the running job. Ask first when `needsConfirmation` says so.
+    @MainActor
+    static func cancel(_ runner: PipelineRunner) {
+        if needsConfirmation(state: runner.state, progress: runner.transcriptionProgress) {
+            guard confirm(progress: runner.transcriptionProgress ?? 0) else { return }
+        }
+        runner.cancelProcessing()
+    }
+
+    @MainActor
+    private static func confirm(progress: Double) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Cancel the transcription?"
+        alert.informativeText = "It is \(Int(progress * 100))% done. The work done so far is lost. "
+            + "The recording stays, and you can transcribe it again later."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Continue Transcribing")
+        let cancelButton = alert.addButton(withTitle: "Cancel Transcription")
+        cancelButton.hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+}

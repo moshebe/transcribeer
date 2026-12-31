@@ -137,6 +137,15 @@ extension PipelineRunner {
         processingItem?.session == session || transcribingSession == session || summarizingSession == session
     }
 
+    /// True while `session` is recorded, waits for a post-recording answer,
+    /// is queued, or is processed. Deleting it then loses the meeting.
+    func isSessionInUse(_ session: URL) -> Bool {
+        let target = session.standardizedFileURL.path
+        let busy = Array(recordingLaneSessions) + processingQueue.map(\.session)
+            + [processingItem?.session, transcribingSession, summarizingSession].compactMap { $0 }
+        return busy.contains { $0.standardizedFileURL.path == target }
+    }
+
     /// Swap the current result of `stage` with the previous version.
     func restorePrevious(_ stage: PipelineStage, session: URL, config: AppConfig) -> CLIResult {
         guard !isProcessing(session) else {

@@ -24,24 +24,37 @@ enum CaptureService {
     // MARK: - Private helpers
 
     private static func resolveMicDevice(uid: String) -> AudioDeviceID? {
-        resolveDevice(uid: uid, kind: "Microphone", lookup: MicCapture.inputDeviceID(forUID:))
+        resolveDevice(uid: uid, kind: .input, lookup: MicCapture.inputDeviceID(forUID:))
     }
 
     private static func resolveOutputDevice(uid: String) -> AudioDeviceID? {
-        resolveDevice(uid: uid, kind: "Output device", lookup: SystemAudioCapture.outputDeviceID(forUID:))
+        resolveDevice(uid: uid, kind: .output, lookup: SystemAudioCapture.outputDeviceID(forUID:))
     }
 
     private static func resolveDevice(
         uid: String,
-        kind: String,
+        kind: DeviceKind,
         lookup: (String) -> AudioDeviceID?
     ) -> AudioDeviceID? {
         guard !uid.isEmpty else { return nil }
         if let id = lookup(uid) { return id }
-        let message = "\(kind) '\(uid)' not found. Falling back to system default."
-        logger.warning("\(message, privacy: .public)")
-        NotificationManager.notifyError(message)
+        logger.warning("\(kind.rawValue, privacy: .public) device '\(uid, privacy: .public)' not found")
+        NotificationManager.notifyError(missingDeviceMessage(kind))
         return nil
+    }
+
+    enum DeviceKind: String {
+        case input
+        case output
+    }
+
+    /// User text for a selected device that is not connected. Config keeps
+    /// only the device UID, which means nothing to a person, so the text
+    /// names the role and says where to change it. The log keeps the UID.
+    static func missingDeviceMessage(_ kind: DeviceKind) -> String {
+        let device = kind == .input ? "microphone" : "output device"
+        return "The selected \(device) is not connected. Recording uses the system default. "
+            + "To change it, open Settings → Audio."
     }
 
     private static let micDeniedMessage =

@@ -9,8 +9,8 @@ enum SilentSource: String, CaseIterable, Sendable {
     /// Short line for the menu bar menu.
     var menuText: String {
         switch self {
-        case .microphone: "⚠ No sound from the microphone"
-        case .systemAudio: "⚠ No sound from other apps"
+        case .microphone: "No sound from the microphone"
+        case .systemAudio: "No sound from other apps"
         }
     }
 

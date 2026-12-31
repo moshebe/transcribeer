@@ -28,6 +28,9 @@ struct HistoryView: View {
     @State private var searchService = HistorySearchService()
     @State private var profiles: [String] = ["default"]
     @State private var statusText = ""
+    /// One line per file that failed to import. Drives an alert: a toast
+    /// hides after a few seconds, too soon to read a list.
+    @State private var importFailures: [String] = []
     /// Sessions queued for confirmation — either a right-clicked row or the
     /// entire selection when the user hits Delete with multiple rows selected.
     /// Drives the confirmation dialog so nothing is deleted in a single click.
@@ -56,6 +59,7 @@ struct HistoryView: View {
     /// the selector through; this environment action talks to the Settings
     /// scene directly.
     @Environment(\.openSettings) private var openSettingsEnv
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView {
@@ -71,9 +75,18 @@ struct HistoryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) { SessionStatusToast(statusText: $statusText) }
         }
         .frame(minWidth: 800, minHeight: 500)
         .toolbar { toolbarItems }
+        .alert(
+            "Some files were not imported",
+            isPresented: Binding(get: { !importFailures.isEmpty }, set: { if !$0 { importFailures = [] } }),
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importFailures.joined(separator: "\n"))
+        }
         .onAppear {
             refresh()
             profiles = PromptProfileManager.listProfiles()
@@ -213,10 +226,15 @@ struct HistoryView: View {
                 systemImage: outcome.isFailure ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
             )
             .foregroundStyle(outcome.isFailure ? .orange : .green)
-        case .awaitingPostRecordingChoice:
-            Label("Choose action…", systemImage: "questionmark.circle")
-        case .awaitingLongRecordingConfirmation:
-            Label("Confirm summarization…", systemImage: "questionmark.circle")
+        case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
+            // A button, not a label: the prompt window may be closed or hidden.
+            Button {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: PendingPrompt.windowID)
+            } label: {
+                Label(PendingPrompt.buttonTitle(for: runner.state) ?? "", systemImage: "questionmark.circle")
+            }
+            .help("Open the prompt for the recording that just stopped")
         case .error(let msg):
             Label(msg, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
@@ -311,7 +329,8 @@ struct HistoryView: View {
                 ? "Imported \"\(urls[0].lastPathComponent)\"."
                 : "Imported \(imported) files."
         } else {
-            statusText = "Imported \(imported); \(failed.count) failed: \(failed.joined(separator: "; "))"
+            statusText = "Imported \(imported); \(failed.count) failed."
+            importFailures = failed
         }
     }
 
@@ -338,14 +357,15 @@ struct HistoryView: View {
             .keyboardShortcut(".", modifiers: .command)
             .help("Stop recording (⌘.)")
         case .transcribing, .summarizing:
+            let title = ProcessingCancel.title(for: runner.state) ?? "Cancel"
             Button {
-                runner.cancelProcessing()
+                ProcessingCancel.cancel(runner)
             } label: {
-                Label("Cancel", systemImage: "xmark.circle")
+                Label(title, systemImage: "xmark.circle")
             }
             .buttonStyle(.bordered)
             .keyboardShortcut(".", modifiers: .command)
-            .help("Cancel (⌘.)")
+            .help("\(title) (⌘.)")
         case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
             EmptyView()
         }
@@ -420,14 +440,14 @@ struct HistoryView: View {
         }
     }
 
-    /// Sidebar right-click menu — Reveal in Finder, Copy Path, transcribe/summarize
+    /// Sidebar right-click menu — Show in Finder, Copy Path, transcribe/summarize
     /// submenus (`SessionContextActions`), then Delete. Built inline because
     /// `contextMenu` accepts a single `@ViewBuilder` closure and inlining
     /// every item bloats the parent `ForEach`.
     @ViewBuilder
     private func contextMenuItems(for session: Session) -> some View {
-        Button("Reveal in Finder") {
-            NSWorkspace.shared.open(session.path)
+        Button(FinderReveal.label) {
+            FinderReveal.reveal(session.path)
         }
         Button("Copy Path") {
             NSPasteboard.general.clearContents()
@@ -454,9 +474,12 @@ struct HistoryView: View {
             }
         }
         Divider()
+        let allInUse = deletionTargets(for: session).allSatisfy { runner.isSessionInUse($0.path) }
         Button(deleteMenuTitle(for: session), role: .destructive) {
             sessionsPendingDeletion = deletionTargets(for: session)
         }
+        .disabled(allInUse)
+        .help(allInUse ? SessionDeletionFilter.inUseHelp : "")
     }
 
     /// When a right-clicked row is part of the current selection and that
@@ -476,17 +499,11 @@ struct HistoryView: View {
     }
 
     private var deletionDialogTitle: String {
-        switch sessionsPendingDeletion.count {
-        case 0: return "Delete session?"
-        case 1: return "Delete \"\(sessionsPendingDeletion[0].name)\"?"
-        default: return "Delete \(sessionsPendingDeletion.count) sessions?"
-        }
+        SessionDeletionFilter.confirmTitle(names: sessionsPendingDeletion.map(\.name))
     }
 
     private var deletionDialogMessage: String {
-        sessionsPendingDeletion.count > 1
-            ? "The recordings, transcripts, and summaries will be moved to the Trash."
-            : "The recording, transcript, and summary will be moved to the Trash."
+        SessionDeletionFilter.confirmMessage(count: sessionsPendingDeletion.count)
     }
 
     // MARK: - Detail
@@ -528,7 +545,7 @@ struct HistoryView: View {
                     summarize(session: session, request: request)
                 },
                 onOpenDir: {
-                    NSWorkspace.shared.open(session.path)
+                    FinderReveal.reveal(session.path)
                 },
                 onDelete: {
                     deleteSessions([session])
@@ -547,19 +564,19 @@ struct HistoryView: View {
             )
         } else if selectedSessionIDs.count > 1 {
             ContentUnavailableView(
-                "\(selectedSessionIDs.count) Recordings Selected",
+                "\(selectedSessionIDs.count) Sessions Selected",
                 systemImage: "checkmark.circle",
-                description: Text("Press Delete to move all selected recordings to the Trash.")
+                description: Text("Press Delete to move all selected sessions to the Trash.")
             )
         } else if sessions.isEmpty {
             ContentUnavailableView(
-                "No Recordings Yet",
+                "No Sessions Yet",
                 systemImage: "mic",
                 description: Text("Press Record to start your first session.")
             )
         } else {
             ContentUnavailableView(
-                "No Recording Selected",
+                "No Session Selected",
                 systemImage: "waveform",
                 description: Text("Choose a session from the sidebar, or press Record to start a new one.")
             )
@@ -674,10 +691,13 @@ struct HistoryView: View {
         }
     }
 
+    /// Skips sessions the pipeline still uses: trashing a folder that is
+    /// recording or processing loses the meeting.
     private func deleteSessions(_ targets: [Session]) {
+        let (deletable, inUse) = SessionDeletionFilter.split(targets) { runner.isSessionInUse($0.path) }
         var deleted = 0
         var failed: [String] = []
-        for session in targets {
+        for session in deletable {
             if SessionManager.deleteSession(session.path) {
                 deleted += 1
                 selectedSessionIDs.remove(session.id)
@@ -688,19 +708,11 @@ struct HistoryView: View {
         if deleted > 0, detail != nil, selectedSessionID == nil {
             detail = nil
         }
-        statusText = deletionStatus(deleted: deleted, failed: failed)
+        let skipped = SessionDeletionFilter.skippedMessage(count: inUse.count) ?? ""
+        statusText = [SessionDeletionFilter.deletedMessage(deleted: deleted, failed: failed), skipped]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
         refresh()
-    }
-
-    private func deletionStatus(deleted: Int, failed: [String]) -> String {
-        switch (deleted, failed.count) {
-        case (0, 0): return ""
-        case (_, 0) where deleted == 1: return "Session moved to Trash."
-        case (_, 0): return "\(deleted) sessions moved to Trash."
-        case (0, _): return "Failed to delete: \(failed.joined(separator: ", "))"
-        default:
-            return "\(deleted) deleted; failed: \(failed.joined(separator: ", "))"
-        }
     }
 
     // MARK: - Pipeline actions

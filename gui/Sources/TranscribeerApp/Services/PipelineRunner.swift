@@ -39,6 +39,9 @@ final class PipelineRunner {
         }
     }
     var currentSession: URL?
+    /// Sessions from Record until the hand-off to the queue (capture, mix,
+    /// post-recording prompt). History must not delete them.
+    var recordingLaneSessions: Set<URL> = []
     var promptProfile: String?
 
     /// Context captured when meeting detection auto-starts a recording.
@@ -159,6 +162,7 @@ final class PipelineRunner {
 
         let session = SessionManager.newSession(sessionsDir: config.expandedSessionsDir)
         currentSession = session
+        recordingLaneSessions.insert(session)
         promptProfile = nil
         isCancelling = false
         let startTime = Date()
@@ -212,6 +216,7 @@ final class PipelineRunner {
     /// Capture audio until the user (or meeting end) stops, then hand the
     /// session to the processing queue.
     private func runRecording(session: URL, startedAt: Date, config: AppConfig) async {
+        defer { recordingLaneSessions.remove(session) }
         let audioPath = session.appendingPathComponent("audio.m4a")
         let logger = SessionLogger(logPath: session.appendingPathComponent("run.log"))
 

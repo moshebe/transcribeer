@@ -13,6 +13,8 @@ struct HotkeySettingsView: View {
     @State private var probe = PermissionsProbe()
     @State private var isEditing = false
     @State private var editBuffer = ""
+    /// Parse error for the typed shortcut. The shortcut is not saved while set.
+    @State private var editError: String?
 
     var body: some View {
         Form {
@@ -39,6 +41,18 @@ struct HotkeySettingsView: View {
 
     @ViewBuilder
     private var hotkeyRow: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            hotkeyControls
+            if let editError {
+                Text(editError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var hotkeyControls: some View {
         HStack {
             Text("Open Transcribeer")
             Spacer()
@@ -75,12 +89,14 @@ struct HotkeySettingsView: View {
             .textFieldStyle(.roundedBorder)
             .frame(width: 160)
             .onSubmit { commitEdit() }
+            .onChange(of: editBuffer) { editError = nil }
         Button("Save") { commitEdit() }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
         Button("Cancel") {
             isEditing = false
             editBuffer = ""
+            editError = nil
         }
         .buttonStyle(.borderless)
         .controlSize(.small)
@@ -114,11 +130,27 @@ struct HotkeySettingsView: View {
     // MARK: - Commit
 
     private func commitEdit() {
-        isEditing = false
         let trimmed = editBuffer.trimmingCharacters(in: .whitespaces).lowercased()
+        if let message = Self.validationMessage(for: trimmed) {
+            editError = message
+            return
+        }
+        isEditing = false
+        editError = nil
         config.openAppHotkey = trimmed
         save()
         applyHotkey(config)
         editBuffer = ""
+    }
+}
+
+// MARK: - Validation
+
+extension HotkeySettingsView {
+    /// User-facing error for a typed shortcut, or nil when it can be saved.
+    /// An empty shortcut is valid: it turns the hotkey off.
+    static func validationMessage(for input: String) -> String? {
+        guard !input.isEmpty, HotkeyDescriptor.parse(input) == nil else { return nil }
+        return "\"\(input)\" is not a valid shortcut. Use modifiers and one key, for example cmd+shift+t."
     }
 }

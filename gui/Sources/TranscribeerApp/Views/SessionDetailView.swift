@@ -60,7 +60,6 @@ struct SessionDetailView: View {
     @State private var progressStartedAt: Date?
     @State private var etaEstimator = ETAEstimator()
     @State private var showDeleteConfirm = false
-    @State private var statusClearTask: Task<Void, Never>?
     @State private var summaryStartedAt: Date?
     /// Shared audio player VM. Owned here so the transcript rows can seek
     /// the same player instance the `AudioPlayerView` drives.
@@ -116,18 +115,17 @@ struct SessionDetailView: View {
                 .hidden()
         }
         .overlay(alignment: .topTrailing) { findBar }
-        .overlay(alignment: .bottom) { statusToast }
         .onChange(of: findQuery) { _, _ in findIndex = 0 }
         .onChange(of: activeTab) { _, _ in findIndex = 0 }
         .confirmationDialog(
-            "Delete \"\(detail.name.isEmpty ? session.name : detail.name)\"?",
+            SessionDeletionFilter.confirmTitle(names: [detail.name.isEmpty ? session.name : detail.name]),
             isPresented: $showDeleteConfirm,
             titleVisibility: .visible,
         ) {
             Button("Move to Trash", role: .destructive, action: onDelete)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The session folder will be moved to the Trash.")
+            Text(SessionDeletionFilter.confirmMessage(count: 1))
         }
         .onAppear { syncFields() }
         // `.task(id:)` runs on first appear *and* whenever the host changes,
@@ -169,7 +167,6 @@ struct SessionDetailView: View {
             if notes == oldValue { notes = newValue }
         }
         .onChange(of: detail.language) { _, _ in syncLanguage() }
-        .onChange(of: statusText) { _, newValue in scheduleStatusClear(for: newValue) }
         .onChange(of: showProgressRow) { _, isVisible in
             progressStartedAt = isVisible ? (progressStartedAt ?? Date()) : nil
             if !isVisible { etaEstimator.reset() }
@@ -342,7 +339,7 @@ struct SessionDetailView: View {
         } label: {
             Label(
                 summarizeTitle,
-                systemImage: isSummarizingThisSession ? "stop.fill" : "arrow.clockwise",
+                systemImage: isSummarizingThisSession ? "xmark.circle" : "arrow.clockwise",
             )
         }
         .controlSize(.small)
@@ -486,10 +483,6 @@ struct SessionDetailView: View {
 // MARK: - SessionDetailView: status + progress
 
 private extension SessionDetailView {
-    var statusToast: some View {
-        SessionStatusToast(statusText: $statusText)
-    }
-
     /// The last failed run, until dismissed or a later run succeeds.
     @ViewBuilder
     var failureBanner: some View {
@@ -504,18 +497,6 @@ private extension SessionDetailView {
             isVisible: detail.restorableStages.contains(stage) && !busy,
             onRestore: onRestore,
         )
-    }
-
-    func scheduleStatusClear(for newValue: String) {
-        statusClearTask?.cancel()
-        guard !newValue.isEmpty, !newValue.hasSuffix("…") else { return }
-        let hasError = newValue.lowercased().contains("failed")
-            || newValue.lowercased().contains("error")
-        statusClearTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(hasError ? 6 : 3))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.2)) { statusText = "" }
-        }
     }
 
     var showProgressRow: Bool {
@@ -722,6 +703,8 @@ private extension SessionDetailView {
                     showDeleteConfirm = true
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(runner.isSessionInUse(session.path))
+                .help(runner.isSessionInUse(session.path) ? SessionDeletionFilter.inUseHelp : "")
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -732,8 +715,8 @@ private extension SessionDetailView {
             Button(action: onOpenDir) {
                 Image(systemName: "folder")
             }
-            .help("Reveal in Finder")
-            .accessibilityLabel("Reveal in Finder")
+            .help(FinderReveal.label)
+            .accessibilityLabel(FinderReveal.label)
         }
     }
 }

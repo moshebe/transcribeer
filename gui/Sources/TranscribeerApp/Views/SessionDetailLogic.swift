@@ -20,13 +20,13 @@ enum SessionDetailLogic {
 
     /// "Summarize" before the first summary, "Regenerate" after it.
     static func summarizeTitle(hasSummary: Bool, isSummarizing: Bool) -> String {
-        if isSummarizing { return "Stop" }
+        if isSummarizing { return "Cancel" }
         return hasSummary ? "Regenerate" : "Summarize"
     }
 
     /// Help text for the summary button. A disabled button says why.
     static func summarizeHelp(hasSummary: Bool, isSummarizing: Bool, canSummarize: Bool) -> String {
-        if isSummarizing { return "Stop the current summarization" }
+        if isSummarizing { return "Cancel the current summary" }
         if !canSummarize { return "Transcribe first" }
         return hasSummary
             ? "Regenerate summary with the options below"

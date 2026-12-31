@@ -20,7 +20,8 @@ struct OnboardingLanguageView: View {
                         icon: "globe"
                     )
                 } footer: {
-                    Text("You can change this later in Settings \u{2192} Transcription.")
+                    Text("This picks which speech models to download next. "
+                        + "Set the transcription language in Settings \u{2192} Transcription.")
                         .foregroundStyle(.secondary)
                 }
             }
