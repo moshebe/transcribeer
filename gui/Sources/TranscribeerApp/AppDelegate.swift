@@ -26,6 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Completion actions from notifications. They wait here until the scene
     /// installs its handler, so an early click is not lost.
     let completions = PendingDelivery<CompletionAction>()
+    /// Read by the quit guard. The scene sets it to the runner's state.
+    var isRecording: (@MainActor () -> Bool)?
+    /// True while a quit waits for the recording files to close.
+    private var isStoppingForQuit = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         logger.info("applicationDidFinishLaunching")
@@ -35,6 +39,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         SilentAudioWatcher.removeLeftoverNotifications()
         logger.info("startup complete")
+    }
+
+    // MARK: - Quit guard
+
+    /// Longest wait for the recording files to close before the app quits.
+    private static let quitStopTimeout: Duration = .seconds(3)
+
+    /// While recording, close the capture files before the app quits. The mix
+    /// is left to `RecordingRecovery` at the next launch, because it can take
+    /// minutes. A user quit asks first; logout, restart and shutdown do not.
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // A second quit while the first one waits: the first reply ends the app.
+        guard !isStoppingForQuit else { return .terminateCancel }
+
+        let code = NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?
+            .enumCodeValue
+        let reason = TerminationPolicy.quitReason(fromAppleEventCode: code)
+        let decision = TerminationPolicy.decide(isRecording: isRecording?() ?? false, quitReason: reason)
+        logger.info("quit requested reason=\(String(describing: reason), privacy: .public)")
+
+        switch decision {
+        case .now:
+            return .terminateNow
+        case .askUser:
+            guard confirmStopAndQuit() else { return .terminateCancel }
+        case .stopSilently:
+            break
+        }
+
+        isStoppingForQuit = true
+        Task { @MainActor in
+            let closed = await CaptureService.stopForTermination(timeout: Self.quitStopTimeout)
+            logger.info("quit: recording files closed=\(closed, privacy: .public)")
+            isStoppingForQuit = false
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    /// "Stop and Quit" (default) or "Cancel". Returns `true` to quit.
+    @MainActor
+    private func confirmStopAndQuit() -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Recording in progress. Stop and save it?"
+        alert.informativeText = "Transcribeer saves the audio now. "
+            + "It finishes the recording the next time you open the app."
+        alert.addButton(withTitle: "Stop and Quit")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     func applicationWillTerminate(_ notification: Notification) {
