@@ -15,11 +15,14 @@ extension CloudTranscriptionService {
         var retryPolicy: CloudRetryPolicy
         /// Used instead of the Keychain / environment lookup when set.
         var apiKey: String?
+        /// The `agy` program for `geminiSubscription`; `nil` searches for it.
+        var antigravityExecutable: URL?
 
         static let live = Self(
             openAIEndpoint: URL(string: "https://api.openai.com/v1/audio/transcriptions")!,
             retryPolicy: CloudRetryPolicy(),
             apiKey: nil,
+            antigravityExecutable: nil,
         )
     }
 

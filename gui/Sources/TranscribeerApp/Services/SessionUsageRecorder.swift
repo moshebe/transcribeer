@@ -69,6 +69,7 @@ enum SessionUsageRecorder {
         case .speechAnalyzer: "apple-speech-analyzer"
         case .openai: config.openaiTranscriptionModel
         case .gemini: config.geminiTranscriptionModel
+        case .geminiSubscription: config.geminiSubscriptionModel
         }
     }
 }

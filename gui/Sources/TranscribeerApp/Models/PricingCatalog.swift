@@ -60,13 +60,13 @@ enum PricingCatalog {
     }
 
     /// Estimated USD cost for a transcription. Returns `nil` when the model
-    /// isn't in the catalog. A local backend is free → `0`.
+    /// isn't in the catalog. A local or subscription backend is free → `0`.
     static func transcriptionCost(
         backend: String,
         model: String,
         audioSeconds: Double?,
     ) -> Double? {
-        if TranscriptionBackend(rawValue: backend)?.isLocal == true { return 0 }
+        if TranscriptionBackend(rawValue: backend)?.hasNoUsageCost == true { return 0 }
         guard let pricing = audioModels[model], let audioSeconds else { return nil }
         return pricing.perMinute * audioSeconds / 60
     }

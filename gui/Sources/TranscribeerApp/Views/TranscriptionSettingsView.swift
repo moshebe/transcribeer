@@ -36,6 +36,14 @@ struct TranscriptionSettingsView: View {
                 speechAnalyzerSection
             case .openai, .gemini:
                 cloudSection
+            case .geminiSubscription:
+                GeminiSubscriptionSettingsSection(
+                    model: Binding(
+                        get: { config.geminiSubscriptionModel },
+                        set: { config.geminiSubscriptionModel = $0 },
+                    ),
+                    save: save
+                )
             }
             languageSection
             if backend == .whisperkit {
@@ -84,19 +92,6 @@ struct TranscriptionSettingsView: View {
         } footer: {
             Text(backendFooter)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    private var backendFooter: String {
-        switch backend {
-        case .whisperkit:
-            "Runs Whisper locally on the Apple Neural Engine. No data leaves the machine."
-        case .tinyasr:
-            "Runs TinyASR locally on the CPU. Small models, very fast. No data leaves the machine."
-        case .speechAnalyzer:
-            "Runs Apple's SpeechAnalyzer on this Mac. No data leaves the machine."
-        case .openai, .gemini:
-            "Sends audio to \(backend.displayName) for transcription. Requires an API key."
         }
     }
 
@@ -374,20 +369,6 @@ struct TranscriptionSettingsView: View {
         )
     }
 
-    private var cloudFooter: String {
-        switch backend {
-        case .whisperkit, .tinyasr, .speechAnalyzer:
-            return ""
-        case .openai:
-            return "gpt-transcribe is the current transcription model. It returns one segment per chunk. "
-                + "The older whisper-1 model provides segment timestamps. "
-                + "Long files are split into 10-minute chunks."
-        case .gemini:
-            return "Use a Google AI Studio key. Audio is sent inline; long recordings are split "
-                + "into 10-minute chunks. Choose a model from the menu or enter a custom model name."
-        }
-    }
-
     // MARK: - Shared sections
 
     private var languageSection: some View {
@@ -454,6 +435,40 @@ struct TranscriptionSettingsView: View {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             await MainActor.run { saveAPIKey(key) }
+        }
+    }
+}
+
+// MARK: - Footers
+
+private extension TranscriptionSettingsView {
+    var backendFooter: String {
+        switch backend {
+        case .whisperkit:
+            "Runs Whisper locally on the Apple Neural Engine. No data leaves the machine."
+        case .tinyasr:
+            "Runs TinyASR locally on the CPU. Small models, very fast. No data leaves the machine."
+        case .speechAnalyzer:
+            "Runs Apple's SpeechAnalyzer on this Mac. No data leaves the machine."
+        case .openai, .gemini:
+            "Sends audio to \(backend.displayName) for transcription. Requires an API key."
+        case .geminiSubscription:
+            "Sends audio to Gemini through the Antigravity CLI, signed in with your Google account. "
+                + "No API key."
+        }
+    }
+
+    var cloudFooter: String {
+        switch backend {
+        case .whisperkit, .tinyasr, .speechAnalyzer, .geminiSubscription:
+            return ""
+        case .openai:
+            return "gpt-transcribe is the current transcription model. It returns one segment per chunk. "
+                + "The older whisper-1 model provides segment timestamps. "
+                + "Long files are split into 10-minute chunks."
+        case .gemini:
+            return "Use a Google AI Studio key. Audio is sent inline; long recordings are split "
+                + "into 10-minute chunks. Choose a model from the menu or enter a custom model name."
         }
     }
 }

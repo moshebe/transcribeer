@@ -28,11 +28,17 @@ struct TranscriptionBackendAvailability: Equatable, Sendable {
         available.contains(backend)
     }
 
+    /// A subscription backend is available when its tool is installed; the
+    /// sign-in is checked when a transcription starts.
     static func resolve(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        apiKeyProvider: (String) -> String? = KeychainHelper.getAPIKey
+        apiKeyProvider: (String) -> String? = KeychainHelper.getAPIKey,
+        locateAntigravity: () -> URL? = { AntigravityCLI.locate() }
     ) -> Self {
         var available = localBackends
+        if locateAntigravity() != nil {
+            available.insert(.geminiSubscription)
+        }
         for backend in TranscriptionBackend.allCases where backend.usesAPIKey {
             if hasCredential(for: backend, environment: environment, apiKeyProvider: apiKeyProvider) {
                 available.insert(backend)

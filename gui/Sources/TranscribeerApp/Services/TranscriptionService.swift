@@ -298,7 +298,7 @@ final class TranscriptionService {
             return try await transcribeTinyASR(session: session, config: config, timing: timing)
         case .speechAnalyzer:
             return try await transcribeSpeechAnalyzer(session: session, config: config, timing: timing)
-        case .openai, .gemini:
+        case .openai, .gemini, .geminiSubscription:
             return try await transcribeCloud(
                 session: session,
                 config: config,

@@ -18,6 +18,9 @@ struct AppConfig: Equatable {
     /// Cloud model used when `transcriptionBackend == "gemini"`. Must accept
     /// audio inputs and support structured JSON output (Gemini 2.5+).
     var geminiTranscriptionModel: String = "gemini-2.5-flash"
+    /// Model used when `transcriptionBackend == "gemini_subscription"`.
+    /// `default` lets the Antigravity CLI select the model.
+    var geminiSubscriptionModel: String = AntigravityCLI.defaultModelName
     var diarization: String = "pyannote"
     var numSpeakers: Int = 0
     var llmBackend: String = "ollama"
@@ -166,6 +169,7 @@ struct TranscriptionSection: Decodable {
     var model_repo: String?
     var openai_model: String?
     var gemini_model: String?
+    var gemini_subscription_model: String?
     var diarization: String?
     var num_speakers: Int?
     var idle_unload_minutes: Int?
@@ -217,6 +221,19 @@ struct RetentionSection: Decodable {
 }
 
 // swiftlint:enable discouraged_optional_boolean
+
+// MARK: - Cloud model
+
+extension AppConfig {
+    /// The model setting of a cloud transcription backend.
+    func cloudTranscriptionModel(for backend: TranscriptionBackend) -> String {
+        switch backend {
+        case .openai: openaiTranscriptionModel
+        case .geminiSubscription: geminiSubscriptionModel
+        case .gemini, .whisperkit, .tinyasr, .speechAnalyzer: geminiTranscriptionModel
+        }
+    }
+}
 
 // MARK: - Load / Save
 
@@ -322,6 +339,7 @@ enum ConfigManager {
         cfg.whisperModelRepo = s.model_repo ?? cfg.whisperModelRepo
         cfg.openaiTranscriptionModel = s.openai_model ?? cfg.openaiTranscriptionModel
         cfg.geminiTranscriptionModel = s.gemini_model ?? cfg.geminiTranscriptionModel
+        cfg.geminiSubscriptionModel = s.gemini_subscription_model ?? cfg.geminiSubscriptionModel
         cfg.diarization = s.diarization ?? cfg.diarization
         cfg.numSpeakers = s.num_speakers ?? cfg.numSpeakers
         if let minutes = s.idle_unload_minutes, minutes >= 0 {
@@ -401,16 +419,9 @@ enum ConfigManager {
         let dir = path.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-        let autoRecordApps = cfg.meetingAutoRecordApps
-            .sorted()
-            .map(tomlString)
-            .joined(separator: ", ")
-        let calendarNames = cfg.calendarNames
-            .map(tomlString)
-            .joined(separator: ", ")
-        let exportFormats = cfg.integrations.exportFormats
-            .map(tomlString)
-            .joined(separator: ", ")
+        let autoRecordApps = tomlArray(cfg.meetingAutoRecordApps.sorted())
+        let calendarNames = tomlArray(cfg.calendarNames)
+        let exportFormats = tomlArray(cfg.integrations.exportFormats)
         let lines = """
         [pipeline]
         mode = \(tomlString(cfg.pipelineMode))
@@ -435,6 +446,7 @@ enum ConfigManager {
         model_repo = \(tomlString(cfg.whisperModelRepo))
         openai_model = \(tomlString(cfg.openaiTranscriptionModel))
         gemini_model = \(tomlString(cfg.geminiTranscriptionModel))
+        gemini_subscription_model = \(tomlString(cfg.geminiSubscriptionModel))
         diarization = \(tomlString(cfg.diarization))
         num_speakers = \(cfg.numSpeakers)
         idle_unload_minutes = \(cfg.idleUnloadMinutes)
@@ -479,6 +491,11 @@ enum ConfigManager {
         delete_transcript = \(cfg.retention.deleteTranscript)
         """
         try? lines.write(to: path, atomically: true, encoding: .utf8)
+    }
+
+    /// The items of a TOML array of strings, without the brackets.
+    static func tomlArray(_ values: [String]) -> String {
+        values.map(tomlString).joined(separator: ", ")
     }
 
     /// Encode a string as a TOML basic string literal — wraps in quotes and

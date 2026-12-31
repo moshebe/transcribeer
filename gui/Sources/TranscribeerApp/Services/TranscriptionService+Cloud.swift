@@ -25,9 +25,7 @@ extension TranscriptionService {
         let hasSys = sysURL != nil
         let hasMixed = FileManager.default.fileExists(atPath: mixedURL.path)
 
-        let model = backend == .openai
-            ? config.openaiTranscriptionModel
-            : config.geminiTranscriptionModel
+        let model = config.cloudTranscriptionModel(for: backend)
 
         progress = 0
         micProgress = hasMic ? 0 : nil
