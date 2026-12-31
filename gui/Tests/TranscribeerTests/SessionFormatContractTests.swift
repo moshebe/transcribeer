@@ -205,8 +205,6 @@ struct SessionFormatContractTests {
         )
         SessionManager.setAutomaticName(session, "Budget review", source: .calendar)
         SessionManager.setNotes(session, "Bring the Q4 numbers.")
-        SessionManager.setLanguage(session, "auto")
-        SessionManager.setDetectedLanguage(session, "en")
         SessionManager.appendParticipants(session, observed: [
             SessionParticipant(
                 name: "Dana Levi",
@@ -237,7 +235,9 @@ struct SessionFormatContractTests {
             durationSeconds: 95.25,
             completedAt: date("2026-11-02T10:30:02.000Z"),
         )
-        SessionManager.setTranscriptionUsage(session, transcription)
+        // Same call as `PipelineRunner.commitTranscript`.
+        let transcriptMeta: [String: Any?] = ["language": "auto", "detected_language": "en"]
+        try Self.commit(.transcription, in: session, usage: transcription, meta: transcriptMeta)
         let summarization = PipelineUsage(
             backend: "openai",
             model: "gpt-4o-mini",
@@ -248,7 +248,8 @@ struct SessionFormatContractTests {
             durationSeconds: 8.5,
             completedAt: date("2026-11-02T10:31:10.000Z"),
         )
-        SessionManager.setSummarizationUsage(session, summarization)
+        // Same call as `PipelineRunner.commitSummary`.
+        try Self.commit(.summarization, in: session, usage: summarization)
         let event = CalendarEvent(
             title: "Budget review",
             start: date("2026-11-02T10:00:00.000Z"),
@@ -268,6 +269,18 @@ struct SessionFormatContractTests {
         let written = try Self.json(session.appendingPathComponent("meta.json"))
         let pinned = try Self.json(E2EPaths.sessions.appendingPathComponent("\(Self.current)/meta.json"))
         #expect(written == pinned)
+    }
+
+    /// Commit a stage result with its usage record, through the writer the pipeline uses.
+    private static func commit(
+        _ stage: PipelineStage,
+        in session: URL,
+        usage: PipelineUsage,
+        meta: [String: Any?] = [:],
+    ) throws {
+        var meta = meta
+        meta[stage == .transcription ? "transcription_meta" : "summarization_meta"] = usage.dict()
+        try SessionManager.commitResult(stage, in: session, files: [stage.resultFile: "text"], meta: meta)
     }
 
     @Test("The current transcript and timing writers produce the pinned v0.3 files")

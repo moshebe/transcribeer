@@ -118,10 +118,7 @@ enum SummarizationService {
     /// `defaultPrompt`). For `default`, an on-disk file is treated as a user
     /// override of the built-in prompt.
     static func loadPromptProfile(_ name: String?) -> String? {
-        guard let name else { return nil }
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".transcribeer/prompts/\(name).md")
-        return try? String(contentsOf: url, encoding: .utf8)
+        name.flatMap(PromptProfileManager.readContent(name:))
     }
 
     /// Generate a single-sentence description of a meeting from its summary.

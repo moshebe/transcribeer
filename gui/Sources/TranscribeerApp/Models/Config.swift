@@ -1,5 +1,6 @@
 import Foundation
 import TOMLDecoder
+import TranscribeerSessions
 
 /// Mirrors ~/.transcribeer/config.toml.
 struct AppConfig: Equatable {
@@ -21,7 +22,7 @@ struct AppConfig: Equatable {
     var llmBackend: String = "ollama"
     var llmModel: String = "llama3"
     var ollamaHost: String = "http://localhost:11434"
-    var sessionsDir: String = "~/.transcribeer/sessions"
+    var sessionsDir: String = SessionsLocation.defaultPath
     var pipelineMode: String = "record+transcribe+summarize"
     var meetingAutoRecord: Bool = false
     var meetingAutoRecordDelay: Int = 5

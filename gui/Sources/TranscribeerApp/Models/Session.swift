@@ -1,6 +1,9 @@
 import Foundation
+import os
 import TranscribeerCore
 import TranscribeerSessions
+
+private let logger = Logger(subsystem: "com.transcribeer", category: "SessionManager")
 
 /// Represents a single recording session directory.
 struct Session: Identifiable, Equatable {
@@ -181,10 +184,14 @@ enum SessionManager {
 
     static func writeMeta(_ dir: URL, _ data: [String: Any]) {
         let path = dir.appendingPathComponent("meta.json")
-        guard let jsonData = try? JSONSerialization.data(
-            withJSONObject: data, options: [.prettyPrinted, .sortedKeys]
-        ) else { return }
-        try? jsonData.write(to: path, options: .atomic)
+        do {
+            let jsonData = try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys])
+            try jsonData.write(to: path, options: .atomic)
+        } catch {
+            logger.error(
+                "meta.json write failed: \(path.path, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+        }
     }
 
     static func setName(_ dir: URL, _ name: String, source: SessionNameSource = .user) {
@@ -283,35 +290,6 @@ enum SessionManager {
         } else {
             data.removeValue(forKey: "language")
         }
-        writeMeta(dir, data)
-    }
-
-    /// Persist the language WhisperKit detected during an `auto` transcription.
-    /// Only called when `config.language == "auto"` and detection succeeded.
-    /// Pass `nil` to remove a previously stored value (e.g. after manual override).
-    static func setDetectedLanguage(_ dir: URL, _ language: String?) {
-        var data = readMeta(dir)
-        if let language, !language.isEmpty {
-            data["detected_language"] = language
-        } else {
-            data.removeValue(forKey: "detected_language")
-        }
-        writeMeta(dir, data)
-    }
-
-    /// Persist the per-transcription token/cost record under `transcription_meta`.
-    static func setTranscriptionUsage(_ dir: URL, _ usage: PipelineUsage) {
-        setUsage(dir, key: "transcription_meta", usage: usage)
-    }
-
-    /// Persist the per-summary token/cost record under `summarization_meta`.
-    static func setSummarizationUsage(_ dir: URL, _ usage: PipelineUsage) {
-        setUsage(dir, key: "summarization_meta", usage: usage)
-    }
-
-    private static func setUsage(_ dir: URL, key: String, usage: PipelineUsage) {
-        var data = readMeta(dir)
-        data[key] = usage.dict()
         writeMeta(dir, data)
     }
 

@@ -5,8 +5,8 @@ import Foundation
 ///
 /// Used up-front in the transcribe pipeline to avoid spending several minutes
 /// of WhisperKit CPU on a well-formed WAV of zero-valued samples — the common
-/// failure mode when ScreenCaptureKit records with no audio playing through
-/// the system speakers, or when the mic is muted mid-session.
+/// failure mode when the system audio tap records with no audio playing
+/// through the system speakers, or when the mic is muted mid-session.
 public enum AudioValidation {
     /// Peak amplitude below this value (≈ -60 dBFS) is treated as silent. Sits
     /// just above digital dither / noise floor; permissive enough to accept
