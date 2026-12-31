@@ -60,7 +60,6 @@ struct SessionDetailView: View {
     @State private var progressStartedAt: Date?
     @State private var etaEstimator = ETAEstimator()
     @State private var showDeleteConfirm = false
-    @State private var statusClearTask: Task<Void, Never>?
     @State private var summaryStartedAt: Date?
     /// Shared audio player VM. Owned here so the transcript rows can seek
     /// the same player instance the `AudioPlayerView` drives.
@@ -116,7 +115,6 @@ struct SessionDetailView: View {
                 .hidden()
         }
         .overlay(alignment: .topTrailing) { findBar }
-        .overlay(alignment: .bottom) { statusToast }
         .onChange(of: findQuery) { _, _ in findIndex = 0 }
         .onChange(of: activeTab) { _, _ in findIndex = 0 }
         .confirmationDialog(
@@ -169,7 +167,6 @@ struct SessionDetailView: View {
             if notes == oldValue { notes = newValue }
         }
         .onChange(of: detail.language) { _, _ in syncLanguage() }
-        .onChange(of: statusText) { _, newValue in scheduleStatusClear(for: newValue) }
         .onChange(of: showProgressRow) { _, isVisible in
             progressStartedAt = isVisible ? (progressStartedAt ?? Date()) : nil
             if !isVisible { etaEstimator.reset() }
@@ -486,10 +483,6 @@ struct SessionDetailView: View {
 // MARK: - SessionDetailView: status + progress
 
 private extension SessionDetailView {
-    var statusToast: some View {
-        SessionStatusToast(statusText: $statusText)
-    }
-
     /// The last failed run, until dismissed or a later run succeeds.
     @ViewBuilder
     var failureBanner: some View {
@@ -504,18 +497,6 @@ private extension SessionDetailView {
             isVisible: detail.restorableStages.contains(stage) && !busy,
             onRestore: onRestore,
         )
-    }
-
-    func scheduleStatusClear(for newValue: String) {
-        statusClearTask?.cancel()
-        guard !newValue.isEmpty, !newValue.hasSuffix("…") else { return }
-        let hasError = newValue.lowercased().contains("failed")
-            || newValue.lowercased().contains("error")
-        statusClearTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(hasError ? 6 : 3))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.2)) { statusText = "" }
-        }
     }
 
     var showProgressRow: Bool {

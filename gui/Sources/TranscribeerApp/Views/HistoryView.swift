@@ -28,6 +28,9 @@ struct HistoryView: View {
     @State private var searchService = HistorySearchService()
     @State private var profiles: [String] = ["default"]
     @State private var statusText = ""
+    /// One line per file that failed to import. Drives an alert: a toast
+    /// hides after a few seconds, too soon to read a list.
+    @State private var importFailures: [String] = []
     /// Sessions queued for confirmation — either a right-clicked row or the
     /// entire selection when the user hits Delete with multiple rows selected.
     /// Drives the confirmation dialog so nothing is deleted in a single click.
@@ -71,9 +74,18 @@ struct HistoryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) { SessionStatusToast(statusText: $statusText) }
         }
         .frame(minWidth: 800, minHeight: 500)
         .toolbar { toolbarItems }
+        .alert(
+            "Some files were not imported",
+            isPresented: Binding(get: { !importFailures.isEmpty }, set: { if !$0 { importFailures = [] } }),
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importFailures.joined(separator: "\n"))
+        }
         .onAppear {
             refresh()
             profiles = PromptProfileManager.listProfiles()
@@ -308,7 +320,8 @@ struct HistoryView: View {
                 ? "Imported \"\(urls[0].lastPathComponent)\"."
                 : "Imported \(imported) files."
         } else {
-            statusText = "Imported \(imported); \(failed.count) failed: \(failed.joined(separator: "; "))"
+            statusText = "Imported \(imported); \(failed.count) failed."
+            importFailures = failed
         }
     }
 
@@ -692,21 +705,10 @@ struct HistoryView: View {
             detail = nil
         }
         let skipped = SessionDeletionFilter.skippedMessage(count: inUse.count) ?? ""
-        statusText = [deletionStatus(deleted: deleted, failed: failed), skipped]
+        statusText = [SessionDeletionFilter.deletedMessage(deleted: deleted, failed: failed), skipped]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         refresh()
-    }
-
-    private func deletionStatus(deleted: Int, failed: [String]) -> String {
-        switch (deleted, failed.count) {
-        case (0, 0): return ""
-        case (_, 0) where deleted == 1: return "Session moved to Trash."
-        case (_, 0): return "\(deleted) sessions moved to Trash."
-        case (0, _): return "Failed to delete: \(failed.joined(separator: ", "))"
-        default:
-            return "\(deleted) deleted; failed: \(failed.joined(separator: ", "))"
-        }
     }
 
     // MARK: - Pipeline actions

@@ -19,6 +19,18 @@ enum SessionDeletionFilter {
         return (deletable, inUse)
     }
 
+    /// Toast text after a delete: how many sessions moved to the Trash and
+    /// which ones failed. Empty when nothing was tried.
+    static func deletedMessage(deleted: Int, failed: [String]) -> String {
+        switch (deleted, failed.count) {
+        case (0, 0): ""
+        case (1, 0): "Session moved to Trash."
+        case (_, 0): "\(deleted) sessions moved to Trash."
+        case (0, _): "Failed to delete: \(failed.joined(separator: ", "))"
+        default: "\(deleted) deleted; failed: \(failed.joined(separator: ", "))"
+        }
+    }
+
     /// Toast text for sessions that were skipped, or nil when none were.
     static func skippedMessage(count: Int) -> String? {
         switch count {
