@@ -80,7 +80,7 @@ enum NotificationManager {
 
         let showInFinder = UNNotificationAction(
             identifier: showInFinderAction,
-            title: "Show in Finder",
+            title: FinderReveal.label,
             options: []
         )
 

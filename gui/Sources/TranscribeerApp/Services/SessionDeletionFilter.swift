@@ -31,6 +31,23 @@ enum SessionDeletionFilter {
         }
     }
 
+    /// Title of the delete confirmation, the same in the sidebar and the detail view.
+    static func confirmTitle(names: [String]) -> String {
+        switch names.count {
+        case 0: "Delete session?"
+        case 1: "Delete \"\(names[0])\"?"
+        default: "Delete \(names.count) sessions?"
+        }
+    }
+
+    /// Message of the delete confirmation, the same in the sidebar and the detail view.
+    static func confirmMessage(count: Int) -> String {
+        count > 1
+            ? "The \(count) session folders, with their recordings, transcripts and summaries, "
+                + "will be moved to the Trash."
+            : "The session folder, with its recording, transcript and summary, will be moved to the Trash."
+    }
+
     /// Toast text for sessions that were skipped, or nil when none were.
     static func skippedMessage(count: Int) -> String? {
         switch count {

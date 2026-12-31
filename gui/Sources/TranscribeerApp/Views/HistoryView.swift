@@ -437,14 +437,14 @@ struct HistoryView: View {
         }
     }
 
-    /// Sidebar right-click menu — Reveal in Finder, Copy Path, transcribe/summarize
+    /// Sidebar right-click menu — Show in Finder, Copy Path, transcribe/summarize
     /// submenus (`SessionContextActions`), then Delete. Built inline because
     /// `contextMenu` accepts a single `@ViewBuilder` closure and inlining
     /// every item bloats the parent `ForEach`.
     @ViewBuilder
     private func contextMenuItems(for session: Session) -> some View {
-        Button("Reveal in Finder") {
-            NSWorkspace.shared.open(session.path)
+        Button(FinderReveal.label) {
+            FinderReveal.reveal(session.path)
         }
         Button("Copy Path") {
             NSPasteboard.general.clearContents()
@@ -496,17 +496,11 @@ struct HistoryView: View {
     }
 
     private var deletionDialogTitle: String {
-        switch sessionsPendingDeletion.count {
-        case 0: return "Delete session?"
-        case 1: return "Delete \"\(sessionsPendingDeletion[0].name)\"?"
-        default: return "Delete \(sessionsPendingDeletion.count) sessions?"
-        }
+        SessionDeletionFilter.confirmTitle(names: sessionsPendingDeletion.map(\.name))
     }
 
     private var deletionDialogMessage: String {
-        sessionsPendingDeletion.count > 1
-            ? "The recordings, transcripts, and summaries will be moved to the Trash."
-            : "The recording, transcript, and summary will be moved to the Trash."
+        SessionDeletionFilter.confirmMessage(count: sessionsPendingDeletion.count)
     }
 
     // MARK: - Detail
@@ -548,7 +542,7 @@ struct HistoryView: View {
                     summarize(session: session, request: request)
                 },
                 onOpenDir: {
-                    NSWorkspace.shared.open(session.path)
+                    FinderReveal.reveal(session.path)
                 },
                 onDelete: {
                     deleteSessions([session])
@@ -567,19 +561,19 @@ struct HistoryView: View {
             )
         } else if selectedSessionIDs.count > 1 {
             ContentUnavailableView(
-                "\(selectedSessionIDs.count) Recordings Selected",
+                "\(selectedSessionIDs.count) Sessions Selected",
                 systemImage: "checkmark.circle",
-                description: Text("Press Delete to move all selected recordings to the Trash.")
+                description: Text("Press Delete to move all selected sessions to the Trash.")
             )
         } else if sessions.isEmpty {
             ContentUnavailableView(
-                "No Recordings Yet",
+                "No Sessions Yet",
                 systemImage: "mic",
                 description: Text("Press Record to start your first session.")
             )
         } else {
             ContentUnavailableView(
-                "No Recording Selected",
+                "No Session Selected",
                 systemImage: "waveform",
                 description: Text("Choose a session from the sidebar, or press Record to start a new one.")
             )

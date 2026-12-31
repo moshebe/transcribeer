@@ -105,7 +105,7 @@ struct TranscribeerApp: App {
             }
         }
 
-        Window("Recording History", id: "history") {
+        Window("History", id: "history") {
             HistoryView(config: $config, runner: runner, focus: historyFocus)
         }
         .windowToolbarStyle(.unifiedCompact)
@@ -200,7 +200,7 @@ struct TranscribeerApp: App {
             Button("Open Session") {
                 performCompletion(.primary(sessionPath: path))
             }
-            Button("Show in Finder") {
+            Button(FinderReveal.label) {
                 performCompletion(.secondary(sessionPath: path))
             }
             Divider()
@@ -634,7 +634,7 @@ extension TranscribeerApp {
                 NSApp.activate(ignoringOtherApps: true)
                 openWindow(id: "history")
             },
-            reveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+            reveal: { FinderReveal.reveal($0) }
         )
     }
 }

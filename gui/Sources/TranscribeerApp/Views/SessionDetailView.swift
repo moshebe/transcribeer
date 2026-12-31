@@ -118,14 +118,14 @@ struct SessionDetailView: View {
         .onChange(of: findQuery) { _, _ in findIndex = 0 }
         .onChange(of: activeTab) { _, _ in findIndex = 0 }
         .confirmationDialog(
-            "Delete \"\(detail.name.isEmpty ? session.name : detail.name)\"?",
+            SessionDeletionFilter.confirmTitle(names: [detail.name.isEmpty ? session.name : detail.name]),
             isPresented: $showDeleteConfirm,
             titleVisibility: .visible,
         ) {
             Button("Move to Trash", role: .destructive, action: onDelete)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The session folder will be moved to the Trash.")
+            Text(SessionDeletionFilter.confirmMessage(count: 1))
         }
         .onAppear { syncFields() }
         // `.task(id:)` runs on first appear *and* whenever the host changes,
@@ -715,8 +715,8 @@ private extension SessionDetailView {
             Button(action: onOpenDir) {
                 Image(systemName: "folder")
             }
-            .help("Reveal in Finder")
-            .accessibilityLabel("Reveal in Finder")
+            .help(FinderReveal.label)
+            .accessibilityLabel(FinderReveal.label)
         }
     }
 }

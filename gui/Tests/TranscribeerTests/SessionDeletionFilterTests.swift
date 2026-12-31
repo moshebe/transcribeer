@@ -91,3 +91,27 @@ struct SessionInUseTests {
         #expect(runner.isSessionInUse(session))
     }
 }
+
+struct SessionDeletionConfirmTextTests {
+    @Test(arguments: [
+        ([], "Delete session?"),
+        (["Standup"], "Delete \"Standup\"?"),
+        (["A", "B", "C"], "Delete 3 sessions?"),
+    ] as [([String], String)])
+    func title(names: [String], expected: String) {
+        #expect(SessionDeletionFilter.confirmTitle(names: names) == expected)
+    }
+
+    @Test func messageUsesOneTermForOneAndMany() {
+        let one = SessionDeletionFilter.confirmMessage(count: 1)
+        let many = SessionDeletionFilter.confirmMessage(count: 2)
+        #expect(one.hasPrefix("The session folder"))
+        #expect(many.hasPrefix("The 2 session folders"))
+        #expect(one.hasSuffix("moved to the Trash."))
+        #expect(many.hasSuffix("moved to the Trash."))
+    }
+
+    @Test func finderLabelIsShowInFinder() {
+        #expect(FinderReveal.label == "Show in Finder")
+    }
+}
