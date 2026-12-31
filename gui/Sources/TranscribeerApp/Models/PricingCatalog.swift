@@ -42,14 +42,14 @@ enum PricingCatalog {
 
     /// Estimated USD cost for a summarization call. Returns `nil` when the
     /// model isn't in the catalog or token counts are missing; `0` for
-    /// local backends (`ollama`).
+    /// local backends (`ollama`) and subscription backends.
     static func summarizationCost(
         backend: String,
         model: String,
         inputTokens: Int?,
         outputTokens: Int?,
     ) -> Double? {
-        if backend == LLMBackend.ollama.rawValue { return 0 }
+        if LLMBackend(rawValue: backend)?.hasNoUsageCost == true { return 0 }
         guard let pricing = chatPricing(for: model),
               let inputTokens,
               let outputTokens

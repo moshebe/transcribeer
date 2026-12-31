@@ -40,6 +40,12 @@ enum SummarizationCatalog {
         "gemini-2.5-pro",
     ]
 
+    /// Claude Code model names. An alias follows the newest model of its family.
+    static let claudeSubscriptionModels = ["sonnet", "haiku", "opus"]
+
+    /// Codex selects the model of the ChatGPT plan. Type a model name to override.
+    static let codexSubscriptionModels = [SubscriptionCLI.defaultModelName]
+
     @MainActor
     static func models(for backend: LLMBackend, ollamaModels: [String] = []) -> [String] {
         if let live = ModelsDevService.shared.summaryModels(for: backend) { return live }
@@ -57,6 +63,8 @@ enum SummarizationCatalog {
         case .anthropic: anthropicModels
         case .gemini: geminiModels
         case .ollama: ollamaModels
+        case .claudeSubscription: claudeSubscriptionModels
+        case .codexSubscription: codexSubscriptionModels
         }
     }
 
