@@ -52,6 +52,11 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   text, so both tools run with their tools off (`--tools ""` for Claude Code, `SubscriptionCLI.codexToolFeatures`
   for Codex). Keep it so: a tool with a shell could read a private file into a summary.
   The JSON line formats are parsed in `SubscriptionCLIOutputParser`; check them when either tool has a new major version.
+- Cursor summaries (`cursor_subscription`): Cursor Agent does not read standard input, so the transcript is the last
+  argument after `--` (up to `SubscriptionCLI.maxArgumentMessageBytes`; macOS allows 1 MB for all arguments). `--mode ask`
+  is not read-only: it reads files and runs shell commands. The runner writes `SubscriptionCLI.cursorRules` to
+  `.cursor/cli.json` in the empty working folder; it denies `Shell`, `Read`, `Write`, `Delete`, `Mcp` and `WebFetch`, which
+  real runs confirmed. A run whose first line has an `apiKeySource` other than `login` is stopped at once.
 - Subscription transcription (`gemini_subscription`): `GeminiSubscriptionTranscription` runs the Antigravity CLI (`agy`)
   in print mode once for each chunk, inside `CloudTranscriptionService` (same chunking, retry, progress and merge).
   `agy` is a coding agent and the audio is untrusted, and it has no flag that turns its tools off. So

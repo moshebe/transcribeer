@@ -21,7 +21,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 - **Other transcription backends** — Apple SpeechAnalyzer (macOS 26 or later), or cloud transcription with OpenAI or Gemini (`[transcription] backend`). Each needs its own credential; see [API Keys](#api-keys)
 - **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device)
 - **LLM summarization** — Ollama (local), OpenAI, Anthropic, or Gemini (via Google Cloud ADC)
-- **Summaries on your subscription** — use a Claude or ChatGPT subscription through the Claude Code or Codex command-line tool: no API key and no cost for each summary
+- **Summaries on your subscription** — use a Claude, ChatGPT or Cursor subscription through the Claude Code, Codex or Cursor Agent command-line tool: no API key and no cost for each summary
 - **Transcription on your Google plan** — `[transcription] backend = "gemini_subscription"` sends the audio to Gemini through the Antigravity CLI (`agy`), signed in with your Google account: no API key and no cost for each request. It counts against the plan's weekly Gemini limit, which a few hours of audio can use up; **Settings → Transcription** shows what remains
 - **Streaming summaries** — live markdown preview as the LLM generates output
 - **Custom summary profiles** — swap in a different prompt per session without touching config
@@ -136,7 +136,7 @@ diarization = "pyannote"              # pyannote | none
 num_speakers = 0                      # 0 = auto-detect
 
 [summarization]
-backend = "ollama"                    # ollama | openai | anthropic | gemini | claude_subscription | codex_subscription
+backend = "ollama"                    # ollama | openai | anthropic | gemini | claude_subscription | codex_subscription | cursor_subscription
 model = "llama3"
 ollama_host = "http://localhost:11434"
 prompt_on_stop = false
@@ -164,6 +164,7 @@ Each feature needs one credential:
 | Summarization with Gemini | Google Cloud Application Default Credentials (ADC) |
 | Summarization with a Claude subscription | [Claude Code](https://claude.com/claude-code) installed and signed in (`claude auth login`) |
 | Summarization with a ChatGPT subscription | [Codex](https://github.com/openai/codex) installed and signed in (`codex login`) |
+| Summarization with a Cursor subscription | [Cursor CLI](https://cursor.com/cli) (`cursor-agent`) installed and signed in (`cursor-agent login`) |
 | Transcription with OpenAI | API key |
 | Transcription with Gemini | Gemini API key (not ADC) |
 | Transcription with a Google plan (`gemini_subscription`) | Antigravity CLI installed (`brew install --cask antigravity-cli`) and signed in with a Google account (`agy login`) |
