@@ -509,6 +509,12 @@ final class PipelineRunner {
             logger.log("summarization cancelled")
             return .transcriptReady
         } catch {
+            // A cancelled network request ends with `URLError.cancelled`, not
+            // with `CancellationError`. That is a cancel, not a failure.
+            if Task.isCancelled {
+                logger.log("summarization cancelled")
+                return .transcriptReady
+            }
             // Non-fatal — the transcript is what matters — but recorded on the
             // session so the user sees it in History.
             logger.log("summarization failed: \(error.localizedDescription)")
