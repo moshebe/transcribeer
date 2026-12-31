@@ -4,12 +4,34 @@ All notable changes are documented here.
 
 ## Unreleased
 
+## 0.5.0 - 2027-01-01
+
+New:
+- Summaries on a subscription, with no API key and no extra fee: Claude (Claude Code), ChatGPT (Codex) and Cursor (Cursor Agent). The app runs the tool you already signed in to, with the tool's own tools off. A run does not start when the tool would bill an API key (#69).
+- Transcription with Gemini on a Google plan through the Antigravity CLI (`agy`). The plan's weekly Gemini limit is small; the app says when it is used up (#69).
+- TinyASR: a new local transcription backend. It is small and fast, and it detects the language (#69).
+- The app asks before it quits during a recording or while it processes one, and it saves the recording first (#69).
+- A recording that a crash or a forced quit cut short is recovered at the next start (#69).
+- A warning appears when the disk is almost full, and the recording stops safely before the disk is full (#69).
+- The summary tab has one options strip: a focus field and chips for the profile, the model and the language (#69).
+
 Changed:
 - WhisperKit moves to 1.2.0 (now the `argmax-oss-swift` package). Parts of long recordings no longer go missing when the Neural Engine is busy, the model invents less text over silence, and short recordings no longer come back empty. Transcription with the default model is about 6% slower (#61).
+- The default summary is longer and more complete: highlights with context, key takeaways, decisions, action items, open questions, and one section for each topic (#69).
+- Discard Recording moves the recording to the Trash (#69).
+- The status after a run says what is ready: recording saved, transcript ready, summary ready or summary failed (#69).
+- Clearer labels and error texts in the menu, History, Settings and onboarding. Each error says what to do next (#69).
 
 Fixed:
 - The SRT and VTT toggles in Settings → Integrations now write `transcript.srt` and `transcript.vtt` into the session folder after each transcription and re-transcription. A split, a Restore Previous and a turned-off format keep the files in line with the transcript (#67).
 - The app no longer crashes when it loads a model on a machine with a fresh toolchain, and a first transcription with an empty tokenizer cache no longer fails (#68).
+- The "Diarize mic" setting had no effect (#69).
+- A `config.toml` that cannot be read is no longer replaced with defaults; the app keeps a `config.toml.bak` copy (#69).
+- The app start no longer blocks when the login shell is slow (#69).
+- A session that is being recorded or processed can no longer be deleted (#69).
+- The progress bar no longer shows the transcription of another session (#69).
+- A mix of two audio sources with a start offset under one second is now aligned (#69).
+- The release workflow builds once and reports an expired Homebrew tap token clearly (#69).
 
 ## 0.4.0 - 2026-12-20
 
