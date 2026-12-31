@@ -176,8 +176,8 @@ struct TranscribeerApp: App {
             } else {
                 Text("📝 Transcribing…")
             }
-            Button("⏹ Stop") {
-                runner.cancelProcessing()
+            Button(ProcessingCancel.title(for: runner.state) ?? "Cancel") {
+                ProcessingCancel.cancel(runner)
             }
             recordWhileProcessingItems
 
@@ -191,8 +191,8 @@ struct TranscribeerApp: App {
 
         case .summarizing:
             Text("🤔 Summarizing…")
-            Button("⏹ Stop") {
-                runner.cancelProcessing()
+            Button(ProcessingCancel.title(for: runner.state) ?? "Cancel") {
+                ProcessingCancel.cancel(runner)
             }
             recordWhileProcessingItems
 

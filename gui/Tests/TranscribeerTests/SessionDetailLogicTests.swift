@@ -35,7 +35,7 @@ struct SessionDetailLogicTests {
     func summarizeTitle() {
         #expect(SessionDetailLogic.summarizeTitle(hasSummary: false, isSummarizing: false) == "Summarize")
         #expect(SessionDetailLogic.summarizeTitle(hasSummary: true, isSummarizing: false) == "Regenerate")
-        #expect(SessionDetailLogic.summarizeTitle(hasSummary: false, isSummarizing: true) == "Stop")
+        #expect(SessionDetailLogic.summarizeTitle(hasSummary: false, isSummarizing: true) == "Cancel")
     }
 
     @Test("A disabled summary button says Transcribe first")

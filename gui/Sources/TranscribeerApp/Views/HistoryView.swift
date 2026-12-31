@@ -348,14 +348,15 @@ struct HistoryView: View {
             .keyboardShortcut(".", modifiers: .command)
             .help("Stop recording (⌘.)")
         case .transcribing, .summarizing:
+            let title = ProcessingCancel.title(for: runner.state) ?? "Cancel"
             Button {
-                runner.cancelProcessing()
+                ProcessingCancel.cancel(runner)
             } label: {
-                Label("Cancel", systemImage: "xmark.circle")
+                Label(title, systemImage: "xmark.circle")
             }
             .buttonStyle(.bordered)
             .keyboardShortcut(".", modifiers: .command)
-            .help("Cancel (⌘.)")
+            .help("\(title) (⌘.)")
         case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
             EmptyView()
         }

@@ -339,7 +339,7 @@ struct SessionDetailView: View {
         } label: {
             Label(
                 summarizeTitle,
-                systemImage: isSummarizingThisSession ? "stop.fill" : "arrow.clockwise",
+                systemImage: isSummarizingThisSession ? "xmark.circle" : "arrow.clockwise",
             )
         }
         .controlSize(.small)
