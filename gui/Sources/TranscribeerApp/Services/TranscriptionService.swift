@@ -325,14 +325,7 @@ final class TranscriptionService {
         modelLoadActivity = ModelLoadActivity(modelName: canonical, phase: .loading)
         defer { modelLoadActivity = nil }
 
-        var coreCfg = TranscribeerCore.AppConfig()
-        coreCfg.language = config.language
-        coreCfg.whisperModel = canonical
-        coreCfg.whisperModelRepo = effective.repo ?? ""
-        coreCfg.diarization = config.diarization
-        coreCfg.numSpeakers = config.numSpeakers
-        coreCfg.audio.selfLabel = config.audio.selfLabel
-        coreCfg.audio.otherLabel = config.audio.otherLabel
+        let coreCfg = Self.coreConfig(from: config, model: canonical, repo: effective.repo)
 
         progress = 0
         micProgress = 0
@@ -417,6 +410,20 @@ final class TranscriptionService {
 
 @MainActor
 extension TranscriptionService {
+    /// Maps the app config to the config that `DualSourceTranscriber` reads.
+    static func coreConfig(from config: AppConfig, model: String, repo: String?) -> TranscribeerCore.AppConfig {
+        var coreCfg = TranscribeerCore.AppConfig()
+        coreCfg.language = config.language
+        coreCfg.whisperModel = model
+        coreCfg.whisperModelRepo = repo ?? ""
+        coreCfg.diarization = config.diarization
+        coreCfg.numSpeakers = config.numSpeakers
+        coreCfg.audio.selfLabel = config.audio.selfLabel
+        coreCfg.audio.otherLabel = config.audio.otherLabel
+        coreCfg.audio.diarizeMicMultiuser = config.audio.diarizeMicMultiuser
+        return coreCfg
+    }
+
     static func toLiveSegment(_ seg: LabeledSegment) -> TranscriptSegment {
         TranscriptSegment(start: seg.start, end: seg.end, text: seg.text, speaker: seg.speaker)
     }
