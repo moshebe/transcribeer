@@ -98,7 +98,7 @@ struct TranscriptView: View {
     private var streamingIndicator: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("Listening…")
+            Text("Transcribing…")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
         }

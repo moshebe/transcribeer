@@ -157,12 +157,15 @@ struct FindBar: View {
             Button(action: onPrev) { Image(systemName: "chevron.up") }
                 .keyboardShortcut("g", modifiers: [.command, .shift])
                 .help("Previous match")
+                .accessibilityLabel("Previous match")
             Button(action: onNext) { Image(systemName: "chevron.down") }
                 .keyboardShortcut("g", modifiers: .command)
                 .help("Next match")
+                .accessibilityLabel("Next match")
             Button(action: onClose) { Image(systemName: "xmark") }
                 .keyboardShortcut(.cancelAction)
                 .help("Close find")
+                .accessibilityLabel("Close find")
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 10)
