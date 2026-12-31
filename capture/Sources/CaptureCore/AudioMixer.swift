@@ -5,7 +5,6 @@ import os
 private let logger = Logger(subsystem: "com.transcribeer", category: "AudioMixer")
 
 public enum AudioMixerError: Error {
-    case cannotOpenInput(URL)
     case cannotCreateOutput(URL)
     case resampleFailed
 }

@@ -51,7 +51,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 brew install --cask moshebe/pkg/transcribeer
 ```
 
-This downloads the signed DMG, installs `Transcribeer.app` into `/Applications`, and handles future upgrades via `brew upgrade --cask transcribeer`.
+This downloads the DMG (ad-hoc signed, not notarized), installs `Transcribeer.app` into `/Applications`, and handles future upgrades via `brew upgrade --cask transcribeer`.
 
 To uninstall and remove all data:
 
@@ -95,12 +95,14 @@ make logs       # stream live logs
 Click the menubar icon to start/stop recording. The full pipeline (record → transcribe → summarize) runs automatically based on your `pipeline.mode` config.
 
 Each session is stored as a folder under `~/.transcribeer/sessions/` containing:
-- `audio.mic.caf` — microphone recording (mono, original sample rate)
-- `audio.sys.caf` — system audio recording (mono, original sample rate)
+- `audio.mic.m4a` — microphone recording (AAC)
+- `audio.sys.m4a` — system audio recording (AAC)
 - `timing.json` — per-stream start timestamps for timeline alignment
 - `audio.m4a` — mixed output (AAC, 48 kHz, 128 kbps)
 - `transcript.txt` — full transcript with speaker labels
 - `summary.md` — LLM-generated summary
+
+During recording and processing, the two source files are `audio.mic.caf` and `audio.sys.caf` (mono, original sample rate). When the pipeline finishes, it compresses each one to `.m4a` and deletes the `.caf`. A `.caf` stays if its compression fails.
 
 ### Meeting detection
 

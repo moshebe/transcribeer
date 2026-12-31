@@ -22,14 +22,15 @@ APP_MACOS    = $(APP_CONTENTS)/MacOS
 APP_RESOURCES = $(APP_CONTENTS)/Resources
 # Stamp file touched after a successful bundle assemble+sign. Used to skip the
 # whole cp/codesign/agent-restart dance when nothing actually changed.
-# Lives outside the bundle so codesign --deep doesn't trip on a foreign file.
+# Lives outside the bundle so the bundle signature does not have to seal a
+# foreign file.
 APP_STAMP    = $(PROJECT_DIR)/gui/.build/.build-dev.stamp
 # Backup of the unsigned release binary as it was when last bundled. We compare
 # the freshly-built release binary against this — not against the bundle binary,
 # which codesign rewrites in place — to decide whether a rebuild is needed.
-# Lives outside the bundle for the same reason as APP_STAMP: codesign --deep
-# would otherwise treat it as a nested executable and bail with
-# errSecInternalComponent.
+# Lives outside the bundle for the same reason as APP_STAMP: in Contents/MacOS
+# codesign would treat it as nested code, and it has no signature of its own
+# (SIGN_BUNDLE runs without --deep), so signing the bundle would fail.
 APP_UNSIGNED_BACKUP = $(PROJECT_DIR)/gui/.build/TranscribeerApp.unsigned
 # Read-only MCP server (gui target TranscribeerMCP). It ships next to the app
 # binary, so a brew/DMG install has it at
@@ -173,7 +174,7 @@ verify-capture:
 
 # ── clean ─────────────────────────────────────────────────────────────────────
 clean:
-	rm -rf gui/.build
+	rm -rf gui/.build capture/.build
 	rm -f $(APP_STAMP)
 	@echo "✓ build caches cleared"
 
@@ -440,9 +441,10 @@ gui-build-release: tinyasr
 # whole cp + icon + codesign dance. We compare against APP_UNSIGNED_BACKUP
 # rather than the in-bundle binary because codesign rewrites the latter in
 # place, so the unsigned release output and the signed bundle copy would
-# never match. Earlier versions kept that backup inside Contents/MacOS/,
-# which triggered codesign --deep → errSecInternalComponent on the foreign
-# Mach-O sibling; it now lives next to APP_STAMP, outside the bundle.
+# never match. Earlier versions kept that backup inside Contents/MacOS/ and
+# signed the bundle with --deep, which failed with errSecInternalComponent on
+# the foreign Mach-O sibling; it now lives next to APP_STAMP, outside the
+# bundle, and the bundle is signed without --deep (see SIGN_BUNDLE).
 build-dev: gui-build
 	@if [ -f $(APP_STAMP) ] && [ -d $(APP_BUNDLE) ] \
 		&& cmp -s gui/.build/release/TranscribeerApp $(APP_UNSIGNED_BACKUP) \

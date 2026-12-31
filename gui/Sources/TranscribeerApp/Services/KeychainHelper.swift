@@ -3,7 +3,7 @@ import OSLog
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "KeychainHelper")
 
-/// Keychain access via the `security` CLI — matches the Python implementation.
+/// Keychain access via the `security` CLI.
 enum KeychainHelper {
     private static func service(_ backend: String) -> String {
         "transcribeer/\(backend)"

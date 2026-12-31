@@ -52,7 +52,6 @@ let package = Package(
             name: "TranscribeerCore",
             dependencies: [
                 "TranscribeerSessions",
-                "TOMLDecoder",
                 "TinyASR",
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
                 .product(name: "SpeakerKit", package: "argmax-oss-swift"),
