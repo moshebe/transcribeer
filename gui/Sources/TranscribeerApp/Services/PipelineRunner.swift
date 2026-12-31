@@ -253,6 +253,11 @@ final class PipelineRunner {
             reportCaptureFailure("capture failed: \(err)", userFacing: err, logger: logger)
         case .noAudio:
             logger.log("no audio captured")
+        case .interrupted:
+            // The app is quitting. Don't queue processing: launch recovery
+            // mixes the capture files, and the user decides on a transcript.
+            SessionManager.setRecordingTimes(session, startedAt: startedAt, endedAt: Date())
+            logger.log("capture stopped for quit; mix left for launch recovery")
         case .recorded:
             let size = (try? FileManager.default.attributesOfItem(
                 atPath: audioPath.path

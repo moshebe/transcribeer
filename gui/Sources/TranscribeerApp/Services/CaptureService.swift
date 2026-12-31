@@ -10,6 +10,9 @@ enum CaptureService {
     enum Result {
         case recorded
         case noAudio
+        /// The app is quitting: the capture files are closed, but not mixed.
+        /// `RecordingRecovery` mixes them at the next launch.
+        case interrupted
         case permissionDenied(String)
         case error(String)
     }
@@ -20,6 +23,11 @@ enum CaptureService {
     /// `recorder.start()` returning and the wait-for-stop task actually
     /// installing the continuation. Reset at the start of every `record()`.
     private static var stopRequested = false
+    /// Set by `stopForTermination`. `record()` then closes the files and
+    /// skips the mix, which can take minutes for a long recording.
+    private static var terminating = false
+    /// Resumed once the capture files are closed, for `stopForTermination`.
+    private static var filesClosed: FilesClosedSignal?
 
     // MARK: - Private helpers
 
@@ -75,6 +83,8 @@ enum CaptureService {
         lock.withLock {
             stopRequested = false
             stopContinuation = nil
+            terminating = false
+            filesClosed = nil
         }
 
         let recorder = DualAudioRecorder(
@@ -122,14 +132,28 @@ enum CaptureService {
         }
 
         await stopTask.value
-        let timing = await recorder.stop()
+        return await finish(recorder: recorder, sessionDir: sessionDir)
+    }
 
+    /// Stop `recorder`, write `timing.json`, and mix `audio.m4a`, unless the
+    /// app is terminating: then return `.interrupted` with the files closed.
+    static func finish(recorder: DualAudioRecorder, sessionDir: URL) async -> Result {
+        let timing = await recorder.stop()
+        let timingResult: Result?
         do {
             try timing.write(to: sessionDir.appendingPathComponent("timing.json"))
+            timingResult = nil
         } catch {
-            return .error("Failed to write timing: \(error.localizedDescription)")
+            timingResult = .error("Failed to write timing: \(error.localizedDescription)")
         }
 
+        let (isTerminating, signal) = lock.withLock { (terminating, filesClosed) }
+        signal?.fire()
+        if isTerminating {
+            logger.info("terminating: capture files closed, mix left for launch recovery")
+            return .interrupted
+        }
+        if let timingResult { return timingResult }
         return mixRecording(sessionDir: sessionDir, timing: timing)
     }
 
@@ -182,12 +206,79 @@ enum CaptureService {
         return devices.first(where: { $0.id == deviceID })?.name ?? "unknown"
     }
 
+    // MARK: - Termination
+
+    /// Stop the active recording for an app quit: close the capture files and
+    /// skip the mix. Returns `true` when the files were closed within
+    /// `timeout`, `false` when it timed out (or no recording was running).
+    /// A second call while the first waits gets its own wait on the same stop.
+    static func stopForTermination(timeout: Duration = .seconds(3)) async -> Bool {
+        let signal = lock.withLock { () -> FilesClosedSignal in
+            terminating = true
+            if let filesClosed { return filesClosed }
+            let created = FilesClosedSignal()
+            filesClosed = created
+            return created
+        }
+        stop()
+        return await signal.wait(timeout: timeout)
+    }
+
+    /// Mark the app as terminating without stopping, so a test can drive
+    /// `finish` directly. Pass `false` to reset.
+    static func setTerminatingForTesting(_ value: Bool) {
+        lock.withLock {
+            terminating = value
+            if !value { filesClosed = nil }
+        }
+    }
+
     /// Signal the active recording to stop.
     static func stop() {
         lock.withLock {
             stopRequested = true
             stopContinuation?.resume()
             stopContinuation = nil
+        }
+    }
+}
+
+// MARK: - FilesClosedSignal
+
+/// One-time signal that the capture files are closed. `wait` returns `true`
+/// when `fire` was called (before or during the wait), `false` on timeout.
+final class FilesClosedSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+    private var nextID = 0
+    private var waiters: [Int: CheckedContinuation<Bool, Never>] = [:]
+
+    func fire() {
+        let pending = lock.withLock { () -> [CheckedContinuation<Bool, Never>] in
+            fired = true
+            defer { waiters = [:] }
+            return Array(waiters.values)
+        }
+        pending.forEach { $0.resume(returning: true) }
+    }
+
+    func wait(timeout: Duration) async -> Bool {
+        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            let id = lock.withLock { () -> Int? in
+                if fired { return nil }
+                nextID += 1
+                waiters[nextID] = cont
+                return nextID
+            }
+            guard let id else {
+                cont.resume(returning: true)
+                return
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                let expired = self.lock.withLock { self.waiters.removeValue(forKey: id) }
+                expired?.resume(returning: false)
+            }
         }
     }
 }

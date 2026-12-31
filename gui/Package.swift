@@ -104,7 +104,12 @@ let package = Package(
         ),
         .testTarget(
             name: "TranscribeerTests",
-            dependencies: ["TranscribeerApp", "TranscribeerSessions", "ZstdExtractor"],
+            dependencies: [
+                "TranscribeerApp",
+                "TranscribeerSessions",
+                "ZstdExtractor",
+                .product(name: "CaptureCore", package: "capture"),
+            ],
             path: "Tests/TranscribeerTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
