@@ -9,6 +9,10 @@ import TranscribeerCore
 /// user download before a meeting, and delete a model to free disk space.
 @Observable @MainActor
 final class TinyASRModelService {
+    /// One instance for the app, so a download keeps its progress when the
+    /// settings view goes away and comes back.
+    static let shared = TinyASRModelService()
+
     private static let logger = Logger(subsystem: "com.transcribeer", category: "TinyASRModelService")
 
     private(set) var installed: Set<String> = []

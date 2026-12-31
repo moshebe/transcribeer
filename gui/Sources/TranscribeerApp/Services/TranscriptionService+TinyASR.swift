@@ -23,6 +23,8 @@ extension TranscriptionService {
             micProgress = nil
             sysProgress = nil
             modelLoadActivity = nil
+            // A WhisperKit model from an earlier run can still be in memory.
+            armIdleTimer(minutes: config.idleUnloadMinutes)
         }
 
         let callbacks = TinyASRTranscriber.Progress(

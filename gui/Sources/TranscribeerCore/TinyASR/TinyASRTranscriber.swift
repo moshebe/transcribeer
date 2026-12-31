@@ -12,9 +12,12 @@ import os
 public enum TinyASRTranscriber {
     private static let logger = Logger(subsystem: "com.transcribeer", category: "TinyASRTranscriber")
 
-    /// Audio given to language detection. `tinylid` uses the first 30 s of
-    /// speech; a recording often starts with silence, so read more than that.
+    /// Audio given to language detection in one step. `tinylid` uses the first
+    /// 30 s of speech; a recording often starts with silence, so read more than that.
     static let detectionWindowSeconds = 180.0
+
+    /// Steps to read before detection stops: 30 minutes of audio with no speech.
+    static let detectionMaxWindows = 10
 
     public struct Options: Sendable {
         /// `auto` or a language code (`en`, `he`).
@@ -54,6 +57,13 @@ public enum TinyASRTranscriber {
         }
     }
 
+    /// The language of each file, and what `auto` really detected.
+    private struct Languages {
+        var byFile: [URL: String]
+        /// `nil` when `auto` found no speech and used `fallbackLanguage`.
+        var detected: String?
+    }
+
     /// What every step of one `transcribe` call needs.
     private struct Run {
         let options: Options
@@ -79,7 +89,7 @@ public enum TinyASRTranscriber {
             let languages = try await resolveLanguages(for: [mixedURL], run: run)
             let result = try await transcribeFile(
                 mixedURL,
-                language: languages[mixedURL] ?? fallbackLanguage,
+                language: languages.byFile[mixedURL] ?? fallbackLanguage,
                 run: run,
                 onProgress: progress.onMic
             )
@@ -87,7 +97,7 @@ public enum TinyASRTranscriber {
             let labeled = result.map { segment in
                 LabeledSegment(start: segment.start, end: segment.end, speaker: "Speaker", text: segment.text)
             }
-            return .init(segments: labeled, detectedLanguage: languages[mixedURL])
+            return .init(segments: labeled, detectedLanguage: languages.detected)
         }
 
         let audible = [micURL, sysURL].compactMap(\.self).filter(isAudible)
@@ -101,7 +111,7 @@ public enum TinyASRTranscriber {
         for url in audible {
             segments[url] = try await transcribeFile(
                 url,
-                language: languages[url] ?? fallbackLanguage,
+                language: languages.byFile[url] ?? fallbackLanguage,
                 run: run,
                 onProgress: url == micURL ? progress.onMic : progress.onSys
             )
@@ -120,8 +130,7 @@ public enum TinyASRTranscriber {
             selfLabel: options.selfLabel,
             otherLabel: options.otherLabel
         )
-        let detected = micURL.flatMap { languages[$0] } ?? sysURL.flatMap { languages[$0] }
-        return .init(segments: merged, detectedLanguage: detected)
+        return .init(segments: merged, detectedLanguage: languages.detected)
     }
 
     // MARK: - Language
@@ -137,44 +146,76 @@ public enum TinyASRTranscriber {
     private static func resolveLanguages(
         for urls: [URL],
         run: Run
-    ) async throws -> [URL: String] {
+    ) async throws -> Languages {
         let store = run.store
         let requested = run.options.language.lowercased()
         guard requested == "auto" || requested.isEmpty else {
             guard TinyASRModelCatalog.model(forLanguage: requested) != nil else {
                 throw TinyASRError.unsupportedLanguage(run.options.language)
             }
-            return Dictionary(uniqueKeysWithValues: urls.map { ($0, TinyASRModelCatalog.baseCode(requested)) })
+            let code = TinyASRModelCatalog.baseCode(requested)
+            return Languages(byFile: Dictionary(uniqueKeysWithValues: urls.map { ($0, code) }), detected: code)
         }
 
-        try await store.ensureInstalled(
-            [TinyASRModelCatalog.vad, TinyASRModelCatalog.languageID],
-            onProgress: run.progress.onDownload
-        )
-        let detector = try TinyASRLanguageDetector(
-            modelURL: store.url(for: TinyASRModelCatalog.languageID),
-            vadURL: store.url(for: TinyASRModelCatalog.vad)
-        )
+        let files = [TinyASRModelCatalog.vad, TinyASRModelCatalog.languageID]
+        try await store.ensureInstalled(files, onProgress: run.progress.onDownload)
+        let detector = try removingOnLoadFailure(files, from: store) {
+            try TinyASRLanguageDetector(
+                modelURL: store.url(for: TinyASRModelCatalog.languageID),
+                vadURL: store.url(for: TinyASRModelCatalog.vad)
+            )
+        }
 
         var detected: [URL: String] = [:]
         for url in urls {
-            try Task.checkCancellation()
-            let reader = try TinyASRAudioReader(url: url)
-            guard let samples = try reader.read(seconds: detectionWindowSeconds) else { continue }
-            let candidates = TinyASRModelCatalog.autoDetectLanguages
-            if let result = detector.detect(samples: samples, candidates: candidates) {
-                detected[url] = TinyASRModelCatalog.baseCode(result.language)
-                logger.info(
-                    """
-                    detected \(result.language, privacy: .public) p=\(result.probability, privacy: .public) \
-                    in \(url.lastPathComponent, privacy: .public)
-                    """
-                )
-            }
+            detected[url] = try detectLanguage(of: url, with: detector)
         }
 
-        let common = urls.lazy.compactMap { detected[$0] }.first ?? fallbackLanguage
-        return Dictionary(uniqueKeysWithValues: urls.map { ($0, detected[$0] ?? common) })
+        let first = urls.lazy.compactMap { detected[$0] }.first
+        if first == nil {
+            logger.info("no speech found for language detection; using \(fallbackLanguage, privacy: .public)")
+        }
+        let common = first ?? fallbackLanguage
+        return Languages(
+            byFile: Dictionary(uniqueKeysWithValues: urls.map { ($0, detected[$0] ?? common) }),
+            detected: first
+        )
+    }
+
+    /// Reads the file one window at a time until a window has speech.
+    private static func detectLanguage(of url: URL, with detector: TinyASRLanguageDetector) throws -> String? {
+        let reader = try TinyASRAudioReader(url: url)
+        for _ in 0..<detectionMaxWindows {
+            try Task.checkCancellation()
+            guard let samples = try reader.read(seconds: detectionWindowSeconds) else { return nil }
+            let candidates = TinyASRModelCatalog.autoDetectLanguages
+            guard let result = detector.detect(samples: samples, candidates: candidates) else { continue }
+            logger.info(
+                """
+                detected \(result.language, privacy: .public) p=\(result.probability, privacy: .public) \
+                in \(url.lastPathComponent, privacy: .public)
+                """
+            )
+            return TinyASRModelCatalog.baseCode(result.language)
+        }
+        return nil
+    }
+
+    /// A file that does not load is damaged. Remove it, so that the next run
+    /// downloads it again; the user cannot repair it another way.
+    private static func removingOnLoadFailure<T>(
+        _ files: [TinyASRModelFile],
+        from store: TinyASRModelStore,
+        _ load: () throws -> T
+    ) throws -> T {
+        do {
+            return try load()
+        } catch let error as TinyASRError {
+            if case .modelLoadFailed = error {
+                try? store.remove(files)
+            }
+            throw error
+        }
     }
 
     // MARK: - One file
@@ -190,20 +231,33 @@ public enum TinyASRTranscriber {
         guard let model = TinyASRModelCatalog.model(forLanguage: language) else {
             throw TinyASRError.unsupportedLanguage(language)
         }
-        try await store.ensureInstalled([TinyASRModelCatalog.vad, model.file], onProgress: run.progress.onDownload)
+        let files = [TinyASRModelCatalog.vad, model.file]
+        try await store.ensureInstalled(files, onProgress: run.progress.onDownload)
 
-        let engine = try TinyASREngine(
-            modelURL: store.url(for: model.file),
-            vadURL: store.url(for: TinyASRModelCatalog.vad)
-        )
-        let reader = try TinyASRAudioReader(url: url)
-        let words = try engine.transcribe(
-            reader: reader,
-            language: language,
-            context: run.options.context,
-            onProgress: onProgress
-        )
-        return TinyASRSegmenter.segments(from: words)
+        // The recognition is one long synchronous C call. Run it off the
+        // shared task pool, at the priority of work the user waits for.
+        let context = run.options.context
+        let recognition = Task.detached(priority: .userInitiated) {
+            let engine = try removingOnLoadFailure(files, from: store) {
+                try TinyASREngine(
+                    modelURL: store.url(for: model.file),
+                    vadURL: store.url(for: TinyASRModelCatalog.vad)
+                )
+            }
+            let reader = try TinyASRAudioReader(url: url)
+            let words = try engine.transcribe(
+                reader: reader,
+                language: language,
+                context: context,
+                onProgress: onProgress
+            )
+            return TinyASRSegmenter.segments(from: words)
+        }
+        return try await withTaskCancellationHandler {
+            try await recognition.value
+        } onCancel: {
+            recognition.cancel()
+        }
     }
 
     private static func isAudible(_ url: URL) -> Bool {

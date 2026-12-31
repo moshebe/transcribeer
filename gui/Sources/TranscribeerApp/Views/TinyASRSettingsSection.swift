@@ -4,7 +4,7 @@ import TranscribeerCore
 /// Settings section for the TinyASR backend: one row for each model, with its
 /// download state.
 struct TinyASRSettingsSection: View {
-    @State private var service = TinyASRModelService()
+    @State private var service = TinyASRModelService.shared
 
     var body: some View {
         Section {

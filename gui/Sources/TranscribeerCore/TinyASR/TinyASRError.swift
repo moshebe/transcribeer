@@ -25,7 +25,7 @@ public enum TinyASRError: LocalizedError, Equatable {
             "Could not install the TinyASR file \(file): \(detail)."
         case let .modelLoadFailed(detail):
             "Could not load the TinyASR model: \(detail). "
-                + "Delete the model in Settings → Transcription and try again."
+                + "The app removed the files. Try again to download them again."
         case let .recognitionFailed(detail):
             "TinyASR could not transcribe this recording: \(detail)."
         case let .audioUnreadable(file, detail):

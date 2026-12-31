@@ -1,10 +1,13 @@
 import AVFoundation
+import os
 
 /// Streams an audio file as 16 kHz mono float samples, the input tinyasr takes.
 ///
 /// Reads a bounded block at a time, so an hour-long recording never sits in
 /// memory as one array.
 final class TinyASRAudioReader {
+    private static let logger = Logger(subsystem: "com.transcribeer", category: "TinyASRAudioReader")
+
     static let sampleRate = 16_000.0
 
     /// Length of the file in seconds.
@@ -33,6 +36,9 @@ final class TinyASRAudioReader {
         else {
             throw TinyASRError.audioUnreadable(file: url.lastPathComponent, detail: "unsupported audio format")
         }
+        // Without this a stereo file gives its first channel only, and speech
+        // on the other channel is lost.
+        converter.downmix = true
         outputFormat = format
         self.converter = converter
         duration = sourceFormat.sampleRate > 0 ? Double(file.length) / sourceFormat.sampleRate : 0
@@ -71,10 +77,26 @@ final class TinyASRAudioReader {
             return input
         }
 
-        if let failure = readError ?? convertError, status == .error || readError != nil {
+        if readError != nil {
+            // A file that is cut short (a crash during recording) fails in the
+            // middle. Keep the audio decoded before that point.
+            guard file.framePosition > 0 else {
+                throw TinyASRError.audioUnreadable(
+                    file: file.url.lastPathComponent,
+                    detail: "the file is damaged or cut short"
+                )
+            }
+            Self.logger.error(
+                """
+                \(self.file.url.lastPathComponent, privacy: .public) is cut short at frame \
+                \(self.file.framePosition, privacy: .public); using the audio before that point
+                """
+            )
+            reachedEnd = true
+        } else if status == .error {
             throw TinyASRError.audioUnreadable(
                 file: file.url.lastPathComponent,
-                detail: failure.localizedDescription
+                detail: convertError?.localizedDescription ?? "the audio cannot be converted"
             )
         }
         if status == .endOfStream { reachedEnd = true }

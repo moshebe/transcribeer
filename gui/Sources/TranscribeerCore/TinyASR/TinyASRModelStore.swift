@@ -40,11 +40,23 @@ public struct TinyASRModelStore: Sendable {
         isInstalled(model.file) && isInstalled(TinyASRModelCatalog.vad)
     }
 
-    /// Delete a recognizer file. The shared VAD and language files stay.
+    /// Delete a recognizer file. The shared VAD and language files go with the
+    /// last recognizer, so Delete in Settings also clears a damaged shared file.
     public func remove(_ model: TinyASRModel) throws {
-        let target = url(for: model.file)
-        guard FileManager.default.fileExists(atPath: target.path) else { return }
-        try FileManager.default.removeItem(at: target)
+        try remove([model.file])
+        let anyLeft = TinyASRModelCatalog.models.contains { isInstalled($0.file) }
+        if !anyLeft {
+            try remove([TinyASRModelCatalog.vad, TinyASRModelCatalog.languageID])
+        }
+    }
+
+    /// Delete files, so that the next `ensureInstalled` downloads them again.
+    public func remove(_ files: [TinyASRModelFile]) throws {
+        for file in files {
+            let target = url(for: file)
+            guard FileManager.default.fileExists(atPath: target.path) else { continue }
+            try FileManager.default.removeItem(at: target)
+        }
     }
 
     /// Download every file in `files` that is not on disk.
@@ -57,6 +69,7 @@ public struct TinyASRModelStore: Sendable {
     ) async throws {
         let missing = files.filter { !isInstalled($0) }
         guard !missing.isEmpty else { return }
+        removeStaleStaging()
 
         let total = Double(missing.reduce(0) { $0 + $1.sizeBytes })
         var done = 0.0
@@ -108,17 +121,36 @@ public struct TinyASRModelStore: Sendable {
         let unpacked = staging.appendingPathComponent(file.name)
         do {
             try Self.gunzip(downloaded, to: unpacked)
-            let destination = url(for: file)
-            if fileManager.fileExists(atPath: destination.path) {
-                try fileManager.removeItem(at: destination)
-            }
-            try fileManager.moveItem(at: unpacked, to: destination)
+            try fileManager.moveItem(at: unpacked, to: url(for: file))
         } catch let error as TinyASRError {
             throw error
         } catch {
-            throw TinyASRError.installFailed(file: file.name, detail: error.localizedDescription)
+            // Another download of the same file finished first. Its file passed
+            // the same checksum, so use it.
+            guard isInstalled(file) else {
+                throw TinyASRError.installFailed(file: file.name, detail: error.localizedDescription)
+            }
         }
         Self.logger.info("installed \(file.name, privacy: .public)")
+    }
+
+    /// A staging folder older than this is from a download that a crash or a
+    /// quit interrupted. A newer one can belong to a download in progress.
+    static let stagingMaxAge: TimeInterval = 3600
+
+    private func removeStaleStaging() {
+        let fileManager = FileManager.default
+        guard let children = try? fileManager.contentsOfDirectory(
+            at: revisionDir,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        ) else { return }
+        let limit = Date().addingTimeInterval(-Self.stagingMaxAge)
+        for child in children where child.lastPathComponent.hasPrefix(".staging-") {
+            let modified = (try? child.resourceValues(forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate
+            guard let modified, modified < limit else { continue }
+            try? fileManager.removeItem(at: child)
+        }
     }
 
     private func removeOtherRevisions() {
