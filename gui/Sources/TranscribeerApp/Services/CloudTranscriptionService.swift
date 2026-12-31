@@ -288,7 +288,7 @@ enum CloudTranscriptionService {
         apiKey: String
     ) async throws -> [CoreSegment] {
         switch backend {
-        case .whisperkit, .speechAnalyzer:
+        case .whisperkit, .tinyasr, .speechAnalyzer:
             // The public `transcribe` entrypoint guards out local backends
             // before reaching this function. A future caller that forgets
             // that guard should fail loudly rather than silently produce an

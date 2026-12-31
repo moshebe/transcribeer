@@ -33,6 +33,10 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select --switch /Applications/Xcode.app
 
+      # gui/Package.swift links this library; it is not in git.
+      - name: Build tinyasr library
+        run: scripts/build-tinyasr.sh
+
       - name: Test capture
         working-directory: capture
         run: swift test

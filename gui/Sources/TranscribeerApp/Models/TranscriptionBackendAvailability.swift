@@ -6,12 +6,22 @@ import Foundation
 /// them while SwiftUI is computing `body`. Resolve this value asynchronously and
 /// keep menu rendering pure.
 struct TranscriptionBackendAvailability: Equatable, Sendable {
-    static let localOnly = Self(available: [.whisperkit])
+    static let localOnly = Self(available: [])
 
     private let available: Set<TranscriptionBackend>
 
+    /// Local backends need no credential, so they are always available.
+    /// SpeechAnalyzer needs macOS 26.
+    static var localBackends: Set<TranscriptionBackend> {
+        var local = Set(TranscriptionBackend.allCases.filter(\.isLocal))
+        if #unavailable(macOS 26.0) {
+            local.remove(.speechAnalyzer)
+        }
+        return local
+    }
+
     init(available: Set<TranscriptionBackend>) {
-        self.available = available.union([.whisperkit])
+        self.available = available.union(Self.localBackends)
     }
 
     func isAvailable(_ backend: TranscriptionBackend) -> Bool {
@@ -22,7 +32,7 @@ struct TranscriptionBackendAvailability: Equatable, Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         apiKeyProvider: (String) -> String? = KeychainHelper.getAPIKey
     ) -> Self {
-        var available: Set<TranscriptionBackend> = [.whisperkit]
+        var available = localBackends
         for backend in TranscriptionBackend.allCases where backend.usesAPIKey {
             if hasCredential(for: backend, environment: environment, apiKeyProvider: apiKeyProvider) {
                 available.insert(backend)

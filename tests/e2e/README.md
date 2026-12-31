@@ -123,6 +123,17 @@ Run one fixture:
 cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --filter two_source
 ```
 
+`make e2e` then runs the same fixtures through the TinyASR backend
+(`TinyASRTranscriber`), once with each fixture's language and once with
+automatic language detection:
+
+```bash
+cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --engine tinyasr --language auto
+```
+
+The first run downloads the TinyASR models (about 80 MB) into
+`~/.transcribeer/models/tinyasr`.
+
 ### Fixture layout
 
 ```

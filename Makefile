@@ -58,6 +58,10 @@ COPY_SPM_BUNDLES = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
 		rm -rf "$(APP_RESOURCES)/$${b\#\#*/}"; \
 		ditto "$$b" "$(APP_RESOURCES)/$${b\#\#*/}"; \
 	done
+# tinyasr is Apache-2.0: its license text ships with the binary that links it.
+TINYASR_LICENSE = gui/Vendor/TinyASR.xcframework/LICENSE
+COPY_TINYASR_LICENSE = mkdir -p "$(APP_RESOURCES)/Licenses" \
+	&& cp $(TINYASR_LICENSE) "$(APP_RESOURCES)/Licenses/tinyasr-LICENSE.txt"
 SPM_BUNDLES_PRESENT = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
 		[ ! -d "$$b" ] || [ -d "$(APP_RESOURCES)/$${b\#\#*/}" ] || exit 1; \
 	done
@@ -83,7 +87,7 @@ LSREGISTER = /System/Library/Frameworks/CoreServices.framework/Versions/A/Framew
 OBSIDIAN_VAULT ?= $(HOME)/Library/Mobile Documents/com~apple~CloudDocs/$(shell id -un)
 OBSIDIAN_PLUGIN_DIR = $(OBSIDIAN_VAULT)/.obsidian/plugins/transcribeer
 
-.PHONY: gui gui-build gui-build-release build-dev build-release build-dev-variant gui-dev-variant logs help dev dev-uninstall dev-restart start stop open spotlight-link obsidian-plugin lint lint-fix lint-strict clean reset-mac-permissions sign check-identity setup-dev-cert verify-capture e2e dmg release
+.PHONY: gui gui-build gui-build-release build-dev build-release build-dev-variant gui-dev-variant logs help dev dev-uninstall dev-restart start stop open spotlight-link obsidian-plugin lint lint-fix lint-strict clean reset-mac-permissions sign check-identity setup-dev-cert verify-capture e2e tinyasr dmg release
 
 help:
 	@echo "dev targets:"
@@ -114,7 +118,8 @@ help:
 	@echo "  make lint-strict    run swiftlint with --strict (warnings fail)"
 	@echo "  make e2e             end-to-end gates: session format contracts, pipeline against a mock"
 	@echo "                       OpenAI server, speech fixtures through the app's transcription code"
-	@echo "                       (downloads $(E2E_MODEL) once)"
+	@echo "                       (downloads $(E2E_MODEL) and the TinyASR models once)"
+	@echo "  make tinyasr         build the tinyasr static library (needs cargo; other targets run it)"
 	@echo "  make verify-capture  manual real-audio pipeline check (needs built .app + TCC)"
 	@echo "  make dmg             build release .app then package as dist/Transcribeer-<version>.dmg"
 	@echo "  make release VERSION=x.y.z  tag + push; CI attaches DMG and opens Cask PR"
@@ -146,11 +151,21 @@ lint-strict:
 # 4. Speech fixture gate: tests/e2e/fixtures through DualSourceTranscriber with
 #    a small WhisperKit model, fails when a fixture's WER is above its maxWER.
 #    The model lands in ~/.transcribeer/models (the app's cache) on first run.
+# 5. The same fixtures through TinyASRTranscriber: once with each fixture's
+#    language, once with automatic language detection.
 E2E_MODEL ?= openai_whisper-tiny
 
-e2e:
+e2e: tinyasr
 	cd gui && swift test --filter 'TranscribeerE2ETests|SessionFormatContractTests|PipelineE2ETests|TranscribeerMCPTests'
 	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --model "$(E2E_MODEL)"
+	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --engine tinyasr
+	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --engine tinyasr --language auto
+
+# ── tinyasr static library ────────────────────────────────────────────────────
+# gui/Package.swift links gui/Vendor/TinyASR.xcframework, which is not in git.
+# The script builds it from a pinned commit and does nothing when it is current.
+tinyasr:
+	@bash $(PROJECT_DIR)/scripts/build-tinyasr.sh
 
 # ── verify capture (manual E2E, needs built .app + TCC) ────────────────────
 verify-capture:
@@ -412,11 +427,11 @@ spotlight-link:
 # ── Swift native GUI ──────────────────────────────────────────────────────────
 # gui-build: compile with DEV_BUILD flag (used by make dev / make gui).
 # gui-build-release: compile without DEV_BUILD flag (production binary, no badge).
-gui-build:
+gui-build: tinyasr
 	cd gui && swift build -c release -q -Xswiftc -DDEV_BUILD
 	@echo "✓ gui binary: gui/.build/release/TranscribeerApp (+ $(MCP_BINARY))"
 
-gui-build-release:
+gui-build-release: tinyasr
 	cd gui && swift build -c release -q
 	@echo "✓ gui binary (release): gui/.build/release/TranscribeerApp (+ $(MCP_BINARY))"
 
@@ -485,6 +500,7 @@ build-dev: gui-build
 		rm -rf "$$iconset_root"; \
 	fi; \
 	$(COPY_SPM_BUNDLES); \
+	$(COPY_TINYASR_LICENSE); \
 	$(SIGN_MCP); \
 	$(SIGN_BUNDLE); \
 	touch $(APP_STAMP); \
@@ -507,6 +523,7 @@ build-release: gui-build-release
 	cp gui/.build/release/$(MCP_BINARY) $(MCP_UNSIGNED_BACKUP); \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
 	$(COPY_SPM_BUNDLES); \
+	$(COPY_TINYASR_LICENSE); \
 	$(SIGN_MCP); \
 	$(SIGN_BUNDLE); \
 	touch $(APP_STAMP); \

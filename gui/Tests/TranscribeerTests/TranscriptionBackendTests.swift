@@ -6,6 +6,8 @@ struct TranscriptionBackendTests {
     @Test("Raw values match config.toml strings")
     func rawValues() {
         #expect(TranscriptionBackend.whisperkit.rawValue == "whisperkit")
+        #expect(TranscriptionBackend.tinyasr.rawValue == "tinyasr")
+        #expect(TranscriptionBackend.speechAnalyzer.rawValue == "speech_analyzer")
         #expect(TranscriptionBackend.openai.rawValue == "openai")
         #expect(TranscriptionBackend.gemini.rawValue == "gemini")
     }
@@ -20,6 +22,16 @@ struct TranscriptionBackendTests {
         #expect(TranscriptionBackend.whisperkit.keychainKey.isEmpty)
     }
 
+    @Test("Local backends need no API key", arguments: [
+        TranscriptionBackend.whisperkit, .tinyasr, .speechAnalyzer,
+    ])
+    func localBackends(backend: TranscriptionBackend) {
+        #expect(backend.isLocal)
+        #expect(backend.usesAPIKey == false)
+        #expect(backend.keychainKey.isEmpty)
+        #expect(backend.envVar == nil)
+    }
+
     @Test("Env var fallbacks line up with the cloud APIs")
     func envVars() {
         #expect(TranscriptionBackend.whisperkit.envVar == nil)
@@ -30,6 +42,7 @@ struct TranscriptionBackendTests {
     @Test("from(_:) falls back to whisperkit for unknown values")
     func fromFallback() {
         #expect(TranscriptionBackend.from("whisperkit") == .whisperkit)
+        #expect(TranscriptionBackend.from("tinyasr") == .tinyasr)
         #expect(TranscriptionBackend.from("openai") == .openai)
         #expect(TranscriptionBackend.from("gemini") == .gemini)
         #expect(TranscriptionBackend.from("not-a-backend") == .whisperkit)

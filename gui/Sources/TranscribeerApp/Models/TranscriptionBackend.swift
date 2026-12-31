@@ -1,6 +1,8 @@
 /// Supported transcription backends.
 ///
 /// `whisperkit` runs WhisperKit locally on the Apple Neural Engine.
+/// `tinyasr` runs the tinyasr library locally on the CPU. Its models are small
+/// (about 35 MB for each language group) and fast; it has no diarization.
 /// `speechAnalyzer` runs Apple's SpeechAnalyzer / SpeechTranscriber (macOS 26+)
 /// fully on-device. Faster and more accurate than WhisperKit for the
 /// locales it supports, but does not include Hebrew.
@@ -9,6 +11,7 @@
 /// summarization for `openai`, dedicated slot for `gemini`).
 enum TranscriptionBackend: String, CaseIterable, Identifiable, Sendable {
     case whisperkit
+    case tinyasr
     case speechAnalyzer = "speech_analyzer"
     case openai
     case gemini
@@ -18,6 +21,7 @@ enum TranscriptionBackend: String, CaseIterable, Identifiable, Sendable {
     var displayName: String {
         switch self {
         case .whisperkit: "Local (WhisperKit)"
+        case .tinyasr: "Local (TinyASR)"
         case .speechAnalyzer: "Apple SpeechAnalyzer (macOS 26+)"
         case .openai: "OpenAI"
         case .gemini: "Gemini"
@@ -28,7 +32,7 @@ enum TranscriptionBackend: String, CaseIterable, Identifiable, Sendable {
     /// Keychain (or read from an environment variable as a fallback).
     var usesAPIKey: Bool {
         switch self {
-        case .whisperkit, .speechAnalyzer: false
+        case .whisperkit, .tinyasr, .speechAnalyzer: false
         case .openai, .gemini: true
         }
     }
@@ -36,7 +40,7 @@ enum TranscriptionBackend: String, CaseIterable, Identifiable, Sendable {
     /// Whether this backend runs fully on-device (no network required).
     var isLocal: Bool {
         switch self {
-        case .whisperkit, .speechAnalyzer: true
+        case .whisperkit, .tinyasr, .speechAnalyzer: true
         case .openai, .gemini: false
         }
     }
@@ -46,7 +50,7 @@ enum TranscriptionBackend: String, CaseIterable, Identifiable, Sendable {
     /// summarization side authenticates via gcloud ADC and has no key.
     var keychainKey: String {
         switch self {
-        case .whisperkit, .speechAnalyzer: ""
+        case .whisperkit, .tinyasr, .speechAnalyzer: ""
         case .openai: "openai"
         case .gemini: "gemini"
         }
@@ -57,7 +61,7 @@ enum TranscriptionBackend: String, CaseIterable, Identifiable, Sendable {
     /// `CloudTranscriptionService` — keep the picker label deterministic.
     var envVar: String? {
         switch self {
-        case .whisperkit, .speechAnalyzer: nil
+        case .whisperkit, .tinyasr, .speechAnalyzer: nil
         case .openai: "OPENAI_API_KEY"
         case .gemini: "GEMINI_API_KEY"
         }

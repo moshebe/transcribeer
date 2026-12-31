@@ -17,6 +17,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 
 - **Dual-source audio capture** — records microphone and system audio separately via Core Audio process tap + AVAudioEngine, then mixes to a single timeline
 - **On-device transcription** — [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, Apple Silicon optimized), Hebrew and multilingual
+- **TinyASR** — a second on-device backend ([tinyasr](https://github.com/dkaraush/tinyasr)): 35 MB models for Hebrew and English, an hour of audio in less than a minute on the CPU (`[transcription] backend = "tinyasr"`). It labels your microphone and the other side of the call, with no further speaker separation
 - **Other transcription backends** — Apple SpeechAnalyzer (macOS 26 or later), or cloud transcription with OpenAI or Gemini (`[transcription] backend`). Each needs its own credential; see [API Keys](#api-keys)
 - **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device)
 - **LLM summarization** — Ollama (local), OpenAI, Anthropic, or Gemini (via Google Cloud ADC)
@@ -31,7 +32,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 | Layer | Technology |
 |-------|-----------|
 | Audio capture | Core Audio process tap + AVAudioEngine (Swift) |
-| Transcription | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, on-device) |
+| Transcription | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, on-device), [tinyasr](https://github.com/dkaraush/tinyasr) (Rust, on-device, Apache-2.0) |
 | Diarization | [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device) |
 | Summarization | [Ollama](https://ollama.ai) (local), [OpenAI](https://openai.com), [Anthropic](https://anthropic.com), [Gemini](https://cloud.google.com/vertex-ai) |
 | GUI | Native SwiftUI menubar app |
@@ -124,7 +125,7 @@ meeting_auto_record = false            # auto-start when a meeting is detected
 meeting_auto_record_apps = ["us.zoom.xos"]  # bundle IDs allowed to auto-start
 
 [transcription]
-backend = "whisperkit"                  # whisperkit | speech_analyzer (macOS 26+) | openai | gemini
+backend = "whisperkit"                  # whisperkit | tinyasr | speech_analyzer (macOS 26+) | openai | gemini
 language = "auto"                      # auto, he, en, etc.
 model = "openai_whisper-large-v3_turbo"
 diarization = "pyannote"              # pyannote | none
@@ -159,7 +160,7 @@ Each feature needs one credential:
 | Summarization with Gemini | Google Cloud Application Default Credentials (ADC) |
 | Transcription with OpenAI | API key |
 | Transcription with Gemini | Gemini API key (not ADC) |
-| Transcription with WhisperKit or Apple SpeechAnalyzer | None |
+| Transcription with WhisperKit, TinyASR or Apple SpeechAnalyzer | None |
 
 API keys are stored in the **macOS Keychain**, never in the config file. Enter a key once in **Settings → Transcription** (cloud transcription) or **Settings → Summarization** (summaries). The OpenAI key is one Keychain entry that both features use. The Gemini transcription key is separate from the Gemini summarization credential.
 

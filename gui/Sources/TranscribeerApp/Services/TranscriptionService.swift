@@ -282,6 +282,8 @@ final class TranscriptionService {
     ///
     /// Picks the backend from `config.transcriptionBackend`:
     /// - `whisperkit` runs locally via `DualSourceTranscriber` (current path).
+    /// - `tinyasr` runs locally via `TinyASRTranscriber`.
+    /// - `speech_analyzer` runs Apple's on-device SpeechAnalyzer.
     /// - `openai` / `gemini` call the cloud API per audio source and merge
     ///   segments using the same timing/labelling rules.
     ///
@@ -292,6 +294,8 @@ final class TranscriptionService {
         switch backend {
         case .whisperkit:
             return try await transcribeLocal(session: session, config: config, timing: timing)
+        case .tinyasr:
+            return try await transcribeTinyASR(session: session, config: config, timing: timing)
         case .speechAnalyzer:
             return try await transcribeSpeechAnalyzer(session: session, config: config, timing: timing)
         case .openai, .gemini:
