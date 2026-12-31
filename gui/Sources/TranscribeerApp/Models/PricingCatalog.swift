@@ -42,14 +42,14 @@ enum PricingCatalog {
 
     /// Estimated USD cost for a summarization call. Returns `nil` when the
     /// model isn't in the catalog or token counts are missing; `0` for
-    /// local backends (`ollama`).
+    /// local backends (`ollama`) and subscription backends.
     static func summarizationCost(
         backend: String,
         model: String,
         inputTokens: Int?,
         outputTokens: Int?,
     ) -> Double? {
-        if backend == LLMBackend.ollama.rawValue { return 0 }
+        if LLMBackend(rawValue: backend)?.hasNoUsageCost == true { return 0 }
         guard let pricing = chatPricing(for: model),
               let inputTokens,
               let outputTokens
@@ -60,13 +60,13 @@ enum PricingCatalog {
     }
 
     /// Estimated USD cost for a transcription. Returns `nil` when the model
-    /// isn't in the catalog. Local `whisperkit` is free → `0`.
+    /// isn't in the catalog. A local or subscription backend is free → `0`.
     static func transcriptionCost(
         backend: String,
         model: String,
         audioSeconds: Double?,
     ) -> Double? {
-        if backend == TranscriptionBackend.whisperkit.rawValue { return 0 }
+        if TranscriptionBackend(rawValue: backend)?.hasNoUsageCost == true { return 0 }
         guard let pricing = audioModels[model], let audioSeconds else { return nil }
         return pricing.perMinute * audioSeconds / 60
     }

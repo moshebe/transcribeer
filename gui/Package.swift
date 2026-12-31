@@ -35,6 +35,9 @@ let package = Package(
                 .linkedLibrary("archive"),
             ]
         ),
+        // tinyasr: Rust speech recognition library with a C API. Built from a
+        // pinned commit by `scripts/build-tinyasr.sh` (not in git).
+        .binaryTarget(name: "TinyASR", path: "Vendor/TinyASR.xcframework"),
         // Reads session folders from disk. Foundation, AVFoundation and
         // TOMLDecoder only: the MCP server links it and must stay small and
         // start fast, so no SwiftUI, AppKit or WhisperKit here.
@@ -49,13 +52,14 @@ let package = Package(
             name: "TranscribeerCore",
             dependencies: [
                 "TranscribeerSessions",
-                "TOMLDecoder",
+                "TinyASR",
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
                 .product(name: "SpeakerKit", package: "argmax-oss-swift"),
                 .product(name: "LLM", package: "LLM"),
             ],
             path: "Sources/TranscribeerCore",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [.linkedLibrary("z")]
         ),
         // Native menubar GUI
         .executableTarget(
@@ -104,7 +108,12 @@ let package = Package(
         ),
         .testTarget(
             name: "TranscribeerTests",
-            dependencies: ["TranscribeerApp", "TranscribeerSessions", "ZstdExtractor"],
+            dependencies: [
+                "TranscribeerApp",
+                "TranscribeerSessions",
+                "ZstdExtractor",
+                .product(name: "CaptureCore", package: "capture"),
+            ],
             path: "Tests/TranscribeerTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

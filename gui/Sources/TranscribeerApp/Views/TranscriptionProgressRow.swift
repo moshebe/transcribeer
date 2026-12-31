@@ -75,16 +75,16 @@ struct TranscriptionProgressRow: View {
 
     private var stopButton: some View {
         Button {
-            runner.cancelProcessing()
+            ProcessingCancel.cancel(runner)
         } label: {
-            Label("Stop", systemImage: "stop.fill")
+            Label("Cancel Transcription", systemImage: "xmark.circle")
                 .labelStyle(.iconOnly)
         }
         .buttonStyle(.borderless)
         .controlSize(.small)
         .disabled(runner.isCancelling)
-        .help(runner.isCancelling ? "Cancelling…" : "Stop transcription")
-        .accessibilityLabel(runner.isCancelling ? "Cancelling" : "Stop transcription")
+        .help(runner.isCancelling ? "Cancelling…" : "Cancel transcription")
+        .accessibilityLabel(runner.isCancelling ? "Cancelling" : "Cancel transcription")
     }
 
     /// `01:23` while warming up, `01:23 · ~00:45 left` once ETA is stable.

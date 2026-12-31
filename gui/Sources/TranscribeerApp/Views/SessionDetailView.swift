@@ -60,7 +60,6 @@ struct SessionDetailView: View {
     @State private var progressStartedAt: Date?
     @State private var etaEstimator = ETAEstimator()
     @State private var showDeleteConfirm = false
-    @State private var statusClearTask: Task<Void, Never>?
     @State private var summaryStartedAt: Date?
     /// Shared audio player VM. Owned here so the transcript rows can seek
     /// the same player instance the `AudioPlayerView` drives.
@@ -116,18 +115,17 @@ struct SessionDetailView: View {
                 .hidden()
         }
         .overlay(alignment: .topTrailing) { findBar }
-        .overlay(alignment: .bottom) { statusToast }
         .onChange(of: findQuery) { _, _ in findIndex = 0 }
         .onChange(of: activeTab) { _, _ in findIndex = 0 }
         .confirmationDialog(
-            "Delete \"\(detail.name.isEmpty ? session.name : detail.name)\"?",
+            SessionDeletionFilter.confirmTitle(names: [detail.name.isEmpty ? session.name : detail.name]),
             isPresented: $showDeleteConfirm,
             titleVisibility: .visible,
         ) {
             Button("Move to Trash", role: .destructive, action: onDelete)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The session folder will be moved to the Trash.")
+            Text(SessionDeletionFilter.confirmMessage(count: 1))
         }
         .onAppear { syncFields() }
         // `.task(id:)` runs on first appear *and* whenever the host changes,
@@ -169,7 +167,6 @@ struct SessionDetailView: View {
             if notes == oldValue { notes = newValue }
         }
         .onChange(of: detail.language) { _, _ in syncLanguage() }
-        .onChange(of: statusText) { _, newValue in scheduleStatusClear(for: newValue) }
         .onChange(of: showProgressRow) { _, isVisible in
             progressStartedAt = isVisible ? (progressStartedAt ?? Date()) : nil
             if !isVisible { etaEstimator.reset() }
@@ -295,18 +292,13 @@ struct SessionDetailView: View {
     private var contextualAction: some View {
         switch activeTab {
         case .summary:
-            Picker("Summary language", selection: $summaryLanguage) {
-                Text("Same as transcript").tag(TranscriptionLanguage.auto)
-                Text("Hebrew").tag(TranscriptionLanguage.hebrew)
-                Text("English").tag(TranscriptionLanguage.english)
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
-            .controlSize(.small)
-            .disabled(isSummarizingThisSession)
-            .help("Output language for the next summary. Click Regenerate to apply.")
             restoreButton(.summarization, busy: isSummarizingThisSession)
+            CopyButton(
+                title: "Copy",
+                text: { summaryText },
+                isDisabled: !CopyButton.canCopy(text: summaryText, isBusy: isStreamingSummary),
+                help: "Copy the summary as Markdown",
+            )
             summaryTabBarAction
         case .transcript:
             restoreButton(.transcription, busy: isTranscribingThisSession)
@@ -315,6 +307,7 @@ struct SessionDetailView: View {
                 config: config,
                 language: $selectedLanguage,
                 canTranscribe: detail.canTranscribe,
+                hasTranscript: !detail.transcript.isEmpty,
                 onTranscribe: onTranscribe,
             )
         case .notes: EmptyView()
@@ -340,15 +333,25 @@ struct SessionDetailView: View {
             triggerSummarize()
         } label: {
             Label(
-                isSummarizingThisSession ? "Stop" : "Regenerate",
-                systemImage: isSummarizingThisSession ? "stop.fill" : "arrow.clockwise",
+                summarizeTitle,
+                systemImage: isSummarizingThisSession ? "xmark.circle" : "arrow.clockwise",
             )
         }
+        .buttonStyle(.borderedProminent)
         .controlSize(.small)
         .disabled(!detail.canSummarize && !isSummarizingThisSession)
-        .help(isSummarizingThisSession
-              ? "Stop the current summarization"
-              : "Regenerate summary with the options below")
+        .help(SessionDetailLogic.summarizeHelp(
+            hasSummary: !detail.summary.isEmpty,
+            isSummarizing: isSummarizingThisSession,
+            canSummarize: detail.canSummarize,
+        ))
+    }
+
+    private var summarizeTitle: String {
+        SessionDetailLogic.summarizeTitle(
+            hasSummary: !detail.summary.isEmpty,
+            isSummarizing: isSummarizingThisSession,
+        )
     }
 
     private func triggerSummarize() {
@@ -405,10 +408,9 @@ struct SessionDetailView: View {
             modelOptions: summaryModelOptions,
             isBusy: isSummarizingThisSession,
             summaryStartedAt: summaryStartedAt,
-            summaryText: summaryText,
-            isSummaryStreaming: isStreamingSummary,
             selectedProfile: $selectedProfile,
             selectedModel: $selectedSummaryModel,
+            language: $summaryLanguage,
             focus: $summaryFocus,
             onSubmit: triggerSummarize,
         )
@@ -476,10 +478,6 @@ struct SessionDetailView: View {
 // MARK: - SessionDetailView: status + progress
 
 private extension SessionDetailView {
-    var statusToast: some View {
-        SessionStatusToast(statusText: $statusText)
-    }
-
     /// The last failed run, until dismissed or a later run succeeds.
     @ViewBuilder
     var failureBanner: some View {
@@ -496,21 +494,12 @@ private extension SessionDetailView {
         )
     }
 
-    func scheduleStatusClear(for newValue: String) {
-        statusClearTask?.cancel()
-        guard !newValue.isEmpty, !newValue.hasSuffix("…") else { return }
-        let hasError = newValue.lowercased().contains("failed")
-            || newValue.lowercased().contains("error")
-        statusClearTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(hasError ? 6 : 3))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.2)) { statusText = "" }
-        }
-    }
-
     var showProgressRow: Bool {
-        runner.transcriptionProgress != nil
-            || runner.transcriptionService.modelState.isBusy
+        SessionDetailLogic.showsProgressRow(
+            isTranscribingThisSession: isTranscribingThisSession,
+            hasProgress: runner.transcriptionProgress != nil,
+            isModelBusy: runner.transcriptionService.modelState.isBusy,
+        )
     }
 }
 
@@ -709,6 +698,8 @@ private extension SessionDetailView {
                     showDeleteConfirm = true
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(runner.isSessionInUse(session.path))
+                .help(runner.isSessionInUse(session.path) ? SessionDeletionFilter.inUseHelp : "")
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -719,8 +710,8 @@ private extension SessionDetailView {
             Button(action: onOpenDir) {
                 Image(systemName: "folder")
             }
-            .help("Reveal in Finder")
-            .accessibilityLabel("Reveal in Finder")
+            .help(FinderReveal.label)
+            .accessibilityLabel(FinderReveal.label)
         }
     }
 }

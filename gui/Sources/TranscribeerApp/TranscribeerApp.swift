@@ -21,13 +21,17 @@ struct RecordingMenuItems: View {
 
     var body: some View {
         if let title {
-            Text("🎥 \(title)")
+            Label(title, systemImage: "video")
+                .accessibilityLabel("Meeting: \(title)")
         }
         if !participants.isEmpty {
-            Text("👥 \(participants.joined(separator: ", "))")
+            Label(participants.joined(separator: ", "), systemImage: "person.2")
+                .accessibilityLabel("Participants: \(participants.joined(separator: ", "))")
         }
-        Button("⏹ Stop Recording") {
+        Button {
             runner.stopRecording()
+        } label: {
+            Label("Stop Recording", systemImage: "stop.circle")
         }
         .task(id: ObjectIdentifier(runner)) {
             while !Task.isCancelled {
@@ -101,7 +105,7 @@ struct TranscribeerApp: App {
             }
         }
 
-        Window("Recording History", id: "history") {
+        Window("History", id: "history") {
             HistoryView(config: $config, runner: runner, focus: historyFocus)
         }
         .windowToolbarStyle(.unifiedCompact)
@@ -114,7 +118,7 @@ struct TranscribeerApp: App {
         .defaultPosition(.center)
 
         // Lightweight window for post-recording / long-recording sheet prompts.
-        Window("Recording Action", id: "pipeline-sheet") {
+        Window("Recording Action", id: PendingPrompt.windowID) {
             PipelineSheetWindow(runner: runner)
         }
         .windowStyle(.hiddenTitleBar)
@@ -129,7 +133,10 @@ struct TranscribeerApp: App {
         ResourceStatusBanner()
 
         if config.zoomEnricherEnabled, !AccessibilityGuard.isTrusted {
-            Text("⚠ Accessibility not granted — Zoom title & participants disabled")
+            Label(
+                "Accessibility not granted — Zoom title & participants disabled",
+                systemImage: "exclamationmark.triangle",
+            )
             Button("Grant Accessibility…") {
                 AccessibilityGuard.prompt()
                 AccessibilityGuard.openSystemSettings()
@@ -137,20 +144,16 @@ struct TranscribeerApp: App {
             Divider()
         }
 
-        if let countdown = autoRecordCountdown {
-            Text("⏱ Auto-recording in \(countdown.secondsRemaining)s")
-            Button("⏹ Cancel auto-record") {
-                cancelAutoRecordCountdown()
-            }
-            Divider()
-        }
+        autoRecordCountdownItems
 
         switch runner.state {
         case .idle:
             if meetingDetector.inMeeting && autoRecordCountdown == nil {
                 let appLabel = meetingDetector.detectedApp?.name ?? "Meeting"
-                Button("⏺ Record \(appLabel)") {
+                Button {
                     startRecording(autoStarted: false)
+                } label: {
+                    Label("Record \(appLabel)", systemImage: "record.circle")
                 }
                 Divider()
             }
@@ -163,45 +166,41 @@ struct TranscribeerApp: App {
             RecordingMenuItems(runner: runner)
 
         case .awaitingPostRecordingChoice:
-            Text("⏸ Recording saved — choose action")
+            statusLine
             Button("Choose Action…") {
                 NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "pipeline-sheet")
+                openWindow(id: PendingPrompt.windowID)
             }
             recordWhileProcessingItems
 
         case .transcribing:
-            if let pct = runner.transcriptionProgress {
-                Text("📝 Transcribing… \(Int(pct * 100))%")
-            } else {
-                Text("📝 Transcribing…")
-            }
-            Button("⏹ Stop") {
-                runner.cancelProcessing()
+            statusLine
+            Button(ProcessingCancel.title(for: runner.state) ?? "Cancel") {
+                ProcessingCancel.cancel(runner)
             }
             recordWhileProcessingItems
 
         case .awaitingLongRecordingConfirmation:
-            Text("⏸ Long recording — confirm summarization")
+            statusLine
             Button("Confirm…") {
                 NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "pipeline-sheet")
+                openWindow(id: PendingPrompt.windowID)
             }
             recordWhileProcessingItems
 
         case .summarizing:
-            Text("🤔 Summarizing…")
-            Button("⏹ Stop") {
-                runner.cancelProcessing()
+            statusLine
+            Button(ProcessingCancel.title(for: runner.state) ?? "Cancel") {
+                ProcessingCancel.cancel(runner)
             }
             recordWhileProcessingItems
 
-        case .done(let path):
-            Text("✓ Done")
+        case .done(let path, _):
+            statusLine
             Button("Open Session") {
                 performCompletion(.primary(sessionPath: path))
             }
-            Button("Show in Finder") {
+            Button(FinderReveal.label) {
                 performCompletion(.secondary(sessionPath: path))
             }
             Divider()
@@ -209,8 +208,8 @@ struct TranscribeerApp: App {
                 startRecording(autoStarted: false)
             }
 
-        case .error(let msg):
-            Text("⚠ \(msg)")
+        case .error:
+            statusLine
             Divider()
             Button("Start Recording") {
                 startRecording(autoStarted: false)
@@ -226,48 +225,30 @@ struct TranscribeerApp: App {
         SettingsLink {
             Text("Settings…")
         }
+        .keyboardShortcut(",")
 
         Divider()
 
         Button("Quit") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
     }
 
     @Environment(\.openWindow) var openWindow
 
     // MARK: - Lifecycle
 
-    /// How often opt-in retention re-checks old sessions while the app runs.
-    private static let retentionInterval: Duration = .seconds(6 * 3600)
-
-    /// Apply the retention policy at launch and then periodically. Re-reads
-    /// config each pass so toggling it in Settings takes effect without a
-    /// relaunch; the sweep itself runs off the main actor.
-    private func runRetentionPeriodically() async {
-        while !Task.isCancelled {
-            let config = ConfigManager.load()
-            if config.retention.enabled {
-                let sessionsDir = config.expandedSessionsDir
-                let settings = config.retention
-                await Task.detached(priority: .utility) {
-                    RetentionService.sweep(sessionsDir: sessionsDir, settings: settings)
-                }.value
-            }
-            try? await Task.sleep(for: Self.retentionInterval)
-        }
-    }
-
     private func onFirstAppear() {
         let sessionsDir = config.expandedSessionsDir
         let ffmpegPath = config.audio.ffmpegPath
+        // List interrupted recordings before the sweep runs.
+        let toRecover = RecordingRecovery.candidates(sessionsDir: sessionsDir)
         let trashed = SessionManager.gcAbandonedSessions(sessionsDir: sessionsDir)
         if !trashed.isEmpty {
             logger.info(
                 "gc: trashed \(trashed.count, privacy: .public) abandoned session(s) at launch",
             )
         }
-        Task {
-            await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
-        }
+        Task { await runLaunchMaintenance(recovering: toRecover, sessionsDir: sessionsDir, ffmpegPath: ffmpegPath) }
         Task { await runRetentionPeriodically() }
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
@@ -283,6 +264,7 @@ struct TranscribeerApp: App {
                 runner.startRecording(config: ConfigManager.load())
             }
         }
+        appDelegate.runner = runner
         appDelegate.completions.setHandler { action in
             Task { @MainActor in performCompletion(action) }
         }
@@ -414,10 +396,14 @@ struct TranscribeerApp: App {
         let cooldown = lastMeetingAutoStopAt.map { stoppedAt in
             Date().timeIntervalSince(stoppedAt) < Self.autoRecordCooldownSeconds
         } ?? false
+        // On an almost full disk the guard stops a recording after one check.
+        // Do not start one by itself there; the user can still record by hand.
+        let sessionsDir = URL(fileURLWithPath: config.expandedSessionsDir)
+        let diskFull = DiskSpacePolicy.decide(freeBytes: DiskSpacePolicy.freeBytes(at: sessionsDir)) == .stop
         let inputs = MeetingChangeInputs(
             inMeeting: inMeeting,
             isRecording: runner.state.isRecording,
-            autoRecordEnabled: config.meetingAutoRecord && appAllowed,
+            autoRecordEnabled: config.meetingAutoRecord && appAllowed && !diskFull,
             hasCountdown: autoRecordCountdown != nil,
             autoStarted: runner.meetingAutoStarted,
             inAutoRecordCooldown: cooldown,
@@ -542,6 +528,15 @@ struct TranscribeerApp: App {
 }
 
 private extension TranscribeerApp {
+    /// Launch work on old sessions, in order: recover interrupted recordings
+    /// (sidecar maintenance acts on sessions with `audio.m4a`), compact
+    /// sidecars, then recover sessions that were still too fresh at launch.
+    func runLaunchMaintenance(recovering candidates: [URL], sessionsDir: String, ffmpegPath: String) async {
+        await RecordingRecovery.runAtLaunch(candidates: candidates)
+        await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
+        await RecordingRecovery.recheckAfterQuietPeriod(sessionsDir: sessionsDir)
+    }
+
     /// Compact raw capture sidecars left over from sessions recorded before
     /// this feature existed (or before ffmpeg was configured). Runs once at
     /// launch as background maintenance; a no-op when there's nothing to do.
@@ -575,10 +570,35 @@ extension TranscribeerApp {
         }
         Divider()
         Button(meetingDetector.inMeeting
-            ? "⏺ Record \(meetingDetector.detectedApp?.name ?? "Meeting")"
+            ? "Record \(meetingDetector.detectedApp?.name ?? "Meeting")"
             : "Start Recording"
         ) {
             startRecording(autoStarted: false)
+        }
+    }
+
+    /// Countdown row and its cancel button while an auto-record waits to start.
+    @ViewBuilder
+    private var autoRecordCountdownItems: some View {
+        if let countdown = autoRecordCountdown {
+            Label("Auto-recording in \(countdown.secondsRemaining)s", systemImage: "timer")
+            Button {
+                cancelAutoRecordCountdown()
+            } label: {
+                Label("Cancel Auto-Record", systemImage: "xmark.circle")
+            }
+            Divider()
+        }
+    }
+
+    /// Status row for the current state: plain words and an SF Symbol, no emoji.
+    @ViewBuilder
+    private var statusLine: some View {
+        // Read the progress only while transcribing: the menu must not observe
+        // a value that changes in other states (see `RecordingMenuItems`).
+        let progress = runner.state == .transcribing ? runner.transcriptionProgress : nil
+        if let line = MenuStatusLine.forState(runner.state, progress: progress) {
+            line.label
         }
     }
 
@@ -589,7 +609,7 @@ extension TranscribeerApp {
         switch state {
         case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
             NSApp.activate(ignoringOtherApps: true)
-            openWindow(id: "pipeline-sheet")
+            openWindow(id: PendingPrompt.windowID)
         default:
             break
         }
@@ -608,7 +628,31 @@ extension TranscribeerApp {
                 NSApp.activate(ignoringOtherApps: true)
                 openWindow(id: "history")
             },
-            reveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+            reveal: { FinderReveal.reveal($0) }
         )
+    }
+}
+
+// MARK: - Retention
+
+extension TranscribeerApp {
+    /// How often opt-in retention re-checks old sessions while the app runs.
+    private static let retentionInterval: Duration = .seconds(6 * 3600)
+
+    /// Apply the retention policy at launch and then periodically. Re-reads
+    /// config each pass so toggling it in Settings takes effect without a
+    /// relaunch; the sweep itself runs off the main actor.
+    private func runRetentionPeriodically() async {
+        while !Task.isCancelled {
+            let config = ConfigManager.load()
+            if config.retention.enabled {
+                let sessionsDir = config.expandedSessionsDir
+                let settings = config.retention
+                await Task.detached(priority: .utility) {
+                    RetentionService.sweep(sessionsDir: sessionsDir, settings: settings)
+                }.value
+            }
+            try? await Task.sleep(for: Self.retentionInterval)
+        }
     }
 }

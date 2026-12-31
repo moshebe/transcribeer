@@ -23,11 +23,19 @@ final class AudioPlayerVM {
     private var player: AVAudioPlayer?
     private var tickerTask: Task<Void, Never>?
 
+    /// True when the file exists but `AVAudioPlayer` cannot read it. A
+    /// missing file is not a failure: the session has no audio yet.
+    private(set) var loadFailed = false
+
     var hasAudio: Bool { player != nil }
 
     func load(url: URL) {
         stop()
-        guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
+        loadFailed = false
+        guard let p = try? AVAudioPlayer(contentsOf: url) else {
+            loadFailed = FileManager.default.fileExists(atPath: url.path)
+            return
+        }
         p.enableRate = true
         p.prepareToPlay()
         player = p
@@ -140,6 +148,21 @@ struct AudioPlayerView: View {
     /// split — matches `SessionSplitter.minEdgeDistance` so clicking the
     /// button can never produce a zero-length or full-length split.
     private static let minSplitEdgeDistance: TimeInterval = 1.0
+    /// How far one VoiceOver adjust step moves the playhead.
+    static let adjustStep: TimeInterval = 10
+
+    /// Spoken playback position, for example "1 minute, 5 seconds of 3 minutes".
+    static func accessibilityPosition(current: TimeInterval, duration: TimeInterval) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.zeroFormattingBehavior = .dropAll
+        func spoken(_ seconds: TimeInterval) -> String {
+            let whole = max(0, seconds.rounded(.down))
+            return whole < 1 ? "0 seconds" : formatter.string(from: whole) ?? ""
+        }
+        return "\(spoken(current)) of \(spoken(duration))"
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -164,8 +187,23 @@ struct AudioPlayerView: View {
                 )
             }
             .frame(height: 40)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Playback position")
-            .accessibilityValue("\(formatTime(vm.currentTime)) of \(formatTime(vm.duration))")
+            .accessibilityValue(Self.accessibilityPosition(current: vm.currentTime, duration: vm.duration))
+            .accessibilityHint("Adjust to move 10 seconds back or forward")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: vm.skip(Self.adjustStep)
+                case .decrement: vm.skip(-Self.adjustStep)
+                @unknown default: break
+                }
+            }
+
+            if vm.loadFailed {
+                Label("Cannot play this audio", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             // Controls row
             HStack(spacing: 8) {
@@ -184,6 +222,7 @@ struct AudioPlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!vm.hasAudio)
+                .help("Back 10 seconds")
                 .accessibilityLabel("Skip back 10 seconds")
 
                 Button { vm.togglePlay() } label: {
@@ -194,6 +233,7 @@ struct AudioPlayerView: View {
                 .buttonStyle(.plain)
                 .disabled(!vm.hasAudio)
                 .keyboardShortcut(.space, modifiers: [])
+                .help(vm.isPlaying ? "Pause (Space)" : "Play (Space)")
                 .accessibilityLabel(vm.isPlaying ? "Pause" : "Play")
 
                 Button { vm.skip(30) } label: {
@@ -202,6 +242,7 @@ struct AudioPlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!vm.hasAudio)
+                .help("Forward 30 seconds")
                 .accessibilityLabel("Skip forward 30 seconds")
 
                 if onSplit != nil {
@@ -268,7 +309,7 @@ struct AudioPlayerView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Everything after \(formatTime(vm.currentTime)) is moved to a new session. The original keeps the first \(formatTime(vm.currentTime)).")
+            Text("Everything after \(formatTime(vm.currentTime)) is moved to a new session. The original keeps the first \(formatTime(vm.currentTime)). You cannot undo a split.")
         }
     }
 

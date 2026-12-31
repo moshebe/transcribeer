@@ -208,6 +208,24 @@ struct HebrewModelDownloaderTests {
         #expect(downloader.isInstalled(entry))
     }
 
+    @Test("isInstalled returns false when a bundle is missing its weight file")
+    @MainActor
+    func isInstalledBundleWithoutWeights() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let folderName = "stopped-model"
+        let modelFolder = tmpDir.appendingPathComponent(folderName)
+        try createRequiredBundles(in: modelFolder)
+        // A download that stopped part way: model.mil refers to weights that are not there.
+        let mil = #"BLOBFILE(path = string("@model_path/weights/weight.bin"), offset = uint64(64))"#
+        try Data(mil.utf8).write(to: modelFolder.appendingPathComponent("TextDecoder.mlmodelc/model.mil"))
+
+        let downloader = HebrewModelDownloader(modelsBaseDir: tmpDir)
+        let entry = try makeEntry(folderName: folderName)
+        #expect(!downloader.isInstalled(entry))
+    }
+
     @Test("isInstalled returns false when only some bundles present")
     @MainActor
     func isInstalledPartialBundles() throws {

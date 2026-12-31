@@ -52,6 +52,9 @@ struct CloudRetryPolicy: Sendable {
 
     static func isRetryable(_ error: Error) -> Bool {
         if error is CancellationError { return false }
+        if let subscriptionError = error as? GeminiSubscriptionError {
+            return subscriptionError.isTransient
+        }
         if let urlError = error as? URLError {
             return transientURLErrorCodes.contains(urlError.code)
         }

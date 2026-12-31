@@ -17,9 +17,12 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 
 - **Dual-source audio capture** — records microphone and system audio separately via Core Audio process tap + AVAudioEngine, then mixes to a single timeline
 - **On-device transcription** — [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, Apple Silicon optimized), Hebrew and multilingual
+- **TinyASR** — a second on-device backend ([tinyasr](https://github.com/dkaraush/tinyasr)): 35 MB models for Hebrew and English, an hour of audio in less than a minute on the CPU (`[transcription] backend = "tinyasr"`). It labels your microphone and the other side of the call, with no further speaker separation
 - **Other transcription backends** — Apple SpeechAnalyzer (macOS 26 or later), or cloud transcription with OpenAI or Gemini (`[transcription] backend`). Each needs its own credential; see [API Keys](#api-keys)
 - **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device)
 - **LLM summarization** — Ollama (local), OpenAI, Anthropic, or Gemini (via Google Cloud ADC)
+- **Summaries on your subscription** — use a Claude, ChatGPT or Cursor subscription through the Claude Code, Codex or Cursor Agent command-line tool: no API key and no cost for each summary
+- **Transcription on your Google plan** — `[transcription] backend = "gemini_subscription"` sends the audio to Gemini through the Antigravity CLI (`agy`), signed in with your Google account: no API key and no cost for each request. It counts against the plan's weekly Gemini limit, which a few hours of audio can use up; **Settings → Transcription** shows what remains
 - **Streaming summaries** — live markdown preview as the LLM generates output
 - **Custom summary profiles** — swap in a different prompt per session without touching config
 - **Native SwiftUI menubar app** — start/stop recording from the menu bar, session browser, settings UI
@@ -31,7 +34,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 | Layer | Technology |
 |-------|-----------|
 | Audio capture | Core Audio process tap + AVAudioEngine (Swift) |
-| Transcription | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, on-device) |
+| Transcription | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, on-device), [tinyasr](https://github.com/dkaraush/tinyasr) (Rust, on-device, Apache-2.0) |
 | Diarization | [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device) |
 | Summarization | [Ollama](https://ollama.ai) (local), [OpenAI](https://openai.com), [Anthropic](https://anthropic.com), [Gemini](https://cloud.google.com/vertex-ai) |
 | GUI | Native SwiftUI menubar app |
@@ -50,7 +53,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 brew install --cask moshebe/pkg/transcribeer
 ```
 
-This downloads the signed DMG, installs `Transcribeer.app` into `/Applications`, and handles future upgrades via `brew upgrade --cask transcribeer`.
+This downloads the DMG (ad-hoc signed, not notarized), installs `Transcribeer.app` into `/Applications`, and handles future upgrades via `brew upgrade --cask transcribeer`.
 
 To uninstall and remove all data:
 
@@ -94,12 +97,14 @@ make logs       # stream live logs
 Click the menubar icon to start/stop recording. The full pipeline (record → transcribe → summarize) runs automatically based on your `pipeline.mode` config.
 
 Each session is stored as a folder under `~/.transcribeer/sessions/` containing:
-- `audio.mic.caf` — microphone recording (mono, original sample rate)
-- `audio.sys.caf` — system audio recording (mono, original sample rate)
+- `audio.mic.m4a` — microphone recording (AAC)
+- `audio.sys.m4a` — system audio recording (AAC)
 - `timing.json` — per-stream start timestamps for timeline alignment
 - `audio.m4a` — mixed output (AAC, 48 kHz, 128 kbps)
 - `transcript.txt` — full transcript with speaker labels
 - `summary.md` — LLM-generated summary
+
+During recording and processing, the two source files are `audio.mic.caf` and `audio.sys.caf` (mono, original sample rate). When the pipeline finishes, it compresses each one to `.m4a` and deletes the `.caf`. A `.caf` stays if its compression fails.
 
 ### Meeting detection
 
@@ -124,14 +129,14 @@ meeting_auto_record = false            # auto-start when a meeting is detected
 meeting_auto_record_apps = ["us.zoom.xos"]  # bundle IDs allowed to auto-start
 
 [transcription]
-backend = "whisperkit"                  # whisperkit | speech_analyzer (macOS 26+) | openai | gemini
+backend = "whisperkit"                  # whisperkit | tinyasr | speech_analyzer (macOS 26+) | openai | gemini | gemini_subscription
 language = "auto"                      # auto, he, en, etc.
 model = "openai_whisper-large-v3_turbo"
 diarization = "pyannote"              # pyannote | none
 num_speakers = 0                      # 0 = auto-detect
 
 [summarization]
-backend = "ollama"                    # ollama | openai | anthropic | gemini
+backend = "ollama"                    # ollama | openai | anthropic | gemini | claude_subscription | codex_subscription | cursor_subscription
 model = "llama3"
 ollama_host = "http://localhost:11434"
 prompt_on_stop = false
@@ -157,9 +162,13 @@ Each feature needs one credential:
 | Summarization with Ollama | None |
 | Summarization with OpenAI or Anthropic | API key |
 | Summarization with Gemini | Google Cloud Application Default Credentials (ADC) |
+| Summarization with a Claude subscription | [Claude Code](https://claude.com/claude-code) installed and signed in (`claude auth login`) |
+| Summarization with a ChatGPT subscription | [Codex](https://github.com/openai/codex) installed and signed in (`codex login`) |
+| Summarization with a Cursor subscription | [Cursor CLI](https://cursor.com/cli) (`cursor-agent`) installed and signed in (`cursor-agent login`) |
 | Transcription with OpenAI | API key |
 | Transcription with Gemini | Gemini API key (not ADC) |
-| Transcription with WhisperKit or Apple SpeechAnalyzer | None |
+| Transcription with a Google plan (`gemini_subscription`) | Antigravity CLI installed (`brew install --cask antigravity-cli`) and signed in with a Google account (`agy login`) |
+| Transcription with WhisperKit, TinyASR or Apple SpeechAnalyzer | None |
 
 API keys are stored in the **macOS Keychain**, never in the config file. Enter a key once in **Settings → Transcription** (cloud transcription) or **Settings → Summarization** (summaries). The OpenAI key is one Keychain entry that both features use. The Gemini transcription key is separate from the Gemini summarization credential.
 

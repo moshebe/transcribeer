@@ -22,14 +22,15 @@ APP_MACOS    = $(APP_CONTENTS)/MacOS
 APP_RESOURCES = $(APP_CONTENTS)/Resources
 # Stamp file touched after a successful bundle assemble+sign. Used to skip the
 # whole cp/codesign/agent-restart dance when nothing actually changed.
-# Lives outside the bundle so codesign --deep doesn't trip on a foreign file.
+# Lives outside the bundle so the bundle signature does not have to seal a
+# foreign file.
 APP_STAMP    = $(PROJECT_DIR)/gui/.build/.build-dev.stamp
 # Backup of the unsigned release binary as it was when last bundled. We compare
 # the freshly-built release binary against this — not against the bundle binary,
 # which codesign rewrites in place — to decide whether a rebuild is needed.
-# Lives outside the bundle for the same reason as APP_STAMP: codesign --deep
-# would otherwise treat it as a nested executable and bail with
-# errSecInternalComponent.
+# Lives outside the bundle for the same reason as APP_STAMP: in Contents/MacOS
+# codesign would treat it as nested code, and it has no signature of its own
+# (SIGN_BUNDLE runs without --deep), so signing the bundle would fail.
 APP_UNSIGNED_BACKUP = $(PROJECT_DIR)/gui/.build/TranscribeerApp.unsigned
 # Read-only MCP server (gui target TranscribeerMCP). It ships next to the app
 # binary, so a brew/DMG install has it at
@@ -58,6 +59,31 @@ COPY_SPM_BUNDLES = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
 		rm -rf "$(APP_RESOURCES)/$${b\#\#*/}"; \
 		ditto "$$b" "$(APP_RESOURCES)/$${b\#\#*/}"; \
 	done
+# tinyasr is Apache-2.0: its license text ships with the binary that links it.
+TINYASR_LICENSE = gui/Vendor/TinyASR.xcframework/LICENSE
+COPY_TINYASR_LICENSE = mkdir -p "$(APP_RESOURCES)/Licenses" \
+	&& cp $(TINYASR_LICENSE) "$(APP_RESOURCES)/Licenses/tinyasr-LICENSE.txt"
+
+# App icon: build Contents/Resources/AppIcon.icns from assets/logo.png when the
+# logo is newer than the icon (or the icon is missing). Info.plist names it in
+# CFBundleIconFile, the Dock badge code loads it, and make-dmg.sh uses it as the
+# volume icon. build-dev and build-release both run it, so the release bundle
+# gets the same icon as the dev bundle.
+APP_ICON_SOURCE = assets/logo.png
+APP_ICON = $(APP_RESOURCES)/AppIcon.icns
+INSTALL_APP_ICON = if [ -f $(APP_ICON_SOURCE) ] && [ $(APP_ICON_SOURCE) -nt $(APP_ICON) ]; then \
+		iconset_root="$$(mktemp -d /tmp/transcribeer-iconset.XXXXXX)"; \
+		iconset_dir="$$iconset_root/AppIcon.iconset"; \
+		mkdir -p "$$iconset_dir"; \
+		for spec in 16:16x16 32:16x16@2x 32:32x32 64:32x32@2x 128:128x128 \
+			256:128x128@2x 256:256x256 512:256x256@2x 512:512x512 1024:512x512@2x; do \
+			sips -z "$${spec%%:*}" "$${spec%%:*}" $(APP_ICON_SOURCE) \
+				--out "$$iconset_dir/icon_$${spec\#*:}.png" >/dev/null; \
+		done; \
+		rm -f $(APP_ICON); \
+		iconutil --convert icns --output $(APP_ICON) "$$iconset_dir"; \
+		rm -rf "$$iconset_root"; \
+	fi
 SPM_BUNDLES_PRESENT = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
 		[ ! -d "$$b" ] || [ -d "$(APP_RESOURCES)/$${b\#\#*/}" ] || exit 1; \
 	done
@@ -83,7 +109,7 @@ LSREGISTER = /System/Library/Frameworks/CoreServices.framework/Versions/A/Framew
 OBSIDIAN_VAULT ?= $(HOME)/Library/Mobile Documents/com~apple~CloudDocs/$(shell id -un)
 OBSIDIAN_PLUGIN_DIR = $(OBSIDIAN_VAULT)/.obsidian/plugins/transcribeer
 
-.PHONY: gui gui-build gui-build-release build-dev build-release build-dev-variant gui-dev-variant logs help dev dev-uninstall dev-restart start stop open spotlight-link obsidian-plugin lint lint-fix lint-strict clean reset-mac-permissions sign check-identity setup-dev-cert verify-capture e2e dmg release
+.PHONY: gui gui-build gui-build-release build-dev build-release build-dev-variant gui-dev-variant logs help dev dev-uninstall dev-restart start stop open spotlight-link obsidian-plugin lint lint-fix lint-strict clean reset-mac-permissions sign check-identity setup-dev-cert verify-capture e2e tinyasr dmg release
 
 help:
 	@echo "dev targets:"
@@ -114,10 +140,11 @@ help:
 	@echo "  make lint-strict    run swiftlint with --strict (warnings fail)"
 	@echo "  make e2e             end-to-end gates: session format contracts, pipeline against a mock"
 	@echo "                       OpenAI server, speech fixtures through the app's transcription code"
-	@echo "                       (downloads $(E2E_MODEL) once)"
+	@echo "                       (downloads $(E2E_MODEL) and the TinyASR models once)"
+	@echo "  make tinyasr         build the tinyasr static library (needs cargo; other targets run it)"
 	@echo "  make verify-capture  manual real-audio pipeline check (needs built .app + TCC)"
 	@echo "  make dmg             build release .app then package as dist/Transcribeer-<version>.dmg"
-	@echo "  make release VERSION=x.y.z  tag + push; CI attaches DMG and opens Cask PR"
+	@echo "  make release VERSION=x.y.z  tag + push, then start the Release workflow (gh)"
 
 
 # ── lint ──────────────────────────────────────────────────────────────────────
@@ -146,11 +173,21 @@ lint-strict:
 # 4. Speech fixture gate: tests/e2e/fixtures through DualSourceTranscriber with
 #    a small WhisperKit model, fails when a fixture's WER is above its maxWER.
 #    The model lands in ~/.transcribeer/models (the app's cache) on first run.
+# 5. The same fixtures through TinyASRTranscriber: once with each fixture's
+#    language, once with automatic language detection.
 E2E_MODEL ?= openai_whisper-tiny
 
-e2e:
+e2e: tinyasr
 	cd gui && swift test --filter 'TranscribeerE2ETests|SessionFormatContractTests|PipelineE2ETests|TranscribeerMCPTests'
 	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --model "$(E2E_MODEL)"
+	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --engine tinyasr
+	cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --engine tinyasr --language auto
+
+# ── tinyasr static library ────────────────────────────────────────────────────
+# gui/Package.swift links gui/Vendor/TinyASR.xcframework, which is not in git.
+# The script builds it from a pinned commit and does nothing when it is current.
+tinyasr:
+	@bash $(PROJECT_DIR)/scripts/build-tinyasr.sh
 
 # ── verify capture (manual E2E, needs built .app + TCC) ────────────────────
 verify-capture:
@@ -158,7 +195,7 @@ verify-capture:
 
 # ── clean ─────────────────────────────────────────────────────────────────────
 clean:
-	rm -rf gui/.build
+	rm -rf gui/.build capture/.build
 	rm -f $(APP_STAMP)
 	@echo "✓ build caches cleared"
 
@@ -412,11 +449,11 @@ spotlight-link:
 # ── Swift native GUI ──────────────────────────────────────────────────────────
 # gui-build: compile with DEV_BUILD flag (used by make dev / make gui).
 # gui-build-release: compile without DEV_BUILD flag (production binary, no badge).
-gui-build:
+gui-build: tinyasr
 	cd gui && swift build -c release -q -Xswiftc -DDEV_BUILD
 	@echo "✓ gui binary: gui/.build/release/TranscribeerApp (+ $(MCP_BINARY))"
 
-gui-build-release:
+gui-build-release: tinyasr
 	cd gui && swift build -c release -q
 	@echo "✓ gui binary (release): gui/.build/release/TranscribeerApp (+ $(MCP_BINARY))"
 
@@ -425,9 +462,10 @@ gui-build-release:
 # whole cp + icon + codesign dance. We compare against APP_UNSIGNED_BACKUP
 # rather than the in-bundle binary because codesign rewrites the latter in
 # place, so the unsigned release output and the signed bundle copy would
-# never match. Earlier versions kept that backup inside Contents/MacOS/,
-# which triggered codesign --deep → errSecInternalComponent on the foreign
-# Mach-O sibling; it now lives next to APP_STAMP, outside the bundle.
+# never match. Earlier versions kept that backup inside Contents/MacOS/ and
+# signed the bundle with --deep, which failed with errSecInternalComponent on
+# the foreign Mach-O sibling; it now lives next to APP_STAMP, outside the
+# bundle, and the bundle is signed without --deep (see SIGN_BUNDLE).
 build-dev: gui-build
 	@if [ -f $(APP_STAMP) ] && [ -d $(APP_BUNDLE) ] \
 		&& cmp -s gui/.build/release/TranscribeerApp $(APP_UNSIGNED_BACKUP) \
@@ -466,25 +504,9 @@ build-dev: gui-build
 	fi; \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || \
 		cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
-	if [ -f assets/logo.png ] && [ assets/logo.png -nt $(APP_RESOURCES)/AppIcon.icns ]; then \
-		iconset_root="$$(mktemp -d /tmp/transcribeer-iconset.XXXXXX)"; \
-		iconset_dir="$$iconset_root/AppIcon.iconset"; \
-		mkdir -p "$$iconset_dir"; \
-		sips -z 16 16 assets/logo.png --out "$$iconset_dir/icon_16x16.png" >/dev/null; \
-		sips -z 32 32 assets/logo.png --out "$$iconset_dir/icon_16x16@2x.png" >/dev/null; \
-		sips -z 32 32 assets/logo.png --out "$$iconset_dir/icon_32x32.png" >/dev/null; \
-		sips -z 64 64 assets/logo.png --out "$$iconset_dir/icon_32x32@2x.png" >/dev/null; \
-		sips -z 128 128 assets/logo.png --out "$$iconset_dir/icon_128x128.png" >/dev/null; \
-		sips -z 256 256 assets/logo.png --out "$$iconset_dir/icon_128x128@2x.png" >/dev/null; \
-		sips -z 256 256 assets/logo.png --out "$$iconset_dir/icon_256x256.png" >/dev/null; \
-		sips -z 512 512 assets/logo.png --out "$$iconset_dir/icon_256x256@2x.png" >/dev/null; \
-		sips -z 512 512 assets/logo.png --out "$$iconset_dir/icon_512x512.png" >/dev/null; \
-		sips -z 1024 1024 assets/logo.png --out "$$iconset_dir/icon_512x512@2x.png" >/dev/null; \
-		rm -f $(APP_RESOURCES)/AppIcon.icns; \
-		iconutil --convert icns --output $(APP_RESOURCES)/AppIcon.icns "$$iconset_dir"; \
-		rm -rf "$$iconset_root"; \
-	fi; \
+	$(INSTALL_APP_ICON); \
 	$(COPY_SPM_BUNDLES); \
+	$(COPY_TINYASR_LICENSE); \
 	$(SIGN_MCP); \
 	$(SIGN_BUNDLE); \
 	touch $(APP_STAMP); \
@@ -506,7 +528,9 @@ build-release: gui-build-release
 	mv -f $(APP_MACOS)/$(MCP_BINARY).new $(APP_MACOS)/$(MCP_BINARY); \
 	cp gui/.build/release/$(MCP_BINARY) $(MCP_UNSIGNED_BACKUP); \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
+	$(INSTALL_APP_ICON); \
 	$(COPY_SPM_BUNDLES); \
+	$(COPY_TINYASR_LICENSE); \
 	$(SIGN_MCP); \
 	$(SIGN_BUNDLE); \
 	touch $(APP_STAMP); \
@@ -583,15 +607,26 @@ dmg: build-release
 	@bash $(PROJECT_DIR)/scripts/make-dmg.sh
 
 # ── Release ───────────────────────────────────────────────────────────────────
-# Tags HEAD, pushes the tag, and lets .github/workflows/release.yml take over:
-#   - builds the release .app + DMG on macOS-latest
+# Tags HEAD, pushes the tag, then starts .github/workflows/release.yml with
+# `gh workflow run`. The workflow has only a workflow_dispatch trigger: a tag
+# push alone does not start it (the push trigger was removed on purpose, see
+# commit d39a1cb). The workflow:
+#   - builds the release .app + DMG from the tag on macos-latest
 #   - attaches the DMG to the GitHub Release
 #   - opens a Cask update PR against moshebe/homebrew-pkg
+#     (needs the HOMEBREW_TAP_TOKEN repository secret)
+#
+# Needs an authenticated gh CLI; it is checked before the tag is created.
+# If the dispatch fails after the push, start it by hand:
+#   gh workflow run release.yml -f tag=vX.Y.Z
 #
 # Usage: make release VERSION=0.2.0
 release:
 	@if [ -z "$(VERSION)" ]; then echo "Usage: make release VERSION=x.y.z"; exit 1; fi
 	@if git tag | grep -q "^v$(VERSION)$$"; then echo "ERROR: tag v$(VERSION) already exists"; exit 1; fi
+	@command -v gh >/dev/null || { echo "ERROR: gh not installed (brew install gh); it starts the release workflow"; exit 1; }
+	@gh auth status >/dev/null 2>&1 || { echo "ERROR: gh is not logged in. Run: gh auth login"; exit 1; }
 	git tag -a "v$(VERSION)" -m "Release v$(VERSION)"
 	git push origin "v$(VERSION)"
-	@echo "✓ pushed tag v$(VERSION) — CI will build the DMG and open the Cask PR"
+	gh workflow run release.yml -f tag="v$(VERSION)"
+	@echo "✓ pushed tag v$(VERSION) and started the Release workflow (gh run list --workflow release.yml)"

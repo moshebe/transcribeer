@@ -11,7 +11,8 @@ struct AppStateTests {
               (.recording(startTime: .now), true),
               (.transcribing, false),
               (.summarizing, false),
-              (.done(sessionPath: "/tmp"), false),
+              (.done(sessionPath: "/tmp", outcome: .summaryReady), false),
+              (.done(sessionPath: "/tmp", outcome: .summaryFailed), false),
               (.error("fail"), false),
           ])
     func isRecording(state: AppState, expected: Bool) {
@@ -26,7 +27,8 @@ struct AppStateTests {
               (.recording(startTime: .now), true),
               (.transcribing, true),
               (.summarizing, true),
-              (.done(sessionPath: "/tmp"), false),
+              (.done(sessionPath: "/tmp", outcome: .summaryReady), false),
+              (.done(sessionPath: "/tmp", outcome: .summaryFailed), false),
               (.error("fail"), false),
           ])
     func isBusy(state: AppState, expected: Bool) {

@@ -464,3 +464,67 @@ struct AudioMixerTests {
         #expect(abs(actualDuration - duration) < 0.1)
     }
 }
+
+// MARK: - Expected output length
+
+struct AudioMixerExpectedLengthTests {
+    @Test("expectedOutputSeconds counts leading silence and the sys retag, and matches the mix")
+    func expectedLengthMatchesMix() throws {
+        let dir = makeSessionDir()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let micURL = dir.appendingPathComponent("audio.mic.caf")
+        let sysURL = dir.appendingPathComponent("audio.sys.caf")
+        let outURL = dir.appendingPathComponent("audio.m4a")
+        try writeCaf(url: micURL, samples: [Float](repeating: 0.1, count: 96_000), sampleRate: 48_000)
+        try writeCaf(url: sysURL, samples: [Float](repeating: 0.1, count: 96_000), sampleRate: 48_000)
+        let timing = TimingMetadata(
+            micStartEpoch: 1000,
+            sysStartEpoch: 1000.5,
+            sysDeclaredSampleRate: 48_000,
+            sysEffectiveSampleRate: 44_100
+        )
+
+        let mixer = AudioMixer()
+        let expected = mixer.expectedOutputSeconds(micURL: micURL, sysURL: sysURL, timing: timing)
+        #expect(abs(expected - (96_000.0 / 44_100 + 0.5)) < 0.001)
+
+        try mixer.mix(micURL: micURL, sysURL: sysURL, timing: timing, outputURL: outURL)
+        let out = try AVAudioFile(forReading: outURL)
+        #expect(abs(Double(out.length) / out.fileFormat.sampleRate - expected) < 0.1)
+        #expect(mixer.expectedOutputSeconds(
+            micURL: dir.appendingPathComponent("missing.caf"),
+            sysURL: dir.appendingPathComponent("missing2.caf"),
+            timing: TimingMetadata()
+        ) == 0)
+    }
+}
+
+struct AudioMixerSubChunkOffsetTests {
+    @Test("A sys start offset under one chunk is kept exactly, not rounded up to the chunk")
+    func subChunkOffset() throws {
+        let dir = makeSessionDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let micURL = dir.appendingPathComponent("audio.mic.caf")
+        let sysURL = dir.appendingPathComponent("audio.sys.caf")
+        let outURL = dir.appendingPathComponent("audio.m4a")
+        // Silent mic for 3 s, sys tone for 1 s that starts 0.5 s later.
+        try writeCaf(url: micURL, samples: [Float](repeating: 0, count: 144_000), sampleRate: 48000)
+        try writeCaf(
+            url: sysURL,
+            samples: sineWave(frequency: 1000, sampleRate: 48000, duration: 1.0, amplitude: 0.5),
+            sampleRate: 48000
+        )
+        let timing = TimingMetadata(micStartEpoch: 0, sysStartEpoch: 0.5, sysDeclaredSampleRate: 48000)
+
+        try AudioMixer().mix(micURL: micURL, sysURL: sysURL, timing: timing, outputURL: outURL)
+
+        let output = try readSamples(at: outURL)
+        let sr = 48000.0
+        try #require(output.count >= Int(3 * sr))
+        // The tone covers 0.5–1.5 s. Before the fix it covered 1.0–2.0 s.
+        #expect(rms(Array(output[Int(0.6 * sr)..<Int(0.9 * sr)])) > 0.3)
+        #expect(rms(Array(output[Int(1.6 * sr)..<Int(1.9 * sr)])) < 0.05)
+    }
+}

@@ -111,10 +111,10 @@ struct PricingCatalogTests {
         #expect(cost == nil)
     }
 
-    @Test("local whisperkit transcription is free")
-    func whisperkitFree() {
+    @Test("local transcription is free", arguments: ["whisperkit", "tinyasr", "speech_analyzer"])
+    func localBackendsFree(backend: String) {
         let cost = PricingCatalog.transcriptionCost(
-            backend: "whisperkit",
+            backend: backend,
             model: "large-v3",
             audioSeconds: 600,
         )

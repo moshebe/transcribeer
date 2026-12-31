@@ -17,16 +17,18 @@ enum HebrewModelDownloadError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case let .sha256Mismatch(expected, got):
-            "SHA-256 mismatch — expected \(expected), got \(got). Download may be corrupt."
-        case let .extractionFailed(code, stderr):
-            "tar extraction failed (exit \(code)): \(stderr)"
+        case .sha256Mismatch:
+            "The download is damaged. Try again."
+        case .extractionFailed:
+            "Could not unpack the model. Make sure there is free disk space and try again."
         case let .writeFailed(url, underlying):
-            "Failed to write \(url.lastPathComponent): \(underlying.localizedDescription)"
+            "Could not save \(url.lastPathComponent): \(underlying.localizedDescription) "
+                + "Make sure there is free disk space and try again."
         case let .network(underlying):
-            "Network error: \(underlying.localizedDescription)"
-        case let .missingBundles(archive):
-            "\(archive) doesn't contain a WhisperKit CoreML model (AudioEncoder, TextDecoder, MelSpectrogram)."
+            "Could not download the model: \(underlying.localizedDescription) "
+                + "Check your internet connection and try again."
+        case .missingBundles:
+            "The download does not contain a usable speech model. Try again later."
         case .downloadInProgress:
             "Another model download is in progress. Wait for it to finish and try again."
         }
@@ -105,13 +107,6 @@ final class HebrewModelDownloader {
     private let modelsBaseDir: URL
     private let logger = Logger(subsystem: "com.transcribeer", category: "model-downloader")
 
-    /// Required CoreML bundles that must be present for a model to be considered installed.
-    nonisolated private static let requiredBundles = [
-        "AudioEncoder.mlmodelc",
-        "TextDecoder.mlmodelc",
-        "MelSpectrogram.mlmodelc",
-    ]
-
     // MARK: - Init
 
     /// - Parameters:
@@ -130,22 +125,18 @@ final class HebrewModelDownloader {
 
     // MARK: - Public API
 
-    /// Returns true when the model's three required `.mlmodelc` bundles are present in the cache.
+    /// Returns true when the model's required `.mlmodelc` bundles are in the cache and complete.
     nonisolated func isInstalled(_ entry: ModelManifestEntry) -> Bool {
-        Self.hasRequiredBundles(modelsBaseDir.appendingPathComponent(entry.extractedFolderName, isDirectory: true))
-    }
-
-    nonisolated private static func hasRequiredBundles(_ folder: URL) -> Bool {
-        let fm = FileManager.default
-        return requiredBundles.allSatisfy { bundle in
-            fm.fileExists(atPath: folder.appendingPathComponent(bundle).path)
-        }
+        WhisperModelCache.isComplete(folder: modelsBaseDir.appendingPathComponent(
+            entry.extractedFolderName,
+            isDirectory: true,
+        ))
     }
 
     /// The published tarballs wrap the model in an extra folder of the same name,
     /// so search a few levels down for the directory that holds the bundles.
     nonisolated private static func findModelRoot(in dir: URL, depth: Int = 3) -> URL? {
-        if hasRequiredBundles(dir) { return dir }
+        if WhisperModelCache.isComplete(folder: dir) { return dir }
         guard depth > 0,
               let children = try? FileManager.default.contentsOfDirectory(
                   at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles

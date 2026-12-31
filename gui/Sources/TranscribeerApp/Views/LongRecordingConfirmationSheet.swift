@@ -35,6 +35,8 @@ struct LongRecordingConfirmationSheet: View {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
+                .help("Press Return")
 
                 Button {
                     onConfirm(false)
@@ -49,6 +51,8 @@ struct LongRecordingConfirmationSheet: View {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Press Esc")
             }
         }
         .padding(24)

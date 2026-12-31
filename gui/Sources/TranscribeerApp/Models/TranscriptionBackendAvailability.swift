@@ -6,23 +6,39 @@ import Foundation
 /// them while SwiftUI is computing `body`. Resolve this value asynchronously and
 /// keep menu rendering pure.
 struct TranscriptionBackendAvailability: Equatable, Sendable {
-    static let localOnly = Self(available: [.whisperkit])
+    static let localOnly = Self(available: [])
 
     private let available: Set<TranscriptionBackend>
 
+    /// Local backends need no credential, so they are always available.
+    /// SpeechAnalyzer needs macOS 26.
+    static var localBackends: Set<TranscriptionBackend> {
+        var local = Set(TranscriptionBackend.allCases.filter(\.isLocal))
+        if #unavailable(macOS 26.0) {
+            local.remove(.speechAnalyzer)
+        }
+        return local
+    }
+
     init(available: Set<TranscriptionBackend>) {
-        self.available = available.union([.whisperkit])
+        self.available = available.union(Self.localBackends)
     }
 
     func isAvailable(_ backend: TranscriptionBackend) -> Bool {
         available.contains(backend)
     }
 
+    /// A subscription backend is available when its tool is installed; the
+    /// sign-in is checked when a transcription starts.
     static func resolve(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        apiKeyProvider: (String) -> String? = KeychainHelper.getAPIKey
+        apiKeyProvider: (String) -> String? = KeychainHelper.getAPIKey,
+        locateAntigravity: () -> URL? = { AntigravityCLI.locate() }
     ) -> Self {
-        var available: Set<TranscriptionBackend> = [.whisperkit]
+        var available = localBackends
+        if locateAntigravity() != nil {
+            available.insert(.geminiSubscription)
+        }
         for backend in TranscriptionBackend.allCases where backend.usesAPIKey {
             if hasCredential(for: backend, environment: environment, apiKeyProvider: apiKeyProvider) {
                 available.insert(backend)

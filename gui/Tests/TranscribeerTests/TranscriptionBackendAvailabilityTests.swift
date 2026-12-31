@@ -3,11 +3,17 @@ import Testing
 @testable import TranscribeerApp
 
 struct TranscriptionBackendAvailabilityTests {
-    @Test("WhisperKit is always available")
-    func whisperKitAlwaysAvailable() {
+    @Test("Local backends are always available")
+    func localBackendsAlwaysAvailable() {
         let availability = TranscriptionBackendAvailability(available: [])
 
         #expect(availability.isAvailable(.whisperkit))
+        #expect(availability.isAvailable(.tinyasr))
+        if #available(macOS 26.0, *) {
+            #expect(availability.isAvailable(.speechAnalyzer))
+        } else {
+            #expect(availability.isAvailable(.speechAnalyzer) == false)
+        }
         #expect(availability.isAvailable(.openai) == false)
         #expect(availability.isAvailable(.gemini) == false)
     }

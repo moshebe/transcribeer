@@ -117,7 +117,7 @@ enum RecordingIndicatorRenderer {
         case .idle, .recording: "mic"
         case .transcribing, .summarizing: "ellipsis.circle"
         case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation: "questionmark.circle"
-        case .done: "checkmark.circle"
+        case let .done(_, outcome): outcome.isFailure ? "exclamationmark.circle" : "checkmark.circle"
         case .error: "exclamationmark.triangle"
         }
     }

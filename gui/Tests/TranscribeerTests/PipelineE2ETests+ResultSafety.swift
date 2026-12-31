@@ -237,7 +237,10 @@ extension PipelineE2ETests {
         let runner = PipelineRunner()
         await runner.processSession(session, config: mock.config, summarize: true)
 
-        #expect(runner.state == .done(sessionPath: session.path), "the transcript is what matters")
+        #expect(
+            runner.state == .done(sessionPath: session.path, outcome: .summaryFailed),
+            "the transcript is what matters, but the state must not claim a summary"
+        )
         #expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("transcript.txt").path))
         #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("summary.md").path))
         #expect(SessionManager.sessionRow(session).lastFailure?.stage == .summarization)
@@ -283,13 +286,19 @@ extension PipelineE2ETests {
     /// and their `meta.json` fields.
     static func makeSeededSession() throws -> URL {
         let session = try makeSession(from: "en_single_standup")
-        let files = ["transcript.txt": Old.transcript, "summary.md": Old.summary, "description.txt": Old.description]
-        for (name, text) in files {
-            try text.write(to: session.appendingPathComponent(name), atomically: true, encoding: .utf8)
-        }
-        SessionManager.setLanguage(session, "he")
-        SessionManager.setTranscriptionUsage(session, Old.transcriptionUsage)
-        SessionManager.setSummarizationUsage(session, Old.summarizationUsage)
+        // The same calls as `PipelineRunner.commitTranscript` and `commitSummary`.
+        try SessionManager.commitResult(
+            .transcription,
+            in: session,
+            files: ["transcript.txt": Old.transcript],
+            meta: ["transcription_meta": Old.transcriptionUsage.dict(), "language": "he"],
+        )
+        try SessionManager.commitResult(
+            .summarization,
+            in: session,
+            files: ["summary.md": Old.summary, "description.txt": Old.description],
+            meta: ["summarization_meta": Old.summarizationUsage.dict()],
+        )
         return session
     }
 

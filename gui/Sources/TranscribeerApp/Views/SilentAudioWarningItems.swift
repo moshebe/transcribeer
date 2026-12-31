@@ -9,7 +9,7 @@ struct SilentAudioWarningItems: View {
         let silent = SilentSource.allCases.filter(watcher.silentSources.contains)
         if !silent.isEmpty {
             ForEach(silent, id: \.self) { source in
-                Text(source.menuText)
+                Label(source.menuText, systemImage: "exclamationmark.triangle")
             }
             Text("Recording continues.")
             Divider()

@@ -1,5 +1,7 @@
 import Foundation
+import os
 import TOMLDecoder
+import TranscribeerSessions
 
 /// Mirrors ~/.transcribeer/config.toml.
 struct AppConfig: Equatable {
@@ -16,12 +18,15 @@ struct AppConfig: Equatable {
     /// Cloud model used when `transcriptionBackend == "gemini"`. Must accept
     /// audio inputs and support structured JSON output (Gemini 2.5+).
     var geminiTranscriptionModel: String = "gemini-2.5-flash"
+    /// Model used when `transcriptionBackend == "gemini_subscription"`.
+    /// `default` lets the Antigravity CLI select the model.
+    var geminiSubscriptionModel: String = AntigravityCLI.defaultModelName
     var diarization: String = "pyannote"
     var numSpeakers: Int = 0
     var llmBackend: String = "ollama"
     var llmModel: String = "llama3"
     var ollamaHost: String = "http://localhost:11434"
-    var sessionsDir: String = "~/.transcribeer/sessions"
+    var sessionsDir: String = SessionsLocation.defaultPath
     var pipelineMode: String = "record+transcribe+summarize"
     var meetingAutoRecord: Bool = false
     var meetingAutoRecordDelay: Int = 5
@@ -164,6 +169,7 @@ struct TranscriptionSection: Decodable {
     var model_repo: String?
     var openai_model: String?
     var gemini_model: String?
+    var gemini_subscription_model: String?
     var diarization: String?
     var num_speakers: Int?
     var idle_unload_minutes: Int?
@@ -216,6 +222,19 @@ struct RetentionSection: Decodable {
 
 // swiftlint:enable discouraged_optional_boolean
 
+// MARK: - Cloud model
+
+extension AppConfig {
+    /// The model setting of a cloud transcription backend.
+    func cloudTranscriptionModel(for backend: TranscriptionBackend) -> String {
+        switch backend {
+        case .openai: openaiTranscriptionModel
+        case .geminiSubscription: geminiSubscriptionModel
+        case .gemini, .whisperkit, .tinyasr, .speechAnalyzer: geminiTranscriptionModel
+        }
+    }
+}
+
 // MARK: - Load / Save
 
 extension AppConfig {
@@ -238,6 +257,8 @@ extension AppConfig {
 }
 
 enum ConfigManager {
+    private static let logger = Logger(subsystem: "com.transcribeer", category: "config")
+
     static let configPath: URL = {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".transcribeer/config.toml")
@@ -245,10 +266,22 @@ enum ConfigManager {
 
     static func load(from path: URL = configPath) -> AppConfig {
         var cfg = AppConfig()
-        guard
-            let data = try? Data(contentsOf: path),
-            let toml = try? TOMLDecoder().decode(TOMLFile.self, from: data)
-        else { return cfg }
+        guard FileManager.default.fileExists(atPath: path.path) else { return cfg }
+        let data: Data
+        let toml: TOMLFile
+        do {
+            data = try Data(contentsOf: path)
+        } catch {
+            logger.error("config read failed: \(error.localizedDescription, privacy: .public)")
+            return cfg
+        }
+        do {
+            toml = try TOMLDecoder().decode(TOMLFile.self, from: data)
+        } catch {
+            logger.error("config parse failed, using defaults: \(error.localizedDescription, privacy: .public)")
+            backUpUnreadable(data, of: path)
+            return cfg
+        }
 
         if let pipeline = toml.pipeline { applyPipeline(pipeline, to: &cfg) }
         if let transcription = toml.transcription { applyTranscription(transcription, to: &cfg) }
@@ -306,6 +339,7 @@ enum ConfigManager {
         cfg.whisperModelRepo = s.model_repo ?? cfg.whisperModelRepo
         cfg.openaiTranscriptionModel = s.openai_model ?? cfg.openaiTranscriptionModel
         cfg.geminiTranscriptionModel = s.gemini_model ?? cfg.geminiTranscriptionModel
+        cfg.geminiSubscriptionModel = s.gemini_subscription_model ?? cfg.geminiSubscriptionModel
         cfg.diarization = s.diarization ?? cfg.diarization
         cfg.numSpeakers = s.num_speakers ?? cfg.numSpeakers
         if let minutes = s.idle_unload_minutes, minutes >= 0 {
@@ -362,20 +396,32 @@ enum ConfigManager {
         cfg.retention.deleteTranscript = s.delete_transcript ?? cfg.retention.deleteTranscript
     }
 
+    /// Path of the copy that `load` keeps when config.toml does not parse.
+    static func backupPath(for path: URL) -> URL {
+        path.appendingPathExtension("bak")
+    }
+
+    /// Copies the bytes of a config file that does not parse to `config.toml.bak`.
+    /// The next `save` writes defaults over config.toml, so this is the only copy
+    /// of the user's settings. Keep one backup: the newest file that did not parse.
+    /// `save` only writes valid TOML, so the backup never holds defaults.
+    private static func backUpUnreadable(_ data: Data, of path: URL) {
+        let backup = backupPath(for: path)
+        do {
+            try data.write(to: backup, options: .atomic)
+            logger.notice("saved unreadable config to \(backup.path, privacy: .public)")
+        } catch {
+            logger.error("config backup failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     static func save(_ cfg: AppConfig, to path: URL = configPath) {
         let dir = path.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-        let autoRecordApps = cfg.meetingAutoRecordApps
-            .sorted()
-            .map(tomlString)
-            .joined(separator: ", ")
-        let calendarNames = cfg.calendarNames
-            .map(tomlString)
-            .joined(separator: ", ")
-        let exportFormats = cfg.integrations.exportFormats
-            .map(tomlString)
-            .joined(separator: ", ")
+        let autoRecordApps = tomlArray(cfg.meetingAutoRecordApps.sorted())
+        let calendarNames = tomlArray(cfg.calendarNames)
+        let exportFormats = tomlArray(cfg.integrations.exportFormats)
         let lines = """
         [pipeline]
         mode = \(tomlString(cfg.pipelineMode))
@@ -400,6 +446,7 @@ enum ConfigManager {
         model_repo = \(tomlString(cfg.whisperModelRepo))
         openai_model = \(tomlString(cfg.openaiTranscriptionModel))
         gemini_model = \(tomlString(cfg.geminiTranscriptionModel))
+        gemini_subscription_model = \(tomlString(cfg.geminiSubscriptionModel))
         diarization = \(tomlString(cfg.diarization))
         num_speakers = \(cfg.numSpeakers)
         idle_unload_minutes = \(cfg.idleUnloadMinutes)
@@ -444,6 +491,11 @@ enum ConfigManager {
         delete_transcript = \(cfg.retention.deleteTranscript)
         """
         try? lines.write(to: path, atomically: true, encoding: .utf8)
+    }
+
+    /// The items of a TOML array of strings, without the brackets.
+    static func tomlArray(_ values: [String]) -> String {
+        values.map(tomlString).joined(separator: ", ")
     }
 
     /// Encode a string as a TOML basic string literal — wraps in quotes and

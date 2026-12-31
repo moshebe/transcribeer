@@ -5,7 +5,6 @@ import os
 private let logger = Logger(subsystem: "com.transcribeer", category: "AudioMixer")
 
 public enum AudioMixerError: Error {
-    case cannotOpenInput(URL)
     case cannotCreateOutput(URL)
     case resampleFailed
 }
@@ -90,6 +89,31 @@ public final class AudioMixer {
         }
 
         try streamMix(micReader: micReader, sysReader: sysReader, outputFile: outputFile)
+    }
+
+    /// Length in seconds that `mix` produces for these inputs: the longer of
+    /// the two sources after leading silence and the sys drift retag. A
+    /// missing or unreadable source counts as 0. Callers compare it with the
+    /// written file to catch a mix that stopped early.
+    public func expectedOutputSeconds(micURL: URL, sysURL: URL, timing: TimingMetadata) -> Double {
+        let rate = targetFormat.sampleRate
+        let (micSilence, sysSilence) = Self.leadingSilenceFrames(timing: timing, targetRate: rate)
+        let mic = Self.sourceSeconds(url: micURL, retagSampleRate: nil)
+        let sys = Self.sourceSeconds(url: sysURL, retagSampleRate: Self.effectiveRetagRate(timing: timing))
+        let micTotal = mic > 0 ? mic + Double(micSilence) / rate : 0
+        let sysTotal = sys > 0 ? sys + Double(sysSilence) / rate : 0
+        return max(micTotal, sysTotal)
+    }
+
+    /// Seconds of audio in `url`, read at the retag rate when the reader
+    /// would retag it (same rule as `ResampledFileReader`).
+    private static func sourceSeconds(url: URL, retagSampleRate: Double?) -> Double {
+        guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return 0 }
+        var sampleRate = file.processingFormat.sampleRate
+        if let retagSampleRate, abs(sampleRate - retagSampleRate) > 1000 {
+            sampleRate = retagSampleRate
+        }
+        return sampleRate > 0 ? Double(file.length) / sampleRate : 0
     }
 
     // MARK: - Streaming mix
@@ -268,11 +292,35 @@ private final class ResampledFileReader {
 
     /// Produce up to `frames` of output at `outputFormat`, or `nil` once
     /// the stream is fully drained.
+    ///
+    /// The last chunk of leading silence is topped up with source audio, so
+    /// every chunk but the final one is full. The mix loop pairs chunk N of
+    /// mic with chunk N of sys: a short silence chunk would delay the source
+    /// by the rest of the chunk (up to 1 s) and lengthen the mix.
     func read(frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
-        if let silenceChunk = emitLeadingSilence(frames: frames) {
-            return silenceChunk
+        guard let silenceChunk = emitLeadingSilence(frames: frames) else {
+            return pullResampled(frames: frames)
         }
-        return pullResampled(frames: frames)
+        let missing = frames - silenceChunk.frameLength
+        guard missing > 0, let audio = pullResampled(frames: missing) else { return silenceChunk }
+        return Self.concatenate(silenceChunk, audio, format: outputFormat) ?? silenceChunk
+    }
+
+    private static func concatenate(
+        _ first: AVAudioPCMBuffer,
+        _ second: AVAudioPCMBuffer,
+        format: AVAudioFormat
+    ) -> AVAudioPCMBuffer? {
+        let total = first.frameLength + second.frameLength
+        guard let joined = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: total),
+              let dst = joined.floatChannelData?[0],
+              let firstData = first.floatChannelData?[0],
+              let secondData = second.floatChannelData?[0]
+        else { return nil }
+        joined.frameLength = total
+        dst.update(from: firstData, count: Int(first.frameLength))
+        (dst + Int(first.frameLength)).update(from: secondData, count: Int(second.frameLength))
+        return joined
     }
 
     // MARK: - Private

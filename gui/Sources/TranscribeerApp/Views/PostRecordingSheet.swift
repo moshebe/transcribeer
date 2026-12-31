@@ -26,7 +26,8 @@ struct PostRecordingSheet: View {
                     title: "Transcribe & Summarize",
                     description: "Run the full pipeline (transcription + AI summary).",
                     icon: "text.badge.checkmark",
-                    tint: .accentColor
+                    tint: .accentColor,
+                    shortcut: .defaultAction
                 ) {
                     onChoice(.transcribeAndSummarize)
                 }
@@ -44,7 +45,8 @@ struct PostRecordingSheet: View {
                     title: "Just Save",
                     description: "Keep the audio file and transcribe later.",
                     icon: "square.and.arrow.down",
-                    tint: .secondary
+                    tint: .secondary,
+                    shortcut: .cancelAction
                 ) {
                     onChoice(.saveOnly)
                 }
@@ -53,7 +55,7 @@ struct PostRecordingSheet: View {
 
                 actionButton(
                     title: "Discard Recording",
-                    description: "Delete the audio file permanently.",
+                    description: "Move the recording to the Trash.",
                     icon: "trash",
                     tint: .red
                 ) {
@@ -80,6 +82,7 @@ struct PostRecordingSheet: View {
         description: String,
         icon: String,
         tint: Color,
+        shortcut: KeyboardShortcut? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -105,6 +108,18 @@ struct PostRecordingSheet: View {
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .keyboardShortcut(shortcut)
+        .help(Self.shortcutHelp(shortcut) ?? "")
+    }
+
+    /// Return runs the full pipeline; Esc keeps the audio ("Just Save"),
+    /// never "Discard".
+    static func shortcutHelp(_ shortcut: KeyboardShortcut?) -> String? {
+        switch shortcut {
+        case .defaultAction?: "Press Return"
+        case .cancelAction?: "Press Esc"
+        default: nil
+        }
     }
 
     static func formatDuration(_ seconds: TimeInterval) -> String {

@@ -3,9 +3,6 @@ import WhisperKit
 
 /// Transcribes a long audio file by splitting it into chunks processed in parallel.
 public enum ChunkedTranscriber {
-    /// Audio duration (seconds) above which chunked parallel transcription is used.
-    public static let chunkingThreshold: Double = 600 // 10 minutes
-
     /// Result of a chunked transcription: the merged segments plus the language
     /// WhisperKit detected when `language == "auto"`. `detectedLanguage` is `nil`
     /// when an explicit language code was requested.

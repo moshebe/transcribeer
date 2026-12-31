@@ -1,6 +1,9 @@
 import Foundation
+import os
 import TranscribeerCore
 import TranscribeerSessions
+
+private let logger = Logger(subsystem: "com.transcribeer", category: "SessionManager")
 
 /// Represents a single recording session directory.
 struct Session: Identifiable, Equatable {
@@ -181,10 +184,14 @@ enum SessionManager {
 
     static func writeMeta(_ dir: URL, _ data: [String: Any]) {
         let path = dir.appendingPathComponent("meta.json")
-        guard let jsonData = try? JSONSerialization.data(
-            withJSONObject: data, options: [.prettyPrinted, .sortedKeys]
-        ) else { return }
-        try? jsonData.write(to: path, options: .atomic)
+        do {
+            let jsonData = try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys])
+            try jsonData.write(to: path, options: .atomic)
+        } catch {
+            logger.error(
+                "meta.json write failed: \(path.path, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+        }
     }
 
     static func setName(_ dir: URL, _ name: String, source: SessionNameSource = .user) {
@@ -286,35 +293,6 @@ enum SessionManager {
         writeMeta(dir, data)
     }
 
-    /// Persist the language WhisperKit detected during an `auto` transcription.
-    /// Only called when `config.language == "auto"` and detection succeeded.
-    /// Pass `nil` to remove a previously stored value (e.g. after manual override).
-    static func setDetectedLanguage(_ dir: URL, _ language: String?) {
-        var data = readMeta(dir)
-        if let language, !language.isEmpty {
-            data["detected_language"] = language
-        } else {
-            data.removeValue(forKey: "detected_language")
-        }
-        writeMeta(dir, data)
-    }
-
-    /// Persist the per-transcription token/cost record under `transcription_meta`.
-    static func setTranscriptionUsage(_ dir: URL, _ usage: PipelineUsage) {
-        setUsage(dir, key: "transcription_meta", usage: usage)
-    }
-
-    /// Persist the per-summary token/cost record under `summarization_meta`.
-    static func setSummarizationUsage(_ dir: URL, _ usage: PipelineUsage) {
-        setUsage(dir, key: "summarization_meta", usage: usage)
-    }
-
-    private static func setUsage(_ dir: URL, key: String, usage: PipelineUsage) {
-        var data = readMeta(dir)
-        data[key] = usage.dict()
-        writeMeta(dir, data)
-    }
-
     /// Raw audio length in seconds, used to rederive transcription cost from
     /// the price-per-minute catalog. `nil` when no audio file is present.
     static func audioDurationSeconds(in dir: URL) -> Double? {
@@ -337,7 +315,10 @@ enum SessionManager {
     /// Sweep abandoned session directories. Moves to Trash any session that:
     /// - has no `audio.m4a` / `audio.wav` (pipeline never merged capture),
     /// - has no `transcript.txt` / `summary.md` (no downstream artifact to
-    ///   salvage), and
+    ///   salvage),
+    /// - has no capture sidecar over `minRecoverableCaptureBytes` (an
+    ///   interrupted recording, kept for `RecordingRecovery`),
+    /// - has no capture file written in the last `captureQuietPeriod`, and
     /// - is older than `minAge` (defensive — prevents clobbering a recording
     ///   that started moments before launch if the app is restarted fast).
     ///
@@ -389,11 +370,38 @@ enum SessionManager {
             atPath: sessionDir.appendingPathComponent("summary.md").path,
         )
         if hasM4A || hasWAV || hasTranscript || hasSummary { return false }
+        // A recording or mix in progress (this or another app instance), at
+        // any size: never trash it.
+        if isCaptureBeingWritten(in: sessionDir, now: now) { return false }
+        // An interrupted recording (crash, quit, logout) leaves only its CAF
+        // sidecars. Keep it: `RecordingRecovery` mixes it at launch.
+        if hasRecoverableCapture(in: sessionDir) { return false }
 
-        let meta = readMeta(sessionDir)
-        let startedAt = parseDate(meta["startedAt"])
-        let referenceDate = startedAt ?? creationDate(of: sessionDir)
-        return now.timeIntervalSince(referenceDate) >= minAge
+        return now.timeIntervalSince(referenceDate(of: sessionDir)) >= minAge
+    }
+
+    /// Smallest capture sidecar worth keeping: about 5–10 s of audio.
+    /// Smaller ones come from auto-record flicker and are swept.
+    static let minRecoverableCaptureBytes: UInt64 = 1_000_000
+
+    /// True when any `audio.*.caf` sidecar in `sessionDir` is larger than
+    /// `minRecoverableCaptureBytes`. A missing or unreadable folder is false.
+    static func hasRecoverableCapture(in sessionDir: URL) -> Bool {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: sessionDir.path) else {
+            return false
+        }
+        return names.contains { name in
+            guard name.hasPrefix("audio."), name.hasSuffix(".caf") else { return false }
+            let path = sessionDir.appendingPathComponent(name).path
+            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
+            return size > minRecoverableCaptureBytes
+        }
+    }
+
+    /// When the session started: `startedAt` from `meta.json`, else the
+    /// folder's creation date.
+    static func referenceDate(of sessionDir: URL) -> Date {
+        parseDate(readMeta(sessionDir)["startedAt"]) ?? creationDate(of: sessionDir)
     }
 
     // MARK: - Helpers

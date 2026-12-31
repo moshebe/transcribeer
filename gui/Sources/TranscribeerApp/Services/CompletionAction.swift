@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// What the app does when the user acts on a finished session: from the
-/// menu bar, from the "Transcription complete" notification, or from a
+/// menu bar, from the "done" notification, or from a
 /// notification button. All entry points build one of these, so they stay
 /// consistent.
 enum CompletionAction: Equatable {
@@ -85,6 +85,15 @@ enum SessionSearch {
         hasContentHit: Bool = false,
     ) -> String {
         matches(name: name, query: current, hasContentHit: hasContentHit) ? current : ""
+    }
+
+    /// The sidebar says "no results" when a query lists no rows. It waits
+    /// until the content search for this query has finished
+    /// (`searchedQuery == query`), so the state does not flash while typing.
+    static func showsNoResults(query: String, visibleCount: Int, searchedQuery: String) -> Bool {
+        HistorySearchFolding.normalizedQuery(query) != nil
+            && visibleCount == 0
+            && searchedQuery == query
     }
 }
 

@@ -48,9 +48,17 @@ struct SessionManagerGCTests {
 
         let old = Date().addingTimeInterval(-300)
         _ = try Self.makeSession(in: sessionsDir, name: "abandoned-1", startedAt: old)
-        _ = try Self.makeSession(
+        let abandoned2 = try Self.makeSession(
             in: sessionsDir,
             name: "abandoned-2",
+            files: ["audio.sys.caf": "stub"],
+            startedAt: old,
+        )
+        try AudioFixtures.setModified(abandoned2, to: old)
+        // Same flicker CAF, but still being written (another app instance).
+        _ = try Self.makeSession(
+            in: sessionsDir,
+            name: "live-caf",
             files: ["audio.sys.caf": "stub"],
             startedAt: old,
         )
@@ -83,6 +91,7 @@ struct SessionManagerGCTests {
         #expect(remaining.contains("keeper"))
         #expect(remaining.contains("fresh"))
         #expect(remaining.contains("transcript-only"))
+        #expect(remaining.contains("live-caf"))
         #expect(remaining.contains("abandoned-1") == false)
         #expect(remaining.contains("abandoned-2") == false)
     }

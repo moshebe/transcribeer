@@ -91,6 +91,22 @@ struct WhisperModelCacheTests {
         #expect(WhisperModelCache.folder(variant: "openai_whisper-tiny", repo: nil, downloadBase: base) == nil)
     }
 
+    @Test("isComplete(folder:) matches the folder lookup")
+    func folderCompleteness() throws {
+        let folder = try writeModel("openai_whisper-base")
+        #expect(WhisperModelCache.isComplete(folder: folder))
+        let weights = folder.appendingPathComponent("AudioEncoder.mlmodelc/weights/weight.bin")
+        try FileManager.default.removeItem(at: weights)
+        #expect(!WhisperModelCache.isComplete(folder: folder))
+        // A folder with only some bundle names, as a stopped download leaves it, is not complete.
+        let partial = variantFolder("partial")
+        try FileManager.default.createDirectory(
+            at: partial.appendingPathComponent("AudioEncoder.mlmodelc"),
+            withIntermediateDirectories: true,
+        )
+        #expect(!WhisperModelCache.isComplete(folder: partial))
+    }
+
     @Test("A repo without an owner is rejected")
     func malformedRepo() {
         #expect(WhisperModelCache.folder(variant: "openai_whisper-tiny", repo: "no-owner", downloadBase: base) == nil)

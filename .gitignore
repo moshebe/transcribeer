@@ -38,3 +38,6 @@ obsidian-plugin/main.js
 .env.local
 scripts/whisperkittools
 whisperkittools/
+
+# tinyasr static library, built by scripts/build-tinyasr.sh
+gui/Vendor/

@@ -16,6 +16,9 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
     stdout is protocol only; log to stderr. Every id and file read is checked to stay inside the sessions folder.
   - `TranscribeerE2E` — speech fixture gate for `make e2e`
   - `ZstdExtractor` — small C target: unpacks `.tar.zst` model archives with libzstd and libarchive
+  - `TinyASR` — binary target `gui/Vendor/TinyASR.xcframework`: the tinyasr Rust library (C API). Not in git;
+    `scripts/build-tinyasr.sh` builds it from a pinned commit. Swift code for it is in
+    `Sources/TranscribeerCore/TinyASR/`.
 - `capture/` — Core Audio process tap + AVAudioEngine audio recorder (CaptureCore library)
 - `tests/e2e/` — end-to-end gates run by `make e2e` (speech fixtures; see `tests/e2e/README.md`)
 - `obsidian-plugin/` — TS plugin (esbuild, vanilla `main.ts`)
@@ -27,6 +30,12 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
 
 - macOS 15+, Apple Silicon only
 - Swift 6 (tools-version 6.0), `swiftLanguageMode(.v5)` for `gui` target
+- `tinyasr` (transcription backend `tinyasr`) is a Rust static library, so a build needs `cargo`
+  (`brew install rust`). Run `make tinyasr` once before a bare `swift build` in a new clone; `make` build targets
+  and CI run it themselves. The library commit (`scripts/build-tinyasr.sh`) and the model revision and SHA-256
+  digests (`TinyASRModelCatalog.swift`) are one pair: a model file made for another library version does not
+  load. Change both together and run `make e2e`. The library is built with `panic = "abort"`, so check every
+  input in Swift before the call. Models download from Hugging Face into `~/.transcribeer/models/tinyasr/`.
 - SPM dependencies: `TOMLDecoder`, `WhisperKit`, `SpeakerKit`, `LLM`, `HighlightedTextEditor`, `MarkdownUI`, `zstd`
 - `WhisperKit` and `SpeakerKit` are products of the `argmax-oss-swift` package (1.x; the package was named
   `WhisperKit` before 1.0). Its manifest needs Swift tools 6.2, so Xcode 26 or later. 1.x reads model folders that
@@ -36,6 +45,27 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   `main` branch. Upstream `main` needs Swift tools 6.3 and does not build with the current toolchain. To update
   it, change the commit hash in `Package.swift` after the toolchain moves to Swift 6.3.
 - Audio capture: Core Audio process tap (`AudioHardwareCreateProcessTap`) + AVAudioEngine, **not** ScreenCaptureKit/SCStream
+- Subscription summaries (`claude_subscription`, `codex_subscription`): `SubscriptionCLIRunner` runs the installed
+  `claude` or `codex` tool in non-interactive mode. The tool owns the sign-in; the app never reads or stores its
+  token. The child process gets no API-key or provider variable (`SubscriptionCLI.billingVariablePrefixes`), and a
+  run does not start when the tool reports a paid sign-in, so a run cannot bill a key. A transcript is untrusted
+  text, so both tools run with their tools off (`--tools ""` for Claude Code, `SubscriptionCLI.codexToolFeatures`
+  for Codex). Keep it so: a tool with a shell could read a private file into a summary.
+  The JSON line formats are parsed in `SubscriptionCLIOutputParser`; check them when either tool has a new major version.
+- Cursor summaries (`cursor_subscription`): Cursor Agent does not read standard input, so the transcript is the last
+  argument after `--` (up to `SubscriptionCLI.maxArgumentMessageBytes`; macOS allows 1 MB for all arguments). `--mode ask`
+  is not read-only: it reads files and runs shell commands. The runner writes `SubscriptionCLI.cursorRules` to
+  `.cursor/cli.json` in the empty working folder; it denies `Shell`, `Read`, `Write`, `Delete`, `Mcp` and `WebFetch`, which
+  real runs confirmed. A run whose first line has an `apiKeySource` other than `login` is stopped at once.
+- Subscription transcription (`gemini_subscription`): `GeminiSubscriptionTranscription` runs the Antigravity CLI (`agy`)
+  in print mode once for each chunk, inside `CloudTranscriptionService` (same chunking, retry, progress and merge).
+  `agy` is a coding agent and the audio is untrusted, and it has no flag that turns its tools off. So
+  `AntigravityCLI.sessionSettings` passes `--settings` rules: default agent mode (not `auto`), deny `command`, `write_file`,
+  `read_url`, `execute_url`, `download_url` and `mcp`, and allow `read_file` for the chunk path only. Print mode denies any
+  other action that needs approval. `search_web` and the agent's own subagent and schedule tools are not covered by a
+  rule. Each chunk runs alone in a new empty folder, the child gets no `GEMINI_`, `GOOGLE_` or `VERTEX` variable, a
+  reply with `num_turns` other than 1 is rejected, and the saved agy conversation (it holds the transcript) is deleted.
+  A real run of a 10-minute chunk costs a large part of the plan's weekly Gemini limit: do not run live tests in a loop.
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions
@@ -123,12 +153,15 @@ E2E (`make e2e`; no API keys, no TCC, no audio hardware):
   `summary.md`, `description.txt`, `meta.json`, and the chunk retry path. Runs in `swift test` too.
 - Speech fixture gate: `tests/e2e/fixtures` through `DualSourceTranscriber` with `openai_whisper-tiny`,
   fails above each fixture's `maxWER`. First run downloads the model (73 MB) into `~/.transcribeer/models`.
+- TinyASR gate: the same fixtures through `TinyASRTranscriber` (`--engine tinyasr`), with each fixture's
+  language and with `--language auto`. First run downloads the models (about 80 MB).
 - One fixture: `cd gui && swift run TranscribeerE2E --fixtures ../tests/e2e/fixtures --filter <name>`
 - New or changed fixture: `uv run --no-project scripts/make_e2e_fixtures.py`, then `make e2e`
 
 ## Build & verify
 
 ```bash
+make tinyasr           # once in a new clone: builds gui/Vendor/TinyASR.xcframework (needs cargo)
 cd gui
 swift build            # compile check — do this after any Swift change
 swift test             # run Swift Testing suites

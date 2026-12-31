@@ -282,6 +282,8 @@ final class TranscriptionService {
     ///
     /// Picks the backend from `config.transcriptionBackend`:
     /// - `whisperkit` runs locally via `DualSourceTranscriber` (current path).
+    /// - `tinyasr` runs locally via `TinyASRTranscriber`.
+    /// - `speech_analyzer` runs Apple's on-device SpeechAnalyzer.
     /// - `openai` / `gemini` call the cloud API per audio source and merge
     ///   segments using the same timing/labelling rules.
     ///
@@ -292,9 +294,11 @@ final class TranscriptionService {
         switch backend {
         case .whisperkit:
             return try await transcribeLocal(session: session, config: config, timing: timing)
+        case .tinyasr:
+            return try await transcribeTinyASR(session: session, config: config, timing: timing)
         case .speechAnalyzer:
             return try await transcribeSpeechAnalyzer(session: session, config: config, timing: timing)
-        case .openai, .gemini:
+        case .openai, .gemini, .geminiSubscription:
             return try await transcribeCloud(
                 session: session,
                 config: config,
@@ -325,14 +329,7 @@ final class TranscriptionService {
         modelLoadActivity = ModelLoadActivity(modelName: canonical, phase: .loading)
         defer { modelLoadActivity = nil }
 
-        var coreCfg = TranscribeerCore.AppConfig()
-        coreCfg.language = config.language
-        coreCfg.whisperModel = canonical
-        coreCfg.whisperModelRepo = effective.repo ?? ""
-        coreCfg.diarization = config.diarization
-        coreCfg.numSpeakers = config.numSpeakers
-        coreCfg.audio.selfLabel = config.audio.selfLabel
-        coreCfg.audio.otherLabel = config.audio.otherLabel
+        let coreCfg = Self.coreConfig(from: config, model: canonical, repo: effective.repo)
 
         progress = 0
         micProgress = 0
@@ -417,6 +414,20 @@ final class TranscriptionService {
 
 @MainActor
 extension TranscriptionService {
+    /// Maps the app config to the config that `DualSourceTranscriber` reads.
+    static func coreConfig(from config: AppConfig, model: String, repo: String?) -> TranscribeerCore.AppConfig {
+        var coreCfg = TranscribeerCore.AppConfig()
+        coreCfg.language = config.language
+        coreCfg.whisperModel = model
+        coreCfg.whisperModelRepo = repo ?? ""
+        coreCfg.diarization = config.diarization
+        coreCfg.numSpeakers = config.numSpeakers
+        coreCfg.audio.selfLabel = config.audio.selfLabel
+        coreCfg.audio.otherLabel = config.audio.otherLabel
+        coreCfg.audio.diarizeMicMultiuser = config.audio.diarizeMicMultiuser
+        return coreCfg
+    }
+
     static func toLiveSegment(_ seg: LabeledSegment) -> TranscriptSegment {
         TranscriptSegment(start: seg.start, end: seg.end, text: seg.text, speaker: seg.speaker)
     }
@@ -549,7 +560,8 @@ enum TranscriptionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .modelNotLoaded:
-            return "Whisper model is not loaded."
+            return "The speech model did not load. Try again. If it fails again, "
+                + "pick another model in Settings → Transcription."
         case let .modelNotFound(model, repo, _):
             return "Model not found. Please check the model or repo name and try again. "
                 + "WhisperKit looked for a folder named \"\(model)\" inside \"\(repo)\". "

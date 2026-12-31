@@ -1,4 +1,5 @@
 import Foundation
+import TranscribeerCore
 import WhisperKit
 
 // MARK: - Curated model catalog
@@ -174,8 +175,7 @@ final class ModelCatalogService {
     // MARK: - Local snapshot scan
 
     /// Scan `~/.transcribeer/models/models/argmaxinc/whisperkit-coreml/` for
-    /// variant folders that look fully downloaded (have at least one mlmodelc
-    /// or mlpackage inside).
+    /// variant folders that are fully downloaded (see `WhisperModelCache.isComplete`).
     private static func locallyDownloadedVariants() -> Set<String> {
         let fm = FileManager.default
         guard let children = try? fm.contentsOfDirectory(
@@ -185,7 +185,7 @@ final class ModelCatalogService {
         ) else { return [] }
 
         var result: Set<String> = []
-        for url in children where isDirectory(url) && looksLikeModelFolder(url) {
+        for url in children where isDirectory(url) && WhisperModelCache.isComplete(folder: url) {
             result.insert(url.lastPathComponent)
         }
         return result
@@ -193,13 +193,6 @@ final class ModelCatalogService {
 
     private static func isDirectory(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-    }
-
-    private static func looksLikeModelFolder(_ url: URL) -> Bool {
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: url.path) else {
-            return false
-        }
-        return entries.contains { $0.hasSuffix(".mlmodelc") || $0.hasSuffix(".mlpackage") }
     }
 }
 

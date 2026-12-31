@@ -16,16 +16,33 @@ enum SummarizationStreamEvent: Sendable {
     case completed(usage: TokenUsage?)
 }
 
-/// Summarizes transcripts via OpenAI, Anthropic, Gemini (Vertex AI), or Ollama.
+/// Summarizes transcripts via OpenAI, Anthropic, Gemini (Vertex AI), or Ollama,
+/// or through a subscription tool (Claude Code, Codex) with no API key.
 enum SummarizationService {
     static let defaultPrompt = """
         You are a meeting summarizer. Given a meeting transcript with speaker \
-        labels and timestamps, produce a concise summary in the same language \
-        as the transcript. Include:
-        - 2-3 sentence overview
-        - Key decisions made
-        - Action items (who, what)
-        - Open questions
+        labels and timestamps, write a thorough summary in the same language \
+        as the transcript. A person who was not in the meeting must get every \
+        important point from it.
+
+        Always include:
+        - Overview: 3-5 sentences on the purpose of the meeting and its result
+        - Highlights: the most important points. Give each one enough context \
+        to stand alone: who said it, why it matters, and the numbers, names \
+        and dates that were said
+        - Key takeaways: what a reader must remember
+        - Decisions, each with its reason
+        - Action items (who, what, and when if it was said)
+        - Open questions and risks
+
+        After that, add one section for each main topic of the discussion, in \
+        the order of the meeting, with the arguments and the conclusion of \
+        each. Change the structure when the meeting needs it, and leave out a \
+        section that has no content.
+
+        Prefer complete over short: a 30-minute meeting needs about 400-700 \
+        words, and a longer meeting needs more. Use only what the transcript \
+        says; do not guess.
 
         Respond in markdown.
         """
@@ -65,6 +82,14 @@ enum SummarizationService {
     ) async throws -> AsyncThrowingStream<SummarizationStreamEvent, Error> {
         guard let kind = LLMBackend(rawValue: backend) else {
             throw SummarizationError.unknownBackend(backend)
+        }
+        if let tool = kind.subscriptionCLI {
+            return try await SubscriptionCLIRunner.stream(
+                tool,
+                systemPrompt: prompt ?? defaultPrompt,
+                userMessage: transcript,
+                model: model
+            )
         }
         let (provider, resolvedModel) = try resolveProvider(kind, model: model, ollamaHost: ollamaHost)
 
@@ -118,10 +143,7 @@ enum SummarizationService {
     /// `defaultPrompt`). For `default`, an on-disk file is treated as a user
     /// override of the built-in prompt.
     static func loadPromptProfile(_ name: String?) -> String? {
-        guard let name else { return nil }
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".transcribeer/prompts/\(name).md")
-        return try? String(contentsOf: url, encoding: .utf8)
+        name.flatMap(PromptProfileManager.readContent(name:))
     }
 
     /// Generate a single-sentence description of a meeting from its summary.
@@ -213,6 +235,9 @@ enum SummarizationService {
                 throw SummarizationError.invalidOllamaHost(ollamaHost)
             }
             return (.other(url, apiKey: nil), model)
+        case .claudeSubscription, .codexSubscription, .cursorSubscription:
+            // `streamSummarize` runs these through `SubscriptionCLIRunner`.
+            throw SummarizationError.unknownBackend(backend.rawValue)
         }
     }
 
@@ -246,7 +271,8 @@ enum SummarizationError: LocalizedError {
             let supported = LLMBackend.allCases.map(\.rawValue).joined(separator: ", ")
             return "Unknown summarization backend: '\(name)'. Supported: \(supported)."
         case let .missingAPIKey(backend, envVar):
-            return "No \(backend) API key found (Keychain or \(envVar) env var)."
+            let envHint = envVar.isEmpty ? "" : " or set $\(envVar)"
+            return "\(backend) API key missing — add it in Settings → Summarization\(envHint)."
         case let .invalidOllamaHost(value):
             return "Invalid Ollama host URL: '\(value)'."
         }

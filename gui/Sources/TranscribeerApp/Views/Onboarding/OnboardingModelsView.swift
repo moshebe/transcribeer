@@ -82,18 +82,15 @@ struct OnboardingModelsView: View {
         }
     }
 
-    /// Check whether the English WhisperKit model is already in the local snapshot cache.
+    /// Check whether the English WhisperKit model is fully downloaded in the local cache.
     private func isEnglishInstalled() -> Bool {
-        let snapshotDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(
-                ".transcribeer/models/models/argmaxinc/whisperkit-coreml",
-                isDirectory: true
-            )
-        let modelDir = snapshotDir.appendingPathComponent(
-            "openai_whisper-large-v3_turbo",
-            isDirectory: true
-        )
-        return FileManager.default.fileExists(atPath: modelDir.path)
+        let downloadBase = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".transcribeer/models", isDirectory: true)
+        return WhisperModelCache.folder(
+            variant: "openai_whisper-large-v3_turbo",
+            repo: nil,
+            downloadBase: downloadBase,
+        ) != nil
     }
 
     // MARK: - Hebrew row
@@ -122,11 +119,17 @@ struct OnboardingModelsView: View {
 
     @ViewBuilder
     private func hebrewStatusBadge(entry: ModelManifestEntry) -> some View {
-        if downloader.isInstalled(entry) {
+        switch Self.hebrewBadge(
+            isInstalled: downloader.isInstalled(entry),
+            progress: downloader.progress,
+            started: hebrewDownloadStarted,
+            failed: hebrewError != nil,
+        ) {
+        case .installed:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
                 .accessibilityLabel("Downloaded")
-        } else if let progress = downloader.progress {
+        case .progress(let progress):
             VStack(alignment: .trailing, spacing: 4) {
                 ProgressView(value: progress)
                     .frame(width: 100)
@@ -136,16 +139,40 @@ struct OnboardingModelsView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-        } else if !hebrewDownloadStarted {
-            Button("Download") {
-                Task { await startHebrewDownload() }
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(Color.accentColor)
-        } else {
+        case .download:
+            downloadButton("Download")
+        case .retry:
+            downloadButton("Retry")
+        case .waiting:
             ProgressView()
                 .controlSize(.small)
         }
+    }
+
+    private func downloadButton(_ title: String) -> some View {
+        Button(title) {
+            Task { await startHebrewDownload() }
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(Color.accentColor)
+    }
+
+    /// What the Hebrew row shows on its right side.
+    enum HebrewBadge: Equatable {
+        case installed
+        case progress(Double)
+        case download
+        case retry
+        case waiting
+    }
+
+    /// A failed download resets `started`, so the row offers Retry and
+    /// does not show a spinner forever.
+    static func hebrewBadge(isInstalled: Bool, progress: Double?, started: Bool, failed: Bool) -> HebrewBadge {
+        if isInstalled { return .installed }
+        if let progress { return .progress(progress) }
+        if started { return .waiting }
+        return failed ? .retry : .download
     }
 
     // MARK: - Download
@@ -157,6 +184,7 @@ struct OnboardingModelsView: View {
             try await downloader.download(ModelManifest.hebrewTurbo)
         } catch {
             hebrewError = error.localizedDescription
+            hebrewDownloadStarted = false
         }
     }
 }

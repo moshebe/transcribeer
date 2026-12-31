@@ -39,6 +39,9 @@ final class PipelineRunner {
         }
     }
     var currentSession: URL?
+    /// Sessions from Record until the hand-off to the queue (capture, mix,
+    /// post-recording prompt). History must not delete them.
+    var recordingLaneSessions: Set<URL> = []
     var promptProfile: String?
 
     /// Context captured when meeting detection auto-starts a recording.
@@ -85,6 +88,9 @@ final class PipelineRunner {
     /// Warns while recording when the mic or system audio goes silent.
     let silentAudioWatcher = SilentAudioWatcher()
 
+    /// Warns, then stops the recording, when the sessions volume runs low.
+    let lowDiskGuard = LowDiskGuard()
+
     /// Observable source of meeting participants scraped from Zoom's UI.
     /// Kept as a property so the UI layer can read `.snapshot` for live state.
     /// Started/stopped in lock-step with recording to avoid background AX
@@ -118,6 +124,9 @@ final class PipelineRunner {
     }
 
     private var recordingTask: Task<Void, Never>?
+    /// Fired when `runRecording` has handled the capture result, so a quit
+    /// can wait for it (see `stopForTermination`).
+    @ObservationIgnored private(set) var recordingHandled: OneShotSignal?
 
     // MARK: - Processing queue
 
@@ -159,6 +168,7 @@ final class PipelineRunner {
 
         let session = SessionManager.newSession(sessionsDir: config.expandedSessionsDir)
         currentSession = session
+        recordingLaneSessions.insert(session)
         promptProfile = nil
         isCancelling = false
         let startTime = Date()
@@ -173,8 +183,11 @@ final class PipelineRunner {
             displaySleepBlocker.acquire()
         }
 
+        let handled = OneShotSignal()
+        recordingHandled = handled
         recordingTask = Task {
             await runRecording(session: session, startedAt: startTime, config: config)
+            handled.fire()
         }
     }
 
@@ -212,6 +225,7 @@ final class PipelineRunner {
     /// Capture audio until the user (or meeting end) stops, then hand the
     /// session to the processing queue.
     private func runRecording(session: URL, startedAt: Date, config: AppConfig) async {
+        defer { recordingLaneSessions.remove(session) }
         let audioPath = session.appendingPathComponent("audio.m4a")
         let logger = SessionLogger(logPath: session.appendingPathComponent("run.log"))
 
@@ -235,6 +249,9 @@ final class PipelineRunner {
         let sysActivity = SignalActivityMonitor()
         silentAudioWatcher.log = logger.log
         silentAudioWatcher.start(mic: micActivity, system: sysActivity)
+        lowDiskGuard.log = logger.log
+        lowDiskGuard.onStop = { [weak self] in self?.stopRecording() }
+        lowDiskGuard.start { DiskSpacePolicy.freeBytes(at: session) }
         let recordResult = await CaptureService.record(
             to: session,
             duration: nil,
@@ -243,6 +260,7 @@ final class PipelineRunner {
             sysActivity: sysActivity
         )
         silentAudioWatcher.stop()
+        lowDiskGuard.stop()
         stopParticipantsCapture()
         releaseRecordingState()
 
@@ -253,6 +271,11 @@ final class PipelineRunner {
             reportCaptureFailure("capture failed: \(err)", userFacing: err, logger: logger)
         case .noAudio:
             logger.log("no audio captured")
+        case .interrupted:
+            // The app is quitting. Don't queue processing: launch recovery
+            // mixes the capture files, and the user decides on a transcript.
+            SessionManager.setRecordingTimes(session, startedAt: startedAt, endedAt: Date())
+            logger.log("capture stopped for quit; mix left for launch recovery")
         case .recorded:
             let size = (try? FileManager.default.attributesOfItem(
                 atPath: audioPath.path
@@ -278,10 +301,13 @@ final class PipelineRunner {
         }
         switch plan {
         case .discard:
-            try? FileManager.default.removeItem(at: session)
+            // Move to the Trash, not delete: the user can still get it back.
+            if !SessionManager.deleteSession(session) {
+                logger.log("discard: could not move the session to the Trash")
+            }
         case .saveOnly:
             // Don't replace the queue's phase with "done" for this one.
-            await finishSession(session, config: config, showDone: !isProcessingActive)
+            await finishSession(session, config: config, outcome: .recordingSaved, showDone: !isProcessingActive)
         case .transcribe(let summarize):
             if queueWorker != nil {
                 logger.log("queued behind \(processingQueue.count + 1) job(s) still processing")
@@ -346,19 +372,19 @@ final class PipelineRunner {
         ) else { return }
 
         guard summarize else {
-            await finishSession(session, config: config)
+            await finishSession(session, config: config, outcome: .transcriptReady)
             return
         }
 
         // Summarize (LLM) — failure here is non-fatal
-        await performSummarization(
+        let outcome = await performSummarization(
             config: config,
             transcriptPath: transcriptPath,
             session: session,
             logger: logger
         )
 
-        await finishSession(session, config: config)
+        await finishSession(session, config: config, outcome: outcome)
     }
 
     // MARK: - Track 4.3 post-recording prompt
@@ -482,12 +508,15 @@ final class PipelineRunner {
         }
     }
 
+    /// Summarize the transcript. Never throws: the transcript is what
+    /// matters. Returns `.summaryFailed` only for a real failure; a
+    /// cancelled summary is `.transcriptReady`.
     private func performSummarization(
         config: AppConfig,
         transcriptPath: URL,
         session: URL,
         logger: SessionLogger
-    ) async {
+    ) async -> CompletionOutcome {
         await waitForRecordingToEnd(if: config.llmBackend == LLMBackend.ollama.rawValue, logger: logger)
         setProcessingState(.summarizing)
         logger.log("summarization started backend=\(config.llmBackend) model=\(config.llmModel) profile=\(promptProfile ?? "default")")
@@ -501,9 +530,17 @@ final class PipelineRunner {
                 prompt: customPrompt
             )
             logger.log("summarization done")
+            return .summaryReady
         } catch is CancellationError {
             logger.log("summarization cancelled")
+            return .transcriptReady
         } catch {
+            // A cancelled network request ends with `URLError.cancelled`, not
+            // with `CancellationError`. That is a cancel, not a failure.
+            if Task.isCancelled {
+                logger.log("summarization cancelled")
+                return .transcriptReady
+            }
             // Non-fatal — the transcript is what matters — but recorded on the
             // session so the user sees it in History.
             logger.log("summarization failed: \(error.localizedDescription)")
@@ -511,18 +548,33 @@ final class PipelineRunner {
                 session,
                 SessionFailure(stage: .summarization, message: error.localizedDescription),
             )
+            return .summaryFailed
         }
     }
 
-    private func finishSession(_ session: URL, config: AppConfig, showDone: Bool = true) async {
+    private func finishSession(
+        _ session: URL,
+        config: AppConfig,
+        outcome: CompletionOutcome,
+        showDone: Bool = true
+    ) async {
         // Compact the raw capture sidecars before announcing `.done`, so a
         // re-transcribe triggered off the finished session never resolves a
         // raw `.caf` that compaction is about to delete.
         await compactSourceSidecars(in: session, ffmpegPath: config.audio.ffmpegPath)
         if showDone {
-            setProcessingState(.done(sessionPath: session.path))
+            setProcessingState(.done(sessionPath: session.path, outcome: outcome))
         }
-        NotificationManager.notifyDone(sessionName: SessionManager.displayName(session), sessionPath: session.path)
+        let description = try? String(
+            contentsOf: session.appendingPathComponent(SessionFiles.descriptionFile),
+            encoding: .utf8
+        )
+        NotificationManager.notifyDone(
+            outcome: outcome,
+            sessionName: SessionManager.displayName(session),
+            description: description,
+            sessionPath: session.path
+        )
         Task {
             await IntegrationDispatcher.dispatch(session: session, config: config)
         }

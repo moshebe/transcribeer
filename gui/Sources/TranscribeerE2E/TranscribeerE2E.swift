@@ -10,18 +10,32 @@ import WhisperKit
 /// `ChunkedTranscriber` → WhisperKit, then `TranscriptFormatter`), and fails
 /// when a fixture's word error rate is above its `maxWER`.
 ///
-/// Usage: `swift run TranscribeerE2E --fixtures <dir> [--model <name>] [--filter <text>]`
+/// `--engine tinyasr` runs the same fixtures through `TinyASRTranscriber`.
+/// `--language auto` replaces each fixture's language, to check detection.
+///
+/// Usage: `swift run TranscribeerE2E --fixtures <dir> [--engine whisperkit|tinyasr]
+/// [--model <name>] [--language <code>] [--filter <text>]`
 @main
 enum TranscribeerE2E {
+    enum Engine: String {
+        case whisperkit
+        case tinyasr
+    }
+
     struct Options {
         var fixtures: URL?
+        var engine = Engine.whisperkit
         var model = "openai_whisper-tiny"
+        var language: String?
         var filter: String?
     }
 
+    static let usage = "usage: TranscribeerE2E --fixtures <dir> [--engine whisperkit|tinyasr] "
+        + "[--model <whisperkit-model>] [--language <code>] [--filter <text>]"
+
     static func main() async {
         guard let options = parse(Array(CommandLine.arguments.dropFirst())), let root = options.fixtures else {
-            print("usage: TranscribeerE2E --fixtures <dir> [--model <whisperkit-model>] [--filter <text>]")
+            print(usage)
             exit(2)
         }
         do {
@@ -30,10 +44,12 @@ enum TranscribeerE2E {
                 print("error: no fixtures in \(root.path)")
                 exit(1)
             }
-            try await ensureModel(options.model)
+            if options.engine == .whisperkit {
+                try await ensureModel(options.model)
+            }
             var failures = 0
             for fixture in fixtures {
-                let passed = try await run(fixture, model: options.model)
+                let passed = try await run(fixture, options: options)
                 if !passed { failures += 1 }
             }
             print("\n\(fixtures.count) fixtures: \(fixtures.count - failures) passed, \(failures) failed")
@@ -51,7 +67,11 @@ enum TranscribeerE2E {
             guard let value = iterator.next() else { return nil }
             switch flag {
             case "--fixtures": options.fixtures = URL(fileURLWithPath: value, isDirectory: true)
+            case "--engine":
+                guard let engine = Engine(rawValue: value) else { return nil }
+                options.engine = engine
             case "--model": options.model = value
+            case "--language": options.language = value
             case "--filter": options.filter = value
             default: return nil
             }
@@ -78,7 +98,7 @@ enum TranscribeerE2E {
     // MARK: - Fixture
 
     /// Transcribe one fixture and print its score. Returns `true` on pass.
-    static func run(_ fixture: SpeechFixture, model: String) async throws -> Bool {
+    static func run(_ fixture: SpeechFixture, options: Options) async throws -> Bool {
         let session = FileManager.default.temporaryDirectory
             .appendingPathComponent("transcribeer-e2e-\(fixture.name)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
@@ -89,20 +109,14 @@ enum TranscribeerE2E {
             try FileManager.default.copyItem(at: source, to: session.appendingPathComponent(name))
         }
 
-        var cfg = AppConfig()
-        cfg.language = fixture.metadata.language
-        cfg.whisperModel = model
-        // Speaker labels come from the mic/system split, not from SpeakerKit:
-        // diarization would need a second model download.
-        cfg.diarization = "off"
-
+        let language = options.language ?? fixture.metadata.language
         let started = Date()
-        let output = try await DualSourceTranscriber.transcribe(
-            session: session,
-            cfg: cfg,
-            timing: try readTiming(session),
-            budget: .standard,
-        )
+        let output = switch options.engine {
+        case .whisperkit:
+            try await transcribeWhisperKit(session, language: language, model: options.model)
+        case .tinyasr:
+            try await transcribeTinyASR(session, language: language)
+        }
         let elapsed = Date().timeIntervalSince(started)
         // Round-trip through the on-disk format, as the History view reads it.
         let transcript = TranscriptFormatter.formatDual(output.segments)
@@ -113,6 +127,42 @@ enum TranscribeerE2E {
         )
         report(fixture, score: score, elapsed: elapsed, transcript: transcript)
         return score.passed
+    }
+
+    static func transcribeWhisperKit(
+        _ session: URL,
+        language: String,
+        model: String
+    ) async throws -> DualSourceTranscriber.TranscriptionOutput {
+        var cfg = AppConfig()
+        cfg.language = language
+        cfg.whisperModel = model
+        // Speaker labels come from the mic/system split, not from SpeakerKit:
+        // diarization would need a second model download.
+        cfg.diarization = "off"
+        return try await DualSourceTranscriber.transcribe(
+            session: session,
+            cfg: cfg,
+            timing: try readTiming(session),
+            budget: .standard,
+        )
+    }
+
+    /// The models land in `~/.transcribeer/models/tinyasr` (the app's cache) on first run.
+    static func transcribeTinyASR(
+        _ session: URL,
+        language: String
+    ) async throws -> DualSourceTranscriber.TranscriptionOutput {
+        let defaults = AppConfig()
+        return try await TinyASRTranscriber.transcribe(
+            session: session,
+            options: .init(
+                language: language,
+                selfLabel: defaults.audio.selfLabel,
+                otherLabel: defaults.audio.otherLabel,
+            ),
+            timing: try readTiming(session),
+        )
     }
 
     /// Same rule as `TranscriptionService.readTiming`: no `timing.json` means

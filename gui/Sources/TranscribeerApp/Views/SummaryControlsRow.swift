@@ -1,80 +1,146 @@
 import SwiftUI
 
-/// Compact toolbar shown above the summary body. Holds the per-summary
-/// knobs — prompt profile, model, and the free-form "focus on X" field —
-/// so the app-wide defaults in Settings stay untouched for one-off
-/// regenerations. While the LLM is streaming, the focus field is replaced
-/// with a live MM:SS timer so the strip doubles as progress.
+/// Options strip above the summary body: one "focus" field and three
+/// option chips (prompt profile, model, output language). They apply to the
+/// next summary only, so the app-wide defaults in Settings stay untouched.
+/// While the LLM is streaming, the focus field shows a live MM:SS timer.
 struct SummaryControlsRow: View {
     let profiles: [String]
     let modelOptions: [SummaryModelOption]
     let isBusy: Bool
     let summaryStartedAt: Date?
-    /// Current summary Markdown. Copied as is by the Copy button.
-    let summaryText: String
-    /// True while `summaryText` is the live stream of a first summary. A
-    /// regenerate keeps the old summary on screen, and that one can be copied.
-    let isSummaryStreaming: Bool
 
     @Binding var selectedProfile: String
     @Binding var selectedModel: SummaryModelOption?
+    @Binding var language: TranscriptionLanguage
     @Binding var focus: String
 
     let onSubmit: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            profilePicker
-            modelPicker
-            if isBusy { timerBadge } else { focusField }
-            CopyButton(
-                title: "Copy",
-                text: { summaryText },
-                isDisabled: !CopyButton.canCopy(text: summaryText, isBusy: isSummaryStreaming),
-                help: "Copy the summary as Markdown",
-            )
+            focusBox
+            profileChip
+            modelChip
+            languageChip
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.bottom, 12)
     }
 
-    private var profilePicker: some View {
-        Picker("Profile", selection: $selectedProfile) {
-            ForEach(profiles, id: \.self) { profile in
-                Text(profile).tag(profile)
+    // MARK: - Focus
+
+    private var focusBox: some View {
+        HStack(spacing: 8) {
+            if isBusy {
+                timerBadge
+            } else {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+                TextField("Focus the summary on… (hiring, Q3 roadmap)", text: $focus)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .help("One-off instructions added to the prompt for this summary only")
+                    .onSubmit(onSubmit)
             }
         }
-        .labelsHidden()
-        .fixedSize()
-        .controlSize(.small)
-        .help("Prompt profile for summarization")
-        .disabled(isBusy)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: Self.controlHeight, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private var modelPicker: some View {
-        Picker("Model", selection: $selectedModel) {
-            ForEach(groups, id: \.backend) { group in
-                Section(group.backend.displayName) {
-                    ForEach(group.options) { option in
-                        Text(option.shortLabel).tag(Optional(option))
+    // MARK: - Chips
+
+    private var profileChip: some View {
+        chip(
+            title: selectedProfile,
+            systemImage: "text.alignleft",
+            help: "Prompt profile for this summary",
+        ) {
+            Picker("Profile", selection: $selectedProfile) {
+                ForEach(profiles, id: \.self) { profile in
+                    Text(profile).tag(profile)
+                }
+            }
+        }
+    }
+
+    private var modelChip: some View {
+        chip(
+            title: selectedModel?.shortLabel ?? "Model",
+            systemImage: "cpu",
+            help: "Model for this summary. It does not change the app-wide default.",
+        ) {
+            Picker("Model", selection: $selectedModel) {
+                ForEach(groups, id: \.backend) { group in
+                    Section(group.backend.displayName) {
+                        ForEach(group.options) { option in
+                            Text(option.shortLabel).tag(Optional(option))
+                        }
                     }
                 }
             }
         }
-        .labelsHidden()
-        .fixedSize()
-        .controlSize(.small)
-        .help("Model used for this summary — doesn't change the app-wide default")
-        .disabled(isBusy)
     }
 
-    private var focusField: some View {
-        TextField("Focus on… (hiring, Q3 roadmap)", text: $focus)
-            .textFieldStyle(.roundedBorder)
-            .controlSize(.small)
-            .help("One-off instructions appended to the prompt for this summary only")
-            .onSubmit(onSubmit)
+    private var languageChip: some View {
+        chip(
+            title: Self.languageTitle(language),
+            systemImage: "globe",
+            help: "Output language for the next summary",
+        ) {
+            Picker("Summary language", selection: $language) {
+                ForEach(TranscriptionLanguage.allCases) { option in
+                    Text(Self.languageTitle(option)).tag(option)
+                }
+            }
+        }
+    }
+
+    static func languageTitle(_ language: TranscriptionLanguage) -> String {
+        language == .auto ? "Same as transcript" : language.displayName
+    }
+
+    private static let controlHeight: CGFloat = 30
+
+    /// One option as a quiet capsule: icon, current value, chevron. The menu
+    /// holds an inline picker, so the selected item has a check mark.
+    private func chip(
+        title: String,
+        systemImage: String,
+        help: String,
+        @ViewBuilder picker: () -> some View
+    ) -> some View {
+        Menu {
+            picker()
+                .pickerStyle(.inline)
+                .labelsHidden()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 160)
+                    .fixedSize()
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: Self.controlHeight)
+            .background(.quaternary.opacity(0.5), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(help)
+        .disabled(isBusy)
     }
 
     /// Live MM:SS counter that replaces the focus field while the model is
@@ -96,7 +162,6 @@ struct SummaryControlsRow: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 

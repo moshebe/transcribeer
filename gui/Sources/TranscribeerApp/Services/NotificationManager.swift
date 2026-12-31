@@ -12,7 +12,8 @@ enum NotificationManager {
     /// Silent-audio warnings during a recording. No actions: a click on one
     /// must not start or stop a recording.
     static let silentAudioCategory = "SILENT_AUDIO_WARNING"
-    /// "Transcription complete". Carries the session path in `userInfo`.
+    /// Recording finished ("Summary ready" and so on). Carries the session
+    /// path in `userInfo`.
     static let sessionDoneCategory = "SESSION_DONE"
     static let showInFinderAction = "show_in_finder"
     static let sessionPathKey = "sessionPath"
@@ -31,10 +32,10 @@ enum NotificationManager {
     ///
     /// Each action counts only in the category that owns it. A click on the
     /// notification body starts a recording only for the meeting-detected
-    /// prompt. Status notifications ("Transcription complete", errors) and
+    /// prompt. Status notifications (errors, warnings) and
     /// the countdown body (recording is already queued) do nothing.
     ///
-    /// A click on "Transcription complete" opens the session in History. Its
+    /// A click on the "done" notification opens the session in History. Its
     /// "Show in Finder" button reveals the folder. Both need the session path
     /// in `userInfo`; without it they do nothing.
     static func intent(
@@ -64,7 +65,7 @@ enum NotificationManager {
 
         let startAction = UNNotificationAction(
             identifier: recordAction,
-            title: "⏺ Start Recording",
+            title: "Start Recording",
             options: .foreground
         )
         let dismissAction = UNNotificationAction(
@@ -74,23 +75,18 @@ enum NotificationManager {
         )
         let cancelAction = UNNotificationAction(
             identifier: cancelAutoRecordAction,
-            title: "⏹ Cancel",
+            title: "Cancel",
             options: [.destructive, .foreground]
         )
 
         let showInFinder = UNNotificationAction(
             identifier: showInFinderAction,
-            title: "Show in Finder",
+            title: FinderReveal.label,
             options: []
         )
 
         center.setNotificationCategories([
-            UNNotificationCategory(
-                identifier: sessionDoneCategory,
-                actions: [showInFinder],
-                intentIdentifiers: [],
-                options: []
-            ),
+            sessionDoneCategoryDefinition(actions: [showInFinder]),
             UNNotificationCategory(
                 identifier: meetingCategory,
                 actions: [startAction, dismissAction],
@@ -136,12 +132,57 @@ enum NotificationManager {
         ))
     }
 
-    static func notifyDone(sessionName: String, sessionPath: String) {
+    /// Shown on the lock screen in place of the body when the user hides
+    /// notification previews. The body holds the meeting description.
+    static let sessionDoneHiddenPreviewBody = "Meeting processed"
+
+    /// The body (session name, description) follows the system "Show
+    /// previews" setting; the title names only the outcome and stays visible.
+    static func sessionDoneCategoryDefinition(actions: [UNNotificationAction]) -> UNNotificationCategory {
+        UNNotificationCategory(
+            identifier: sessionDoneCategory,
+            actions: actions,
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: sessionDoneHiddenPreviewBody,
+            options: [.hiddenPreviewsShowTitle]
+        )
+    }
+
+    static func notifyDone(
+        outcome: CompletionOutcome,
+        sessionName: String,
+        description: String?,
+        sessionPath: String
+    ) {
         postTransient(
-            title: "Transcription complete",
-            body: "Session saved: \(sessionName)",
+            title: outcome.title,
+            body: CompletionOutcome.notificationBody(sessionName: sessionName, description: description),
             category: sessionDoneCategory,
             userInfo: [sessionPathKey: sessionPath]
+        )
+    }
+
+    /// Title and body for the launch notice after `RecordingRecovery`.
+    static func recoveredContent(count: Int, sessionName: String?) -> (title: String, body: String) {
+        let title = count == 1
+            ? "Recovered 1 recording after an unexpected quit"
+            : "Recovered \(count) recordings after an unexpected quit"
+        let action = "Open it in History and press Transcribe when you want a transcript."
+        let body = if count == 1, let sessionName { "\(sessionName). \(action)" } else { action }
+        return (title, body)
+    }
+
+    /// One notice for all sessions recovered at launch. With one session, a
+    /// click opens it in History, as a "Transcription complete" notice does.
+    static func notifyRecovered(sessionPaths: [String], sessionName: String?) {
+        guard !sessionPaths.isEmpty else { return }
+        let content = recoveredContent(count: sessionPaths.count, sessionName: sessionName)
+        let single = sessionPaths.count == 1 ? sessionPaths.first : nil
+        postTransient(
+            title: content.title,
+            body: content.body,
+            category: single == nil ? nil : sessionDoneCategory,
+            userInfo: single.map { [sessionPathKey: $0] } ?? [:]
         )
     }
 
@@ -203,6 +244,28 @@ enum NotificationManager {
             trigger: nil
         )
         UNUserNotificationCenter.current().add(request)
+    }
+
+    // MARK: - Low disk space while recording
+
+    static func lowDiskBody(minutesLeft: Int) -> String {
+        switch minutesLeft {
+        case ..<1: "Low disk space: less than a minute of recording left."
+        case 1: "Low disk space: about 1 minute of recording left."
+        default: "Low disk space: about \(minutesLeft) minutes of recording left."
+        }
+    }
+
+    static func notifyLowDisk(minutesLeft: Int) {
+        postTransient(title: "Low disk space", body: lowDiskBody(minutesLeft: minutesLeft))
+    }
+
+    static func notifyLowDiskStopped() {
+        postTransient(
+            title: "Recording stopped: disk almost full",
+            body: "Less than \(DiskSpacePolicy.stopBelowBytes / 1_000_000) MB free. "
+                + "Transcribeer stopped the recording and is saving it."
+        )
     }
 
     // MARK: - Silent audio while recording

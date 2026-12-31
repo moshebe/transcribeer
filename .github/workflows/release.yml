@@ -21,17 +21,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false  # no later step uses git with this token
 
       - name: Resolve version from tag
         id: version
+        env:
+          TAG: ${{ inputs.tag }}  # env, not inline: keeps the input out of the shell source
         run: |
-          TAG="${{ inputs.tag }}"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag must look like v1.2.3 (got: $TAG)"
+            exit 1
+          fi
           VERSION="${TAG#v}"                # strip leading v
           echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Select Xcode
         run: sudo xcode-select --switch /Applications/Xcode.app
+
+      # gui/Package.swift links this library; it is not in git.
+      - name: Build tinyasr library
+        run: scripts/build-tinyasr.sh
 
       - name: Test capture
         working-directory: capture
@@ -41,19 +51,20 @@ jobs:
         working-directory: gui
         run: swift test
 
-      - name: Build release app bundle
-        run: make build-release
-
       - name: Install create-dmg (optional, for prettier DMG)
         run: brew install create-dmg || true
 
-      - name: Build DMG
+      # `make dmg` depends on `make build-release`, so this one step builds the
+      # app bundle and the DMG. A separate build-release step built it twice.
+      - name: Build release app bundle and DMG
         run: make dmg
 
       - name: Compute SHA-256
         id: sha
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          DMG="dist/Transcribeer-${{ steps.version.outputs.version }}.dmg"
+          DMG="dist/Transcribeer-${VERSION}.dmg"
           SHA=$(shasum -a 256 "$DMG" | awk '{print $1}')
           echo "sha256=$SHA"   >> "$GITHUB_OUTPUT"
           echo "dmg_path=$DMG" >> "$GITHUB_OUTPUT"
@@ -61,23 +72,45 @@ jobs:
       - name: Create GitHub Release and attach DMG
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          DMG: ${{ steps.sha.outputs.dmg_path }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          TAG="${{ steps.version.outputs.tag }}"
-          DMG="${{ steps.sha.outputs.dmg_path }}"
-
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Transcribeer $VERSION" \
             --generate-notes \
             "$DMG"
 
-      - name: Open Cask update PR against homebrew-pkg
+      # HOMEBREW_TAP_TOKEN is a fine-grained PAT for moshebe/homebrew-pkg with
+      # Contents: read/write and Pull requests: read/write. The job token
+      # (github.token) cannot write to another repository.
+      - name: Check HOMEBREW_TAP_TOKEN can write to homebrew-pkg
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          SHA="${{ steps.sha.outputs.sha256 }}"
+          fix="Renew the fine-grained token for moshebe/homebrew-pkg (Contents and Pull requests: read/write)"
+          fix="$fix and save it as the repository secret HOMEBREW_TAP_TOKEN in moshebe/transcribeer."
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::error title=HOMEBREW_TAP_TOKEN missing::The secret HOMEBREW_TAP_TOKEN is not set. $fix"
+            exit 1
+          fi
+          # The tap is public, so a read (git ls-remote) passes with a bad token.
+          # Ask the API: permissions.push is true only for a valid token that can write.
+          push=$(GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh api repos/moshebe/homebrew-pkg --jq .permissions.push 2>/dev/null || true)
+          if [ "$push" != "true" ]; then
+            echo "::error title=HOMEBREW_TAP_TOKEN rejected::GitHub rejected the secret HOMEBREW_TAP_TOKEN (expired, revoked or no access to moshebe/homebrew-pkg). $fix"
+            echo "The GitHub Release is already published. After the fix, update the cask by hand or rerun this job."
+            exit 1
+          fi
+
+      - name: Open Cask update PR against homebrew-pkg
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}  # gh pr create acts on the tap repo
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.sha.outputs.sha256 }}
+        run: |
           BRANCH="cask/transcribeer-${VERSION}"
 
           # Clone tap
@@ -132,5 +165,4 @@ jobs:
           - Version: \`$VERSION\`
           - SHA-256: \`$SHA\`
           - DMG: https://github.com/moshebe/transcribeer/releases/tag/v${VERSION}
-          " \
-            --label "automated"
+          "

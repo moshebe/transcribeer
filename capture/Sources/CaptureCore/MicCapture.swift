@@ -58,12 +58,10 @@ public final class MicCapture: @unchecked Sendable {
     private var engine = AVAudioEngine()
     private var hasTapInstalled = false
     private let _audioLevel = AudioLevel()
-    private let _hasCapturedFrames = SyncBool()
     private let _error = SyncString()
     private let _streamContinuation = OSAllocatedUnfairLock<
         AsyncStream<CapturedBuffer>.Continuation?
     >(uncheckedState: nil)
-    private let _muted = SyncBool()
 
     /// Serialises every engine mutation: start, route-change rebuilds and stop.
     private let engineQueue = DispatchQueue(label: "com.transcribeer.mic-engine")
@@ -87,16 +85,8 @@ public final class MicCapture: @unchecked Sendable {
     /// Incremented for every engine build; stamped on each buffer.
     private var generation = 0
 
-    public var audioLevel: Float { _muted.value ? 0 : _audioLevel.value }
-    public var hasCapturedFrames: Bool { _hasCapturedFrames.value }
+    public var audioLevel: Float { _audioLevel.value }
     public var captureError: String? { _error.value }
-
-    /// When muted, buffers are not forwarded to the stream and audio level
-    /// reads as 0.
-    public var isMuted: Bool {
-        get { _muted.value }
-        set { _muted.value = newValue }
-    }
 
     public func bufferStream(
         deviceID: AudioDeviceID? = nil,
@@ -110,7 +100,6 @@ public final class MicCapture: @unchecked Sendable {
         return AsyncStream { continuation in
             self._streamContinuation.withLock { $0 = continuation }
             errorHolder.value = nil
-            self._hasCapturedFrames.value = false
             continuation.onTermination = { _ in logger.info("Stream terminated") }
 
             logger.info("bufferStream deviceID=\(String(describing: deviceID), privacy: .public)")
@@ -344,13 +333,10 @@ public final class MicCapture: @unchecked Sendable {
         generation: Int,
         continuation: AsyncStream<CapturedBuffer>.Continuation
     ) {
-        let muted = _muted
         let level = _audioLevel
-        let hasFrames = _hasCapturedFrames
         let counter = TapCounter()
         inputNode.installTap(onBus: 0, bufferSize: 4096, format: tapFormat) { buffer, _ in
             let count = counter.increment()
-            hasFrames.value = true
             let rms = Self.normalizedRMS(from: buffer)
             level.value = min(rms * 25, 1.0)
             if count <= 5 || count.isMultiple(of: 100) {
@@ -358,7 +344,6 @@ public final class MicCapture: @unchecked Sendable {
                     "tap #\(count, privacy: .public): frames=\(buffer.frameLength, privacy: .public) rms=\(rms, privacy: .public) level=\(level.value, privacy: .public)"
                 )
             }
-            guard !muted.value else { return }
             continuation.yield(CapturedBuffer(buffer: buffer, generation: generation))
         }
         hasTapInstalled = true
@@ -380,7 +365,6 @@ public final class MicCapture: @unchecked Sendable {
             engine.reset()
         }
         _audioLevel.value = 0
-        _hasCapturedFrames.value = false
     }
 
     private func makeFreshEngine() -> AVAudioEngine {
@@ -437,30 +421,6 @@ public final class MicCapture: @unchecked Sendable {
     }
 
     // MARK: - Device queries
-
-    /// Convert a CoreAudio AudioDeviceID to its stable UID string.
-    public static func deviceUID(for deviceID: AudioDeviceID) -> String? {
-        AudioDevices.availableInputDevices()
-            .first { $0.id == deviceID }?.uid
-    }
-
-    /// Query the nominal sample rate of a CoreAudio device directly from
-    /// hardware.
-    public static func deviceNominalSampleRate(
-        for deviceID: AudioDeviceID
-    ) -> Double? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyNominalSampleRate,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var sampleRate: Float64 = 0
-        var size = UInt32(MemoryLayout<Float64>.size)
-        let status = AudioObjectGetPropertyData(
-            deviceID, &address, 0, nil, &size, &sampleRate
-        )
-        return status == noErr ? sampleRate : nil
-    }
 
     /// Resolve a stable CoreAudio UID string back to the current
     /// AudioDeviceID, if the device is connected.
