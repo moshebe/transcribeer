@@ -509,8 +509,11 @@ private extension SessionDetailView {
     }
 
     var showProgressRow: Bool {
-        runner.transcriptionProgress != nil
-            || runner.transcriptionService.modelState.isBusy
+        SessionDetailLogic.showsProgressRow(
+            isTranscribingThisSession: isTranscribingThisSession,
+            hasProgress: runner.transcriptionProgress != nil,
+            isModelBusy: runner.transcriptionService.modelState.isBusy,
+        )
     }
 }
 
