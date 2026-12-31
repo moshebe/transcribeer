@@ -237,7 +237,10 @@ extension PipelineE2ETests {
         let runner = PipelineRunner()
         await runner.processSession(session, config: mock.config, summarize: true)
 
-        #expect(runner.state == .done(sessionPath: session.path), "the transcript is what matters")
+        #expect(
+            runner.state == .done(sessionPath: session.path, outcome: .summaryFailed),
+            "the transcript is what matters, but the state must not claim a summary"
+        )
         #expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("transcript.txt").path))
         #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("summary.md").path))
         #expect(SessionManager.sessionRow(session).lastFailure?.stage == .summarization)

@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// What the app does when the user acts on a finished session: from the
-/// menu bar, from the "Transcription complete" notification, or from a
+/// menu bar, from the "done" notification, or from a
 /// notification button. All entry points build one of these, so they stay
 /// consistent.
 enum CompletionAction: Equatable {
