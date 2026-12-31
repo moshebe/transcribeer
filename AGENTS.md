@@ -52,6 +52,15 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   text, so both tools run with their tools off (`--tools ""` for Claude Code, `SubscriptionCLI.codexToolFeatures`
   for Codex). Keep it so: a tool with a shell could read a private file into a summary.
   The JSON line formats are parsed in `SubscriptionCLIOutputParser`; check them when either tool has a new major version.
+- Subscription transcription (`gemini_subscription`): `GeminiSubscriptionTranscription` runs the Antigravity CLI (`agy`)
+  in print mode once for each chunk, inside `CloudTranscriptionService` (same chunking, retry, progress and merge).
+  `agy` is a coding agent and the audio is untrusted, and it has no flag that turns its tools off. So
+  `AntigravityCLI.sessionSettings` passes `--settings` rules: default agent mode (not `auto`), deny `command`, `write_file`,
+  `read_url`, `execute_url`, `download_url` and `mcp`, and allow `read_file` for the chunk path only. Print mode denies any
+  other action that needs approval. `search_web` and the agent's own subagent and schedule tools are not covered by a
+  rule. Each chunk runs alone in a new empty folder, the child gets no `GEMINI_`, `GOOGLE_` or `VERTEX` variable, a
+  reply with `num_turns` other than 1 is rejected, and the saved agy conversation (it holds the transcript) is deleted.
+  A real run of a 10-minute chunk costs a large part of the plan's weekly Gemini limit: do not run live tests in a loop.
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions

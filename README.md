@@ -22,6 +22,7 @@ Transcribeer captures both sides of any call, transcribes with speaker labels, a
 - **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device)
 - **LLM summarization** — Ollama (local), OpenAI, Anthropic, or Gemini (via Google Cloud ADC)
 - **Summaries on your subscription** — use a Claude or ChatGPT subscription through the Claude Code or Codex command-line tool: no API key and no cost for each summary
+- **Transcription on your Google plan** — `[transcription] backend = "gemini_subscription"` sends the audio to Gemini through the Antigravity CLI (`agy`), signed in with your Google account: no API key and no cost for each request. It counts against the plan's weekly Gemini limit, which a few hours of audio can use up; **Settings → Transcription** shows what remains
 - **Streaming summaries** — live markdown preview as the LLM generates output
 - **Custom summary profiles** — swap in a different prompt per session without touching config
 - **Native SwiftUI menubar app** — start/stop recording from the menu bar, session browser, settings UI
@@ -128,7 +129,7 @@ meeting_auto_record = false            # auto-start when a meeting is detected
 meeting_auto_record_apps = ["us.zoom.xos"]  # bundle IDs allowed to auto-start
 
 [transcription]
-backend = "whisperkit"                  # whisperkit | tinyasr | speech_analyzer (macOS 26+) | openai | gemini
+backend = "whisperkit"                  # whisperkit | tinyasr | speech_analyzer (macOS 26+) | openai | gemini | gemini_subscription
 language = "auto"                      # auto, he, en, etc.
 model = "openai_whisper-large-v3_turbo"
 diarization = "pyannote"              # pyannote | none
@@ -165,6 +166,7 @@ Each feature needs one credential:
 | Summarization with a ChatGPT subscription | [Codex](https://github.com/openai/codex) installed and signed in (`codex login`) |
 | Transcription with OpenAI | API key |
 | Transcription with Gemini | Gemini API key (not ADC) |
+| Transcription with a Google plan (`gemini_subscription`) | Antigravity CLI installed (`brew install --cask antigravity-cli`) and signed in with a Google account (`agy login`) |
 | Transcription with WhisperKit, TinyASR or Apple SpeechAnalyzer | None |
 
 API keys are stored in the **macOS Keychain**, never in the config file. Enter a key once in **Settings → Transcription** (cloud transcription) or **Settings → Summarization** (summaries). The OpenAI key is one Keychain entry that both features use. The Gemini transcription key is separate from the Gemini summarization credential.
