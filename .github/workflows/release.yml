@@ -21,11 +21,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false  # no later step uses git with this token
 
       - name: Resolve version from tag
         id: version
+        env:
+          TAG: ${{ inputs.tag }}  # env, not inline: keeps the input out of the shell source
         run: |
-          TAG="${{ inputs.tag }}"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag must look like v1.2.3 (got: $TAG)"
+            exit 1
+          fi
           VERSION="${TAG#v}"                # strip leading v
           echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -41,19 +47,20 @@ jobs:
         working-directory: gui
         run: swift test
 
-      - name: Build release app bundle
-        run: make build-release
-
       - name: Install create-dmg (optional, for prettier DMG)
         run: brew install create-dmg || true
 
-      - name: Build DMG
+      # `make dmg` depends on `make build-release`, so this one step builds the
+      # app bundle and the DMG. A separate build-release step built it twice.
+      - name: Build release app bundle and DMG
         run: make dmg
 
       - name: Compute SHA-256
         id: sha
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          DMG="dist/Transcribeer-${{ steps.version.outputs.version }}.dmg"
+          DMG="dist/Transcribeer-${VERSION}.dmg"
           SHA=$(shasum -a 256 "$DMG" | awk '{print $1}')
           echo "sha256=$SHA"   >> "$GITHUB_OUTPUT"
           echo "dmg_path=$DMG" >> "$GITHUB_OUTPUT"
@@ -61,11 +68,10 @@ jobs:
       - name: Create GitHub Release and attach DMG
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          DMG: ${{ steps.sha.outputs.dmg_path }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          TAG="${{ steps.version.outputs.tag }}"
-          DMG="${{ steps.sha.outputs.dmg_path }}"
-
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Transcribeer $VERSION" \
@@ -75,9 +81,9 @@ jobs:
       - name: Open Cask update PR against homebrew-pkg
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.sha.outputs.sha256 }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          SHA="${{ steps.sha.outputs.sha256 }}"
           BRANCH="cask/transcribeer-${VERSION}"
 
           # Clone tap
