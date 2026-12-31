@@ -85,6 +85,9 @@ final class PipelineRunner {
     /// Warns while recording when the mic or system audio goes silent.
     let silentAudioWatcher = SilentAudioWatcher()
 
+    /// Warns, then stops the recording, when the sessions volume runs low.
+    let lowDiskGuard = LowDiskGuard()
+
     /// Observable source of meeting participants scraped from Zoom's UI.
     /// Kept as a property so the UI layer can read `.snapshot` for live state.
     /// Started/stopped in lock-step with recording to avoid background AX
@@ -235,6 +238,9 @@ final class PipelineRunner {
         let sysActivity = SignalActivityMonitor()
         silentAudioWatcher.log = logger.log
         silentAudioWatcher.start(mic: micActivity, system: sysActivity)
+        lowDiskGuard.log = logger.log
+        lowDiskGuard.onStop = { [weak self] in self?.stopRecording() }
+        lowDiskGuard.start { DiskSpacePolicy.freeBytes(at: session) }
         let recordResult = await CaptureService.record(
             to: session,
             duration: nil,
@@ -243,6 +249,7 @@ final class PipelineRunner {
             sysActivity: sysActivity
         )
         silentAudioWatcher.stop()
+        lowDiskGuard.stop()
         stopParticipantsCapture()
         releaseRecordingState()
 

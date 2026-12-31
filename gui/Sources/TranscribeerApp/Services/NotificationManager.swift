@@ -205,6 +205,27 @@ enum NotificationManager {
         UNUserNotificationCenter.current().add(request)
     }
 
+    // MARK: - Low disk space while recording
+
+    static func lowDiskBody(minutesLeft: Int) -> String {
+        switch minutesLeft {
+        case ..<1: "Low disk space: less than a minute of recording left."
+        case 1: "Low disk space: about 1 minute of recording left."
+        default: "Low disk space: about \(minutesLeft) minutes of recording left."
+        }
+    }
+
+    static func notifyLowDisk(minutesLeft: Int) {
+        postTransient(title: "Low disk space", body: lowDiskBody(minutesLeft: minutesLeft))
+    }
+
+    static func notifyLowDiskStopped() {
+        postTransient(
+            title: "Recording stopped: disk almost full",
+            body: "Less than 500 MB free. Transcribeer stopped the recording and is saving it."
+        )
+    }
+
     // MARK: - Silent audio while recording
 
     static func silentSourceIdentifier(_ source: SilentSource) -> String {
