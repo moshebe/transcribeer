@@ -21,12 +21,28 @@ enum SummarizationStreamEvent: Sendable {
 enum SummarizationService {
     static let defaultPrompt = """
         You are a meeting summarizer. Given a meeting transcript with speaker \
-        labels and timestamps, produce a concise summary in the same language \
-        as the transcript. Include:
-        - 2-3 sentence overview
-        - Key decisions made
-        - Action items (who, what)
-        - Open questions
+        labels and timestamps, write a thorough summary in the same language \
+        as the transcript. A person who was not in the meeting must get every \
+        important point from it.
+
+        Always include:
+        - Overview: 3-5 sentences on the purpose of the meeting and its result
+        - Highlights: the most important points. Give each one enough context \
+        to stand alone: who said it, why it matters, and the numbers, names \
+        and dates that were said
+        - Key takeaways: what a reader must remember
+        - Decisions, each with its reason
+        - Action items (who, what, and when if it was said)
+        - Open questions and risks
+
+        After that, add one section for each main topic of the discussion, in \
+        the order of the meeting, with the arguments and the conclusion of \
+        each. Change the structure when the meeting needs it, and leave out a \
+        section that has no content.
+
+        Prefer complete over short: a 30-minute meeting needs about 400-700 \
+        words, and a longer meeting needs more. Use only what the transcript \
+        says; do not guess.
 
         Respond in markdown.
         """

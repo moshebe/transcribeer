@@ -292,18 +292,13 @@ struct SessionDetailView: View {
     private var contextualAction: some View {
         switch activeTab {
         case .summary:
-            Picker("Summary language", selection: $summaryLanguage) {
-                Text("Same as transcript").tag(TranscriptionLanguage.auto)
-                Text("Hebrew").tag(TranscriptionLanguage.hebrew)
-                Text("English").tag(TranscriptionLanguage.english)
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
-            .controlSize(.small)
-            .disabled(isSummarizingThisSession)
-            .help("Output language for the next summary. Click \(summarizeTitle) to apply.")
             restoreButton(.summarization, busy: isSummarizingThisSession)
+            CopyButton(
+                title: "Copy",
+                text: { summaryText },
+                isDisabled: !CopyButton.canCopy(text: summaryText, isBusy: isStreamingSummary),
+                help: "Copy the summary as Markdown",
+            )
             summaryTabBarAction
         case .transcript:
             restoreButton(.transcription, busy: isTranscribingThisSession)
@@ -342,6 +337,7 @@ struct SessionDetailView: View {
                 systemImage: isSummarizingThisSession ? "xmark.circle" : "arrow.clockwise",
             )
         }
+        .buttonStyle(.borderedProminent)
         .controlSize(.small)
         .disabled(!detail.canSummarize && !isSummarizingThisSession)
         .help(SessionDetailLogic.summarizeHelp(
@@ -412,10 +408,9 @@ struct SessionDetailView: View {
             modelOptions: summaryModelOptions,
             isBusy: isSummarizingThisSession,
             summaryStartedAt: summaryStartedAt,
-            summaryText: summaryText,
-            isSummaryStreaming: isStreamingSummary,
             selectedProfile: $selectedProfile,
             selectedModel: $selectedSummaryModel,
+            language: $summaryLanguage,
             focus: $summaryFocus,
             onSubmit: triggerSummarize,
         )
