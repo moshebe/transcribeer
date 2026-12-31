@@ -59,6 +59,7 @@ struct HistoryView: View {
     /// the selector through; this environment action talks to the Settings
     /// scene directly.
     @Environment(\.openSettings) private var openSettingsEnv
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView {
@@ -222,10 +223,15 @@ struct HistoryView: View {
         case .done:
             Label("Done", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-        case .awaitingPostRecordingChoice:
-            Label("Choose action…", systemImage: "questionmark.circle")
-        case .awaitingLongRecordingConfirmation:
-            Label("Confirm summarization…", systemImage: "questionmark.circle")
+        case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
+            // A button, not a label: the prompt window may be closed or hidden.
+            Button {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: PendingPrompt.windowID)
+            } label: {
+                Label(PendingPrompt.buttonTitle(for: runner.state) ?? "", systemImage: "questionmark.circle")
+            }
+            .help("Open the prompt for the recording that just stopped")
         case .error(let msg):
             Label(msg, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)

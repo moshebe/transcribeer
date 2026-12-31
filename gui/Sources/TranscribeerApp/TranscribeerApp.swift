@@ -118,7 +118,7 @@ struct TranscribeerApp: App {
         .defaultPosition(.center)
 
         // Lightweight window for post-recording / long-recording sheet prompts.
-        Window("Recording Action", id: "pipeline-sheet") {
+        Window("Recording Action", id: PendingPrompt.windowID) {
             PipelineSheetWindow(runner: runner)
         }
         .windowStyle(.hiddenTitleBar)
@@ -169,7 +169,7 @@ struct TranscribeerApp: App {
             statusLine
             Button("Choose Action…") {
                 NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "pipeline-sheet")
+                openWindow(id: PendingPrompt.windowID)
             }
             recordWhileProcessingItems
 
@@ -184,7 +184,7 @@ struct TranscribeerApp: App {
             statusLine
             Button("Confirm…") {
                 NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "pipeline-sheet")
+                openWindow(id: PendingPrompt.windowID)
             }
             recordWhileProcessingItems
 
@@ -615,7 +615,7 @@ extension TranscribeerApp {
         switch state {
         case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
             NSApp.activate(ignoringOtherApps: true)
-            openWindow(id: "pipeline-sheet")
+            openWindow(id: PendingPrompt.windowID)
         default:
             break
         }
