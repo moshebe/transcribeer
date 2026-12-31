@@ -41,15 +41,25 @@ enum SubscriptionCLIRunner {
         userMessage: String,
         model: String
     ) throws -> AsyncThrowingStream<SummarizationStreamEvent, Error> {
+        let message = tool.standardInput(systemPrompt: systemPrompt, userMessage: userMessage)
+        let arguments: [String]
+        let input: Data?
+        if tool.readsStandardInput {
+            arguments = tool.arguments(systemPrompt: systemPrompt, model: model)
+            input = Data(message.utf8)
+        } else {
+            guard message.utf8.count <= SubscriptionCLI.maxArgumentMessageBytes else {
+                throw SubscriptionCLIError.tooLong(tool)
+            }
+            arguments = tool.arguments(systemPrompt: systemPrompt, model: model, userMessage: userMessage)
+            input = nil
+        }
         let child: ChildProcess
         do {
+            try prepareWorkspace(for: tool)
             child = try ChildProcess.start(
-                makeProcess(
-                    tool,
-                    executable: executable,
-                    arguments: tool.arguments(systemPrompt: systemPrompt, model: model)
-                ),
-                input: Data(tool.standardInput(systemPrompt: systemPrompt, userMessage: userMessage).utf8)
+                makeProcess(tool, executable: executable, arguments: arguments),
+                input: input
             )
         } catch {
             throw SubscriptionCLIError.launchFailed(tool, error.localizedDescription)
@@ -84,6 +94,7 @@ enum SubscriptionCLIRunner {
     /// What the tool's output said so far.
     private struct Outcome {
         var failure: String?
+        var refusal: String?
         var sawText = false
         var completed = false
 
@@ -101,6 +112,8 @@ enum SubscriptionCLIRunner {
                     continuation.yield(.completed(usage: usage))
                 case let .failure(message):
                     failure = failure ?? message
+                case let .refuse(detail):
+                    refusal = refusal ?? detail
                 }
             }
         }
@@ -115,6 +128,11 @@ enum SubscriptionCLIRunner {
         var outcome = Outcome()
         for try await line in child.output.bytes.lines {
             outcome.apply(parser.parse(line: line), to: continuation)
+            // Stop before the tool sends a request that would be billed.
+            if let refusal = outcome.refusal {
+                child.stop()
+                throw SubscriptionCLIError.paidSignIn(tool, refusal)
+            }
         }
         outcome.apply(parser.finish(), to: continuation)
         let status = await child.exit.value()
@@ -193,6 +211,18 @@ enum SubscriptionCLIRunner {
         // An empty folder: the tool finds no project instructions and no repository there.
         process.currentDirectoryURL = workingDirectory
         return process
+    }
+
+    /// Write the files the tool needs (Cursor Agent's rules) into the working folder.
+    private static func prepareWorkspace(for tool: SubscriptionCLI) throws {
+        for (path, contents) in tool.workspaceFiles {
+            let url = workingDirectory.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try contents.write(to: url, atomically: true, encoding: .utf8)
+        }
     }
 
     private static let workingDirectory: URL = {

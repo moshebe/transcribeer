@@ -219,7 +219,7 @@ enum SummarizationService {
                 throw SummarizationError.invalidOllamaHost(ollamaHost)
             }
             return (.other(url, apiKey: nil), model)
-        case .claudeSubscription, .codexSubscription:
+        case .claudeSubscription, .codexSubscription, .cursorSubscription:
             // `streamSummarize` runs these through `SubscriptionCLIRunner`.
             throw SummarizationError.unknownBackend(backend.rawValue)
         }

@@ -46,6 +46,10 @@ enum SummarizationCatalog {
     /// Codex selects the model of the ChatGPT plan. Type a model name to override.
     static let codexSubscriptionModels = [SubscriptionCLI.defaultModelName]
 
+    /// Cursor selects the model (`auto`). Settings adds the ids from
+    /// `cursor-agent --list-models`, which change with Cursor releases.
+    static let cursorSubscriptionModels = [SubscriptionCLI.defaultModelName]
+
     @MainActor
     static func models(for backend: LLMBackend, ollamaModels: [String] = []) -> [String] {
         if let live = ModelsDevService.shared.summaryModels(for: backend) { return live }
@@ -65,6 +69,7 @@ enum SummarizationCatalog {
         case .ollama: ollamaModels
         case .claudeSubscription: claudeSubscriptionModels
         case .codexSubscription: codexSubscriptionModels
+        case .cursorSubscription: cursorSubscriptionModels
         }
     }
 

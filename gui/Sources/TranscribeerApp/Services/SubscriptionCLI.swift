@@ -1,7 +1,8 @@
 import Foundation
 
 /// A coding-agent command-line tool the user has signed in to with a paid
-/// subscription (Claude Code with a Claude plan, Codex with a ChatGPT plan).
+/// subscription (Claude Code with a Claude plan, Codex with a ChatGPT plan,
+/// Cursor Agent with a Cursor plan).
 ///
 /// The app runs the tool in its non-interactive mode for a summary. The tool
 /// does the sign-in and the request itself, so the app stores no credential
@@ -9,13 +10,20 @@ import Foundation
 enum SubscriptionCLI: String, CaseIterable, Sendable {
     case claude
     case codex
+    case cursor
 
-    var executableName: String { rawValue }
+    var executableName: String {
+        switch self {
+        case .claude, .codex: rawValue
+        case .cursor: "cursor-agent"
+        }
+    }
 
     var productName: String {
         switch self {
         case .claude: "Claude Code"
         case .codex: "Codex"
+        case .cursor: "Cursor"
         }
     }
 
@@ -24,6 +32,7 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
         switch self {
         case .claude: "claude auth login"
         case .codex: "codex login"
+        case .cursor: "cursor-agent login"
         }
     }
 
@@ -31,6 +40,7 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
         switch self {
         case .claude: "Install Claude Code: brew install --cask claude-code"
         case .codex: "Install Codex: brew install codex"
+        case .cursor: "Install the Cursor CLI: curl https://cursor.com/install -fsS | bash"
         }
     }
 
@@ -84,6 +94,9 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
             ["ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CODE_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"]
         case .codex:
             ["OPENAI_", "CODEX_API_KEY"]
+        case .cursor:
+            // CURSOR_API_KEY, CURSOR_API_KEY_FILE and CURSOR_API_ENDPOINT.
+            ["CURSOR_API_", "GROK_BUILD_API_KEY"]
         }
     }
 
@@ -119,13 +132,41 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
     /// `default` (or an empty name) lets the tool select its own model.
     static let defaultModelName = "default"
 
-    /// Arguments for one summary. The transcript goes to standard input.
+    /// Rules for Cursor Agent, written to `.cursor/cli.json` in the tool's
+    /// empty working folder (the project rules). `--mode ask` is not read-only:
+    /// a test run in ask mode read a file outside the folder and ran a shell
+    /// command. With these rules both were denied, and so were writes, MCP
+    /// tools and web fetches. The transcript is an argument, so the turn
+    /// needs no tool at all.
+    static let cursorRules = """
+        {"permissions":{"allow":[],"deny":["Shell(*)","Read(**)","Write(**)","Delete(**)","Mcp(*:*)",\
+        "WebFetch(*)"]}}
+        """
+
+    /// Files the tool needs in its working folder, by path in that folder.
+    var workspaceFiles: [String: String] {
+        switch self {
+        case .claude, .codex: [:]
+        case .cursor: [".cursor/cli.json": Self.cursorRules]
+        }
+    }
+
+    /// `false` when the tool takes the message as an argument: Cursor Agent
+    /// does not read standard input in print mode.
+    var readsStandardInput: Bool { self != .cursor }
+
+    /// Longest message Cursor Agent accepts as an argument. macOS allows
+    /// 1 MB for all arguments and the environment together.
+    static let maxArgumentMessageBytes = 800_000
+
+    /// Arguments for one summary. Claude Code and Codex read the transcript
+    /// from standard input; Cursor Agent gets it as the last argument.
     ///
     /// Both tools run with their tools turned off, save no session, and
     /// ignore the user's own agent configuration: a summary must not depend
     /// on hooks, MCP servers or instructions set up for coding, and the
     /// transcript must not be able to make the tool act.
-    func arguments(systemPrompt: String, model: String) -> [String] {
+    func arguments(systemPrompt: String, model: String, userMessage: String = "") -> [String] {
         let usesDefaultModel = model.isEmpty || model == Self.defaultModelName
         switch self {
         case .claude:
@@ -159,18 +200,34 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
             if !usesDefaultModel { arguments += ["--model", model] }
             // `-` reads the prompt from standard input.
             return arguments + ["-"]
+        case .cursor:
+            // No `--force`, `--approve-mcps` or `--api-key`. `--trust` only
+            // skips the trust question for the empty working folder.
+            var arguments = [
+                "--print",
+                "--mode", "ask",
+                "--trust",
+                "--sandbox", "enabled",
+                "--output-format", "stream-json",
+                "--stream-partial-output",
+            ]
+            if !usesDefaultModel { arguments += ["--model", model] }
+            // `--` ends the options: a message that starts with `-` stays the message.
+            return arguments + ["--", standardInput(systemPrompt: systemPrompt, userMessage: userMessage)]
         }
     }
 
-    /// The text written to the tool's standard input.
+    /// The text written to the tool's standard input (for Cursor Agent: its
+    /// message argument).
     ///
-    /// Claude Code takes the system prompt as an argument. Codex has no such
-    /// argument, so the instructions go first in the one message it reads.
+    /// Claude Code takes the system prompt as an argument. Codex and Cursor
+    /// Agent have no such argument, so the instructions go first in the one
+    /// message they read.
     func standardInput(systemPrompt: String, userMessage: String) -> String {
         switch self {
         case .claude:
             userMessage
-        case .codex:
+        case .codex, .cursor:
             """
             \(systemPrompt)
 
@@ -203,7 +260,11 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
     }
 
     func status(executable: URL) async -> Status {
-        let arguments = self == .claude ? ["auth", "status"] : ["login", "status"]
+        let arguments = switch self {
+        case .claude: ["auth", "status"]
+        case .codex: ["login", "status"]
+        case .cursor: ["status"]
+        }
         let result = await SubscriptionCLIRunner.capture(self, executable: executable, arguments: arguments)
         // Claude Code prints JSON on standard output; a warning on standard
         // error must not break it. Codex prints its answer on standard error.
@@ -244,7 +305,37 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
             // Codex prints this for an expired sign-in too; only a run shows that.
             let detail = usesAPIKey ? "signed in with an API key" : "ChatGPT sign-in (checked at the next summary)"
             return Status(executable: nil, signedIn: true, detail: detail, usesAPIKey: usesAPIKey)
+        case .cursor:
+            // `✓ Logged in as <account>`; the account name is personal data and is not kept.
+            let lines = output.lowercased().split(whereSeparator: \.isNewline)
+            guard let lowered = lines.first(where: { $0.contains("logged in") && !$0.contains("not logged in") }) else {
+                return Status(executable: nil, signedIn: false, detail: nil, usesAPIKey: false)
+            }
+            let usesAPIKey = lowered.contains("api key")
+            // A run checks the key source again (`apiKeySource` in its first line).
+            let detail = usesAPIKey ? "signed in with an API key" : "Cursor sign-in"
+            return Status(executable: nil, signedIn: true, detail: detail, usesAPIKey: usesAPIKey)
         }
+    }
+
+    /// Model ids from `cursor-agent --list-models` (`<id> - <name>` lines).
+    /// `auto` is left out: the default model setting is the same choice.
+    static func parseCursorModels(_ output: String) -> [String] {
+        output.split(whereSeparator: \.isNewline).compactMap { line in
+            // The tool pads some names with zero-width spaces.
+            let clean = line.unicodeScalars.filter { $0.properties.isDefaultIgnorableCodePoint == false }
+            let text = String(String.UnicodeScalarView(clean))
+            guard let range = text.range(of: " - ") else { return nil }
+            let id = text[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
+            guard !id.isEmpty, !id.contains(" "), id != "auto" else { return nil }
+            return id
+        }
+    }
+
+    static func cursorModels() async -> [String] {
+        guard let executable = Self.cursor.locate() else { return [] }
+        let result = await SubscriptionCLIRunner.capture(.cursor, executable: executable, arguments: ["--list-models"])
+        return parseCursorModels(result.output)
     }
 }
 
@@ -255,6 +346,7 @@ enum SubscriptionCLIError: LocalizedError, Equatable {
     case paidSignIn(SubscriptionCLI, String)
     case failed(SubscriptionCLI, String)
     case emptyReply(SubscriptionCLI)
+    case tooLong(SubscriptionCLI)
 
     var errorDescription: String? {
         switch self {
@@ -269,6 +361,9 @@ enum SubscriptionCLIError: LocalizedError, Equatable {
         case let .failed(tool, detail):
             "\(tool.productName) could not make the summary: \(detail) "
                 + "If the sign-in is the problem, run `\(tool.loginCommand)` in Terminal and try again."
+        case let .tooLong(tool):
+            "The transcript is too long for \(tool.productName), which takes it as a command-line argument. "
+                + "Select another backend in Settings → Summarization for this meeting."
         case let .emptyReply(tool):
             "\(tool.productName) returned no text. Try again, or select another model in Settings → Summarization."
         }

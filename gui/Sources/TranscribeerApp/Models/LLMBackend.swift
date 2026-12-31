@@ -13,6 +13,8 @@ enum LLMBackend: String, CaseIterable, Identifiable, Sendable {
     case claudeSubscription = "claude_subscription"
     /// Codex, signed in with a ChatGPT subscription. No API key.
     case codexSubscription = "codex_subscription"
+    /// Cursor Agent, signed in with a Cursor subscription. No API key.
+    case cursorSubscription = "cursor_subscription"
 
     var id: String { rawValue }
 
@@ -21,6 +23,7 @@ enum LLMBackend: String, CaseIterable, Identifiable, Sendable {
         case .ollama, .openai, .anthropic, .gemini: rawValue
         case .claudeSubscription: "claude subscription (Claude Code)"
         case .codexSubscription: "chatgpt subscription (Codex)"
+        case .cursorSubscription: "Cursor (subscription)"
         }
     }
 
@@ -29,6 +32,7 @@ enum LLMBackend: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .claudeSubscription: .claude
         case .codexSubscription: .codex
+        case .cursorSubscription: .cursor
         case .ollama, .openai, .anthropic, .gemini: nil
         }
     }
@@ -45,7 +49,7 @@ enum LLMBackend: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .openai: "OPENAI_API_KEY"
         case .anthropic: "ANTHROPIC_API_KEY"
-        case .gemini, .ollama, .claudeSubscription, .codexSubscription: nil
+        case .gemini, .ollama, .claudeSubscription, .codexSubscription, .cursorSubscription: nil
         }
     }
 
@@ -54,7 +58,7 @@ enum LLMBackend: String, CaseIterable, Identifiable, Sendable {
         case apiKey            // openai, anthropic
         case gcloudADC         // gemini (via `gcloud auth application-default`)
         case localEndpoint     // ollama
-        case subscriptionCLI   // claude_subscription, codex_subscription
+        case subscriptionCLI   // claude_subscription, codex_subscription, cursor_subscription
     }
 
     var auth: AuthMode {
@@ -62,7 +66,7 @@ enum LLMBackend: String, CaseIterable, Identifiable, Sendable {
         case .openai, .anthropic: .apiKey
         case .gemini: .gcloudADC
         case .ollama: .localEndpoint
-        case .claudeSubscription, .codexSubscription: .subscriptionCLI
+        case .claudeSubscription, .codexSubscription, .cursorSubscription: .subscriptionCLI
         }
     }
 

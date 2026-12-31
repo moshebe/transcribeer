@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var transcriptionAPIKey: String = ""
     @State private var saveTask: Task<Void, Never>?
     @State private var ollamaModels: [String] = []
+    /// Ids from `cursor-agent --list-models`, read when that backend is selected.
+    @State private var cursorModels: [String] = []
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -289,7 +291,8 @@ struct SettingsView: View {
                         get: { config.llmModel },
                         set: { config.llmModel = $0; scheduleSave() }
                     ),
-                    models: SummarizationCatalog.models(for: backend, ollamaModels: ollamaModels),
+                    models: SummarizationCatalog.models(for: backend, ollamaModels: ollamaModels)
+                        + (backend == .cursorSubscription ? cursorModels : []),
                     onSubmit: { saveTask?.cancel(); save() }
                 )
 
@@ -306,6 +309,10 @@ struct SettingsView: View {
             ollamaModels = models
         }
         .task { await ModelsDevService.shared.refreshIfStale() }
+        .task(id: config.llmBackend) {
+            guard LLMBackend.from(config.llmBackend) == .cursorSubscription, cursorModels.isEmpty else { return }
+            cursorModels = await SubscriptionCLI.cursorModels()
+        }
     }
 
     @ViewBuilder

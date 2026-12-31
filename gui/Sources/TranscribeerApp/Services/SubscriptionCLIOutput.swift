@@ -9,6 +9,9 @@ struct SubscriptionCLIOutputParser {
         case text(String)
         case completed(TokenUsage?)
         case failure(String)
+        /// The run must stop at once, for example because it would be paid
+        /// for with an API key. The text says how the tool is signed in.
+        case refuse(String)
     }
 
     let tool: SubscriptionCLI
@@ -33,6 +36,7 @@ struct SubscriptionCLIOutputParser {
         switch tool {
         case .claude: return parseClaude(type: type, object: object)
         case .codex: return parseCodex(type: type, object: object)
+        case .cursor: return parseCursor(type: type, object: object)
         }
     }
 
@@ -80,6 +84,51 @@ struct SubscriptionCLIOutputParser {
     private static func claudeUsage(_ usage: [String: Any]?) -> TokenUsage? {
         guard let usage, let output = usage["output_tokens"] as? Int else { return nil }
         let input = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+            .compactMap { usage[$0] as? Int }
+            .reduce(0, +)
+        return TokenUsage(inputTokens: input, outputTokens: output)
+    }
+
+    // MARK: - Cursor Agent (`--output-format stream-json --stream-partial-output`)
+
+    /// The first line names the key source; `login` is the plan's sign-in.
+    /// Text comes as deltas (lines with `timestamp_ms`), then once more as a
+    /// whole message (no `timestamp_ms`), which must not be added again.
+    private mutating func parseCursor(type: String, object: [String: Any]) -> [Event] {
+        switch type {
+        case "system":
+            guard object["subtype"] as? String == "init", let source = object["apiKeySource"] as? String else {
+                return []
+            }
+            return source == "login" ? [] : [.refuse("signed in with \(source == "env" ? "an API key" : source)")]
+        case "assistant":
+            let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+            let text = content.compactMap { $0["text"] as? String }.joined()
+            guard !text.isEmpty else { return [] }
+            let isDelta = object["timestamp_ms"] != nil
+            if !isDelta, emittedText { return [] }
+            emittedText = true
+            return [.text(text)]
+        case "result":
+            let reply = object["result"] as? String ?? ""
+            if object["is_error"] as? Bool == true {
+                return [.failure(reply.isEmpty ? "the request failed." : reply)]
+            }
+            var events: [Event] = []
+            if !emittedText, !reply.isEmpty {
+                emittedText = true
+                events.append(.text(reply))
+            }
+            events.append(.completed(Self.cursorUsage(object["usage"] as? [String: Any])))
+            return events
+        default:
+            return []
+        }
+    }
+
+    private static func cursorUsage(_ usage: [String: Any]?) -> TokenUsage? {
+        guard let usage, let output = usage["outputTokens"] as? Int else { return nil }
+        let input = ["inputTokens", "cacheReadTokens", "cacheWriteTokens"]
             .compactMap { usage[$0] as? Int }
             .reduce(0, +)
         return TokenUsage(inputTokens: input, outputTokens: output)
