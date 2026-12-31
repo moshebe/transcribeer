@@ -1,4 +1,5 @@
 import Foundation
+import os
 import TOMLDecoder
 import TranscribeerSessions
 
@@ -239,6 +240,8 @@ extension AppConfig {
 }
 
 enum ConfigManager {
+    private static let logger = Logger(subsystem: "com.transcribeer", category: "config")
+
     static let configPath: URL = {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".transcribeer/config.toml")
@@ -246,10 +249,22 @@ enum ConfigManager {
 
     static func load(from path: URL = configPath) -> AppConfig {
         var cfg = AppConfig()
-        guard
-            let data = try? Data(contentsOf: path),
-            let toml = try? TOMLDecoder().decode(TOMLFile.self, from: data)
-        else { return cfg }
+        guard FileManager.default.fileExists(atPath: path.path) else { return cfg }
+        let data: Data
+        let toml: TOMLFile
+        do {
+            data = try Data(contentsOf: path)
+        } catch {
+            logger.error("config read failed: \(error.localizedDescription, privacy: .public)")
+            return cfg
+        }
+        do {
+            toml = try TOMLDecoder().decode(TOMLFile.self, from: data)
+        } catch {
+            logger.error("config parse failed, using defaults: \(error.localizedDescription, privacy: .public)")
+            backUpUnreadable(data, of: path)
+            return cfg
+        }
 
         if let pipeline = toml.pipeline { applyPipeline(pipeline, to: &cfg) }
         if let transcription = toml.transcription { applyTranscription(transcription, to: &cfg) }
@@ -361,6 +376,25 @@ enum ConfigManager {
         cfg.retention.days = max(1, s.days ?? cfg.retention.days)
         cfg.retention.deleteAudio = s.delete_audio ?? cfg.retention.deleteAudio
         cfg.retention.deleteTranscript = s.delete_transcript ?? cfg.retention.deleteTranscript
+    }
+
+    /// Path of the copy that `load` keeps when config.toml does not parse.
+    static func backupPath(for path: URL) -> URL {
+        path.appendingPathExtension("bak")
+    }
+
+    /// Copies the bytes of a config file that does not parse to `config.toml.bak`.
+    /// The next `save` writes defaults over config.toml, so this is the only copy
+    /// of the user's settings. Keep one backup: the newest file that did not parse.
+    /// `save` only writes valid TOML, so the backup never holds defaults.
+    private static func backUpUnreadable(_ data: Data, of path: URL) {
+        let backup = backupPath(for: path)
+        do {
+            try data.write(to: backup, options: .atomic)
+            logger.notice("saved unreadable config to \(backup.path, privacy: .public)")
+        } catch {
+            logger.error("config backup failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     static func save(_ cfg: AppConfig, to path: URL = configPath) {

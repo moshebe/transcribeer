@@ -25,10 +25,16 @@ public enum WhisperModelCache {
             .appendingPathComponent(String(parts[1]), isDirectory: true)
             .appendingPathComponent(variant, isDirectory: true)
 
-        let allComplete = requiredBundles.allSatisfy { name in
+        return isComplete(folder: folder) ? folder : nil
+    }
+
+    /// True when `folder` holds every bundle WhisperKit needs and each bundle
+    /// is complete. Use this for any "downloaded" or "installed" check, so the
+    /// app never shows a model as ready that WhisperKit cannot load.
+    public static func isComplete(folder: URL) -> Bool {
+        requiredBundles.allSatisfy { name in
             isComplete(bundle: folder.appendingPathComponent(name, isDirectory: true))
         }
-        return allComplete ? folder : nil
     }
 
     /// A bundle is complete when it exists and has the weight file its

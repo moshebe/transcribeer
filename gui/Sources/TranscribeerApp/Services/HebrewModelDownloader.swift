@@ -105,13 +105,6 @@ final class HebrewModelDownloader {
     private let modelsBaseDir: URL
     private let logger = Logger(subsystem: "com.transcribeer", category: "model-downloader")
 
-    /// Required CoreML bundles that must be present for a model to be considered installed.
-    nonisolated private static let requiredBundles = [
-        "AudioEncoder.mlmodelc",
-        "TextDecoder.mlmodelc",
-        "MelSpectrogram.mlmodelc",
-    ]
-
     // MARK: - Init
 
     /// - Parameters:
@@ -130,22 +123,18 @@ final class HebrewModelDownloader {
 
     // MARK: - Public API
 
-    /// Returns true when the model's three required `.mlmodelc` bundles are present in the cache.
+    /// Returns true when the model's required `.mlmodelc` bundles are in the cache and complete.
     nonisolated func isInstalled(_ entry: ModelManifestEntry) -> Bool {
-        Self.hasRequiredBundles(modelsBaseDir.appendingPathComponent(entry.extractedFolderName, isDirectory: true))
-    }
-
-    nonisolated private static func hasRequiredBundles(_ folder: URL) -> Bool {
-        let fm = FileManager.default
-        return requiredBundles.allSatisfy { bundle in
-            fm.fileExists(atPath: folder.appendingPathComponent(bundle).path)
-        }
+        WhisperModelCache.isComplete(folder: modelsBaseDir.appendingPathComponent(
+            entry.extractedFolderName,
+            isDirectory: true,
+        ))
     }
 
     /// The published tarballs wrap the model in an extra folder of the same name,
     /// so search a few levels down for the directory that holds the bundles.
     nonisolated private static func findModelRoot(in dir: URL, depth: Int = 3) -> URL? {
-        if hasRequiredBundles(dir) { return dir }
+        if WhisperModelCache.isComplete(folder: dir) { return dir }
         guard depth > 0,
               let children = try? FileManager.default.contentsOfDirectory(
                   at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles
