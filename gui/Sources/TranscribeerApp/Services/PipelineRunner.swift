@@ -124,6 +124,9 @@ final class PipelineRunner {
     }
 
     private var recordingTask: Task<Void, Never>?
+    /// Fired when `runRecording` has handled the capture result, so a quit
+    /// can wait for it (see `stopForTermination`).
+    @ObservationIgnored private(set) var recordingHandled: OneShotSignal?
 
     // MARK: - Processing queue
 
@@ -180,8 +183,11 @@ final class PipelineRunner {
             displaySleepBlocker.acquire()
         }
 
+        let handled = OneShotSignal()
+        recordingHandled = handled
         recordingTask = Task {
             await runRecording(session: session, startedAt: startTime, config: config)
+            handled.fire()
         }
     }
 
@@ -265,6 +271,11 @@ final class PipelineRunner {
             reportCaptureFailure("capture failed: \(err)", userFacing: err, logger: logger)
         case .noAudio:
             logger.log("no audio captured")
+        case .interrupted:
+            // The app is quitting. Don't queue processing: launch recovery
+            // mixes the capture files, and the user decides on a transcript.
+            SessionManager.setRecordingTimes(session, startedAt: startedAt, endedAt: Date())
+            logger.log("capture stopped for quit; mix left for launch recovery")
         case .recorded:
             let size = (try? FileManager.default.attributesOfItem(
                 atPath: audioPath.path

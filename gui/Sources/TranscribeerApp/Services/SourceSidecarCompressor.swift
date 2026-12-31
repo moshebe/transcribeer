@@ -53,10 +53,11 @@ enum SourceSidecarCompressor {
 
     static func maintainHistoricalSessions(
         in sessionsDir: URL,
-        service: AudioProcessingService
+        service: AudioProcessingService,
+        now: Date = Date()
     ) async -> MaintenanceReport {
         await Task.detached(priority: .utility) {
-            await maintainHistoricalSessionsWork(in: sessionsDir, service: service)
+            await maintainHistoricalSessionsWork(in: sessionsDir, service: service, now: now)
         }.value
     }
 
@@ -101,7 +102,8 @@ enum SourceSidecarCompressor {
 
     private static func maintainHistoricalSessionsWork(
         in sessionsDir: URL,
-        service: AudioProcessingService
+        service: AudioProcessingService,
+        now: Date
     ) async -> MaintenanceReport {
         var report = MaintenanceReport()
         for session in sessionDirectories(in: sessionsDir) {
@@ -109,6 +111,9 @@ enum SourceSidecarCompressor {
             guard hasRawSidecars(in: session) else { continue }
             report.sessionsWithRawSidecars += 1
             guard hasStableSessionArtifact(in: session) else { continue }
+            // A recording or mix in progress (this or another app instance):
+            // never compress or delete its CAFs.
+            guard !SessionManager.isCaptureBeingWritten(in: session, now: now) else { continue }
 
             let compression = await compressSession(in: session, service: service)
             let cleanup = SessionManager.removeCaptureAudioSidecars(in: session)

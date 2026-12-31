@@ -162,6 +162,30 @@ enum NotificationManager {
         )
     }
 
+    /// Title and body for the launch notice after `RecordingRecovery`.
+    static func recoveredContent(count: Int, sessionName: String?) -> (title: String, body: String) {
+        let title = count == 1
+            ? "Recovered 1 recording after an unexpected quit"
+            : "Recovered \(count) recordings after an unexpected quit"
+        let action = "Open it in History and press Transcribe when you want a transcript."
+        let body = if count == 1, let sessionName { "\(sessionName). \(action)" } else { action }
+        return (title, body)
+    }
+
+    /// One notice for all sessions recovered at launch. With one session, a
+    /// click opens it in History, as a "Transcription complete" notice does.
+    static func notifyRecovered(sessionPaths: [String], sessionName: String?) {
+        guard !sessionPaths.isEmpty else { return }
+        let content = recoveredContent(count: sessionPaths.count, sessionName: sessionName)
+        let single = sessionPaths.count == 1 ? sessionPaths.first : nil
+        postTransient(
+            title: content.title,
+            body: content.body,
+            category: single == nil ? nil : sessionDoneCategory,
+            userInfo: single.map { [sessionPathKey: $0] } ?? [:]
+        )
+    }
+
     static func notifyError(_ message: String) {
         postTransient(title: "Transcribeer error", body: message)
     }

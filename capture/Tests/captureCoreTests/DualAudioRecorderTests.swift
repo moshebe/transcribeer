@@ -191,3 +191,35 @@ struct DualAudioRecorderTests {
         #expect(timing.sysDeclaredSampleRate == 48_000)
     }
 }
+
+// MARK: - Early timing
+
+struct DualAudioRecorderEarlyTimingTests {
+    @Test("timing.json is written once both sources have a first buffer, before stop")
+    func writesTimingBeforeStop() async throws {
+        let dir = makeSessionDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let timingURL = dir.appendingPathComponent("timing.json")
+        let recorder = DualAudioRecorder(sessionDir: dir)
+        let samples = [Float](repeating: 0.1, count: 4800)
+        let micStart = Date(timeIntervalSince1970: 1_800_000_000)
+        let sysStart = micStart.addingTimeInterval(0.25)
+
+        try recorder.writeMic(pcmBuffer(samples: samples), at: micStart)
+        #expect(!FileManager.default.fileExists(atPath: timingURL.path))
+
+        try recorder.writeSys(pcmBuffer(samples: samples, sampleRate: 44_100), at: sysStart)
+        let early = try TimingMetadata.read(from: timingURL)
+        #expect(early.micStartEpoch == micStart.timeIntervalSince1970)
+        #expect(early.sysStartEpoch == sysStart.timeIntervalSince1970)
+        #expect(early.sysDeclaredSampleRate == 44_100)
+        #expect(early.sysEffectiveSampleRate == 0)
+
+        // Later buffers do not rewrite it.
+        try FileManager.default.removeItem(at: timingURL)
+        try recorder.writeMic(pcmBuffer(samples: samples), at: micStart.addingTimeInterval(0.1))
+        #expect(!FileManager.default.fileExists(atPath: timingURL.path))
+        _ = await recorder.stop()
+    }
+}

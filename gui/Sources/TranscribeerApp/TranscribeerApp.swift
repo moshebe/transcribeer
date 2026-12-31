@@ -237,38 +237,18 @@ struct TranscribeerApp: App {
 
     // MARK: - Lifecycle
 
-    /// How often opt-in retention re-checks old sessions while the app runs.
-    private static let retentionInterval: Duration = .seconds(6 * 3600)
-
-    /// Apply the retention policy at launch and then periodically. Re-reads
-    /// config each pass so toggling it in Settings takes effect without a
-    /// relaunch; the sweep itself runs off the main actor.
-    private func runRetentionPeriodically() async {
-        while !Task.isCancelled {
-            let config = ConfigManager.load()
-            if config.retention.enabled {
-                let sessionsDir = config.expandedSessionsDir
-                let settings = config.retention
-                await Task.detached(priority: .utility) {
-                    RetentionService.sweep(sessionsDir: sessionsDir, settings: settings)
-                }.value
-            }
-            try? await Task.sleep(for: Self.retentionInterval)
-        }
-    }
-
     private func onFirstAppear() {
         let sessionsDir = config.expandedSessionsDir
         let ffmpegPath = config.audio.ffmpegPath
+        // List interrupted recordings before the sweep runs.
+        let toRecover = RecordingRecovery.candidates(sessionsDir: sessionsDir)
         let trashed = SessionManager.gcAbandonedSessions(sessionsDir: sessionsDir)
         if !trashed.isEmpty {
             logger.info(
                 "gc: trashed \(trashed.count, privacy: .public) abandoned session(s) at launch",
             )
         }
-        Task {
-            await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
-        }
+        Task { await runLaunchMaintenance(recovering: toRecover, sessionsDir: sessionsDir, ffmpegPath: ffmpegPath) }
         Task { await runRetentionPeriodically() }
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
@@ -284,6 +264,7 @@ struct TranscribeerApp: App {
                 runner.startRecording(config: ConfigManager.load())
             }
         }
+        appDelegate.runner = runner
         appDelegate.completions.setHandler { action in
             Task { @MainActor in performCompletion(action) }
         }
@@ -547,6 +528,15 @@ struct TranscribeerApp: App {
 }
 
 private extension TranscribeerApp {
+    /// Launch work on old sessions, in order: recover interrupted recordings
+    /// (sidecar maintenance acts on sessions with `audio.m4a`), compact
+    /// sidecars, then recover sessions that were still too fresh at launch.
+    func runLaunchMaintenance(recovering candidates: [URL], sessionsDir: String, ffmpegPath: String) async {
+        await RecordingRecovery.runAtLaunch(candidates: candidates)
+        await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
+        await RecordingRecovery.recheckAfterQuietPeriod(sessionsDir: sessionsDir)
+    }
+
     /// Compact raw capture sidecars left over from sessions recorded before
     /// this feature existed (or before ffmpeg was configured). Runs once at
     /// launch as background maintenance; a no-op when there's nothing to do.
@@ -640,5 +630,29 @@ extension TranscribeerApp {
             },
             reveal: { FinderReveal.reveal($0) }
         )
+    }
+}
+
+// MARK: - Retention
+
+extension TranscribeerApp {
+    /// How often opt-in retention re-checks old sessions while the app runs.
+    private static let retentionInterval: Duration = .seconds(6 * 3600)
+
+    /// Apply the retention policy at launch and then periodically. Re-reads
+    /// config each pass so toggling it in Settings takes effect without a
+    /// relaunch; the sweep itself runs off the main actor.
+    private func runRetentionPeriodically() async {
+        while !Task.isCancelled {
+            let config = ConfigManager.load()
+            if config.retention.enabled {
+                let sessionsDir = config.expandedSessionsDir
+                let settings = config.retention
+                await Task.detached(priority: .utility) {
+                    RetentionService.sweep(sessionsDir: sessionsDir, settings: settings)
+                }.value
+            }
+            try? await Task.sleep(for: Self.retentionInterval)
+        }
     }
 }

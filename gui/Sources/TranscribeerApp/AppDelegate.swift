@@ -26,6 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Completion actions from notifications. They wait here until the scene
     /// installs its handler, so an early click is not lost.
     let completions = PendingDelivery<CompletionAction>()
+    /// Read and stopped by the quit guard. The scene sets it.
+    weak var runner: PipelineRunner?
+    /// Where the quit guard is (see `TerminationPolicy.reply`).
+    private var quitPhase: TerminationPolicy.Phase = .idle
+    /// Set when a logout, restart or shutdown closed the quit alert.
+    private var systemQuitClosedAlert = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         logger.info("applicationDidFinishLaunching")
@@ -34,7 +40,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NotificationManager.setup()
         UNUserNotificationCenter.current().delegate = self
         SilentAudioWatcher.removeLeftoverNotifications()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(workspaceWillPowerOff),
+            name: NSWorkspace.willPowerOffNotification,
+            object: nil,
+        )
         logger.info("startup complete")
+    }
+
+    // MARK: - Quit guard
+
+    /// Longest wait for the recording files to close before the app quits.
+    private static let quitStopTimeout: Duration = .seconds(3)
+
+    /// While recording, close the capture files before the app quits. The mix
+    /// is left to `RecordingRecovery` at the next launch, because it can take
+    /// minutes. A user quit asks first; logout, restart and shutdown do not,
+    /// and they close an open alert. The decision is
+    /// `TerminationPolicy.reply`.
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let code = NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?
+            .enumCodeValue
+        let reason = TerminationPolicy.quitReason(fromAppleEventCode: code)
+        logger.info(
+            """
+            quit requested reason=\(String(describing: reason), privacy: .public) \
+            phase=\(String(describing: self.quitPhase), privacy: .public)
+            """
+        )
+        return TerminationPolicy.reply(reason: reason, phase: quitPhase, effects: .init(
+            isRecording: { [weak self] in self?.runner?.state.isRecording ?? false },
+            askUser: confirmStopAndQuit,
+            abortAlert: closeAlertForSystemQuit,
+            startStop: startStopForQuit,
+        ))
+    }
+
+    @MainActor
+    private func startStopForQuit() {
+        quitPhase = .stopping
+        Task { @MainActor in
+            let done = await runner?.stopForTermination(timeout: Self.quitStopTimeout) ?? true
+            logger.info("quit: recording stopped=\(done, privacy: .public)")
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+    }
+
+    /// "Stop and Quit" (default) or "Cancel". Returns `true` to quit, also
+    /// when a logout, restart or shutdown closed the alert.
+    @MainActor
+    private func confirmStopAndQuit() -> Bool {
+        quitPhase = .askingUser
+        systemQuitClosedAlert = false
+        defer { quitPhase = .idle }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Recording in progress. Stop and save it?"
+        alert.informativeText = "Transcribeer saves the audio now. "
+            + "It finishes the recording the next time you open the app."
+        alert.addButton(withTitle: "Stop and Quit")
+        alert.addButton(withTitle: "Cancel")
+        let response = alert.runModal()
+        return response == .alertFirstButtonReturn || systemQuitClosedAlert
+    }
+
+    @MainActor
+    private func closeAlertForSystemQuit() {
+        guard quitPhase == .askingUser else { return }
+        logger.info("quit: system quit closes the alert")
+        systemQuitClosedAlert = true
+        NSApp.abortModal()
+    }
+
+    /// Logout, restart or shutdown was requested. If the quit alert is open,
+    /// close it, so the system quit is never blocked by it.
+    @objc
+    @MainActor
+    private func workspaceWillPowerOff(_ notification: Notification) {
+        closeAlertForSystemQuit()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
