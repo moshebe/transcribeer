@@ -17,7 +17,7 @@ struct PipelineQueueTests {
         AppState.transcribing,
         .summarizing,
         .awaitingPostRecordingChoice,
-        .done(sessionPath: "/tmp/earlier"),
+        .done(sessionPath: "/tmp/earlier", outcome: .summaryReady),
         .error("Transcription failed"),
     ])
     func processingStateDoesNotOverrideRecording(phase: AppState) {

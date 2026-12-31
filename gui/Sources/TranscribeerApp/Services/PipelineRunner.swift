@@ -281,7 +281,7 @@ final class PipelineRunner {
             try? FileManager.default.removeItem(at: session)
         case .saveOnly:
             // Don't replace the queue's phase with "done" for this one.
-            await finishSession(session, config: config, showDone: !isProcessingActive)
+            await finishSession(session, config: config, outcome: .recordingSaved, showDone: !isProcessingActive)
         case .transcribe(let summarize):
             if queueWorker != nil {
                 logger.log("queued behind \(processingQueue.count + 1) job(s) still processing")
@@ -346,19 +346,19 @@ final class PipelineRunner {
         ) else { return }
 
         guard summarize else {
-            await finishSession(session, config: config)
+            await finishSession(session, config: config, outcome: .transcriptReady)
             return
         }
 
         // Summarize (LLM) — failure here is non-fatal
-        await performSummarization(
+        let outcome = await performSummarization(
             config: config,
             transcriptPath: transcriptPath,
             session: session,
             logger: logger
         )
 
-        await finishSession(session, config: config)
+        await finishSession(session, config: config, outcome: outcome)
     }
 
     // MARK: - Track 4.3 post-recording prompt
@@ -482,12 +482,15 @@ final class PipelineRunner {
         }
     }
 
+    /// Summarize the transcript. Never throws: the transcript is what
+    /// matters. Returns `.summaryFailed` only for a real failure; a
+    /// cancelled summary is `.transcriptReady`.
     private func performSummarization(
         config: AppConfig,
         transcriptPath: URL,
         session: URL,
         logger: SessionLogger
-    ) async {
+    ) async -> CompletionOutcome {
         await waitForRecordingToEnd(if: config.llmBackend == LLMBackend.ollama.rawValue, logger: logger)
         setProcessingState(.summarizing)
         logger.log("summarization started backend=\(config.llmBackend) model=\(config.llmModel) profile=\(promptProfile ?? "default")")
@@ -501,8 +504,10 @@ final class PipelineRunner {
                 prompt: customPrompt
             )
             logger.log("summarization done")
+            return .summaryReady
         } catch is CancellationError {
             logger.log("summarization cancelled")
+            return .transcriptReady
         } catch {
             // Non-fatal — the transcript is what matters — but recorded on the
             // session so the user sees it in History.
@@ -511,18 +516,33 @@ final class PipelineRunner {
                 session,
                 SessionFailure(stage: .summarization, message: error.localizedDescription),
             )
+            return .summaryFailed
         }
     }
 
-    private func finishSession(_ session: URL, config: AppConfig, showDone: Bool = true) async {
+    private func finishSession(
+        _ session: URL,
+        config: AppConfig,
+        outcome: CompletionOutcome,
+        showDone: Bool = true
+    ) async {
         // Compact the raw capture sidecars before announcing `.done`, so a
         // re-transcribe triggered off the finished session never resolves a
         // raw `.caf` that compaction is about to delete.
         await compactSourceSidecars(in: session, ffmpegPath: config.audio.ffmpegPath)
         if showDone {
-            setProcessingState(.done(sessionPath: session.path))
+            setProcessingState(.done(sessionPath: session.path, outcome: outcome))
         }
-        NotificationManager.notifyDone(sessionName: SessionManager.displayName(session), sessionPath: session.path)
+        let description = try? String(
+            contentsOf: session.appendingPathComponent(SessionFiles.descriptionFile),
+            encoding: .utf8
+        )
+        NotificationManager.notifyDone(
+            outcome: outcome,
+            sessionName: SessionManager.displayName(session),
+            description: description,
+            sessionPath: session.path
+        )
         Task {
             await IntegrationDispatcher.dispatch(session: session, config: config)
         }

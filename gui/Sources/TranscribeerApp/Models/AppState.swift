@@ -19,7 +19,7 @@ enum AppState: Equatable {
     /// Waiting for the user to confirm summarization of a long recording (Track 4.5).
     case awaitingLongRecordingConfirmation
     case summarizing
-    case done(sessionPath: String)
+    case done(sessionPath: String, outcome: CompletionOutcome)
     case error(String)
 
     var isRecording: Bool {

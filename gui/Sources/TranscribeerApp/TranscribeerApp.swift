@@ -196,8 +196,8 @@ struct TranscribeerApp: App {
             }
             recordWhileProcessingItems
 
-        case .done(let path):
-            Text("✓ Done")
+        case let .done(path, outcome):
+            Text("\(outcome.isFailure ? "⚠" : "✓") \(outcome.title)")
             Button("Open Session") {
                 performCompletion(.primary(sessionPath: path))
             }

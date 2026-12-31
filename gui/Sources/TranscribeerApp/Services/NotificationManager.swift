@@ -12,7 +12,8 @@ enum NotificationManager {
     /// Silent-audio warnings during a recording. No actions: a click on one
     /// must not start or stop a recording.
     static let silentAudioCategory = "SILENT_AUDIO_WARNING"
-    /// "Transcription complete". Carries the session path in `userInfo`.
+    /// Recording finished ("Summary ready" and so on). Carries the session
+    /// path in `userInfo`.
     static let sessionDoneCategory = "SESSION_DONE"
     static let showInFinderAction = "show_in_finder"
     static let sessionPathKey = "sessionPath"
@@ -31,10 +32,10 @@ enum NotificationManager {
     ///
     /// Each action counts only in the category that owns it. A click on the
     /// notification body starts a recording only for the meeting-detected
-    /// prompt. Status notifications ("Transcription complete", errors) and
+    /// prompt. Status notifications (errors, warnings) and
     /// the countdown body (recording is already queued) do nothing.
     ///
-    /// A click on "Transcription complete" opens the session in History. Its
+    /// A click on the "done" notification opens the session in History. Its
     /// "Show in Finder" button reveals the folder. Both need the session path
     /// in `userInfo`; without it they do nothing.
     static func intent(
@@ -85,12 +86,7 @@ enum NotificationManager {
         )
 
         center.setNotificationCategories([
-            UNNotificationCategory(
-                identifier: sessionDoneCategory,
-                actions: [showInFinder],
-                intentIdentifiers: [],
-                options: []
-            ),
+            sessionDoneCategoryDefinition(actions: [showInFinder]),
             UNNotificationCategory(
                 identifier: meetingCategory,
                 actions: [startAction, dismissAction],
@@ -136,10 +132,31 @@ enum NotificationManager {
         ))
     }
 
-    static func notifyDone(sessionName: String, sessionPath: String) {
+    /// Shown on the lock screen in place of the body when the user hides
+    /// notification previews. The body holds the meeting description.
+    static let sessionDoneHiddenPreviewBody = "Meeting processed"
+
+    /// The body (session name, description) follows the system "Show
+    /// previews" setting; the title names only the outcome and stays visible.
+    static func sessionDoneCategoryDefinition(actions: [UNNotificationAction]) -> UNNotificationCategory {
+        UNNotificationCategory(
+            identifier: sessionDoneCategory,
+            actions: actions,
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: sessionDoneHiddenPreviewBody,
+            options: [.hiddenPreviewsShowTitle]
+        )
+    }
+
+    static func notifyDone(
+        outcome: CompletionOutcome,
+        sessionName: String,
+        description: String?,
+        sessionPath: String
+    ) {
         postTransient(
-            title: "Transcription complete",
-            body: "Session saved: \(sessionName)",
+            title: outcome.title,
+            body: CompletionOutcome.notificationBody(sessionName: sessionName, description: description),
             category: sessionDoneCategory,
             userInfo: [sessionPathKey: sessionPath]
         )

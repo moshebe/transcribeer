@@ -16,7 +16,7 @@ struct NotificationResponseIntentTests {
             // Countdown: recording is already queued; only Cancel acts.
             (Notifications.cancelAutoRecordAction, Notifications.meetingCountdownCategory, .cancelAutoRecord),
             (UNNotificationDefaultActionIdentifier, NotificationManager.meetingCountdownCategory, .none),
-            // Status notifications ("Transcription complete", errors) have no
+            // Status notifications (errors, warnings) have no
             // category. A body click must never start a recording.
             (UNNotificationDefaultActionIdentifier, "", .none),
             // An action in a category that does not own it does nothing.

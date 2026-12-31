@@ -207,9 +207,12 @@ struct HistoryView: View {
             }
         case .summarizing:
             Label("Summarizing…", systemImage: "sparkles")
-        case .done:
-            Label("Done", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+        case .done(_, let outcome):
+            Label(
+                outcome.title,
+                systemImage: outcome.isFailure ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
+            )
+            .foregroundStyle(outcome.isFailure ? .orange : .green)
         case .awaitingPostRecordingChoice:
             Label("Choose action…", systemImage: "questionmark.circle")
         case .awaitingLongRecordingConfirmation:

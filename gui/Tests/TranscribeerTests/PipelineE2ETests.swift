@@ -31,7 +31,7 @@ struct PipelineE2ETests {
         let runner = PipelineRunner()
         await runner.processSession(session, config: mock.config, summarize: true)
 
-        #expect(runner.state == .done(sessionPath: session.path))
+        #expect(runner.state == .done(sessionPath: session.path, outcome: .summaryReady))
 
         // transcript.txt: one line per source, mic labelled "You", system "Them".
         let transcript = try String(contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8)
@@ -149,7 +149,7 @@ struct PipelineE2ETests {
         let runner = PipelineRunner()
         await runner.processSession(session, config: mock.config, summarize: false)
 
-        #expect(runner.state == .done(sessionPath: session.path))
+        #expect(runner.state == .done(sessionPath: session.path, outcome: .transcriptReady))
         let uploads = mock.server.requests.filter { $0.path == "/v1/audio/transcriptions" }
         #expect(uploads.count == 3, "two failed attempts, then one that succeeds")
         let transcript = try String(contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8)
