@@ -414,10 +414,14 @@ struct TranscribeerApp: App {
         let cooldown = lastMeetingAutoStopAt.map { stoppedAt in
             Date().timeIntervalSince(stoppedAt) < Self.autoRecordCooldownSeconds
         } ?? false
+        // On an almost full disk the guard stops a recording after one check.
+        // Do not start one by itself there; the user can still record by hand.
+        let sessionsDir = URL(fileURLWithPath: config.expandedSessionsDir)
+        let diskFull = DiskSpacePolicy.decide(freeBytes: DiskSpacePolicy.freeBytes(at: sessionsDir)) == .stop
         let inputs = MeetingChangeInputs(
             inMeeting: inMeeting,
             isRecording: runner.state.isRecording,
-            autoRecordEnabled: config.meetingAutoRecord && appAllowed,
+            autoRecordEnabled: config.meetingAutoRecord && appAllowed && !diskFull,
             hasCountdown: autoRecordCountdown != nil,
             autoStarted: runner.meetingAutoStarted,
             inAutoRecordCooldown: cooldown,

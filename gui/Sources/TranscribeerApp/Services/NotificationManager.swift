@@ -222,7 +222,8 @@ enum NotificationManager {
     static func notifyLowDiskStopped() {
         postTransient(
             title: "Recording stopped: disk almost full",
-            body: "Less than 500 MB free. Transcribeer stopped the recording and is saving it."
+            body: "Less than \(DiskSpacePolicy.stopBelowBytes / 1_000_000) MB free. "
+                + "Transcribeer stopped the recording and is saving it."
         )
     }
 
