@@ -80,3 +80,37 @@ struct OnboardingStateTests {
         return OnboardingState(defaults: defaults ?? .standard)
     }
 }
+
+// MARK: - Hebrew model badge
+
+struct OnboardingHebrewBadgeTests {
+    @Test("A failed download offers Retry instead of a spinner")
+    func failedDownloadOffersRetry() {
+        let badge = OnboardingModelsView.hebrewBadge(isInstalled: false, progress: nil, started: false, failed: true)
+        #expect(badge == .retry)
+    }
+
+    struct BadgeCase: Sendable {
+        let installed: Bool
+        let progress: Double?
+        let started: Bool
+        let expected: OnboardingModelsView.HebrewBadge
+    }
+
+    @Test("Badge states",
+          arguments: [
+              BadgeCase(installed: true, progress: nil, started: false, expected: .installed),
+              BadgeCase(installed: false, progress: 0.5, started: true, expected: .progress(0.5)),
+              BadgeCase(installed: false, progress: nil, started: true, expected: .waiting),
+              BadgeCase(installed: false, progress: nil, started: false, expected: .download),
+          ])
+    func badge(_ testCase: BadgeCase) {
+        let badge = OnboardingModelsView.hebrewBadge(
+            isInstalled: testCase.installed,
+            progress: testCase.progress,
+            started: testCase.started,
+            failed: false,
+        )
+        #expect(badge == testCase.expected)
+    }
+}
