@@ -1,0 +1,36 @@
+import SwiftUI
+
+/// One status row of the menu bar menu: plain text and an SF Symbol.
+/// The text has no emoji, so VoiceOver reads only the words.
+struct MenuStatusLine: Equatable {
+    let title: String
+    let symbol: String
+
+    /// The status row for the pipeline state. `nil` for states whose menu
+    /// section has no status row (idle, recording).
+    static func forState(_ state: AppState, progress: Double?) -> Self? {
+        switch state {
+        case .idle, .recording:
+            nil
+        case .awaitingPostRecordingChoice:
+            Self(title: "Recording saved — choose action", symbol: "pause.circle")
+        case .transcribing:
+            Self(
+                title: progress.map { "Transcribing… \(Int($0 * 100))%" } ?? "Transcribing…",
+                symbol: "waveform",
+            )
+        case .awaitingLongRecordingConfirmation:
+            Self(title: "Long recording — confirm summarization", symbol: "pause.circle")
+        case .summarizing:
+            Self(title: "Summarizing…", symbol: "sparkles")
+        case .done:
+            Self(title: "Done", symbol: "checkmark.circle")
+        case .error(let message):
+            Self(title: message, symbol: "exclamationmark.triangle")
+        }
+    }
+
+    var label: some View {
+        Label(title, systemImage: symbol)
+    }
+}

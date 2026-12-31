@@ -64,7 +64,7 @@ enum NotificationManager {
 
         let startAction = UNNotificationAction(
             identifier: recordAction,
-            title: "⏺ Start Recording",
+            title: "Start Recording",
             options: .foreground
         )
         let dismissAction = UNNotificationAction(
@@ -74,7 +74,7 @@ enum NotificationManager {
         )
         let cancelAction = UNNotificationAction(
             identifier: cancelAutoRecordAction,
-            title: "⏹ Cancel",
+            title: "Cancel",
             options: [.destructive, .foreground]
         )
 
