@@ -43,4 +43,13 @@ struct SessionDetailLogicTests {
         let help = SessionDetailLogic.summarizeHelp(hasSummary: false, isSummarizing: false, canSummarize: false)
         #expect(help == "Transcribe first")
     }
+
+    // MARK: - Detected language chip
+
+    @Test("Auto-detect asks for the language auto, not the Settings language")
+    func autoDetectSendsAuto() {
+        #expect(DetectedLanguageChip.Choice.autoDetect.request.language == "auto")
+        #expect(DetectedLanguageChip.Choice.hebrew.request.language == "he")
+        #expect(DetectedLanguageChip.Choice.english.request.language == "en")
+    }
 }
