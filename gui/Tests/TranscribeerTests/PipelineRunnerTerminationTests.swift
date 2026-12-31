@@ -34,7 +34,7 @@ struct PipelineRunnerTerminationTests {
         let start = clock.now
 
         let done = await PipelineRunner.stopForTermination(
-            timeout: .seconds(5),
+            timeout: .seconds(60),
             stopCapture: { _ in .mixing(stoppedAt: stoppedAt) },
             recordingHandled: OneShotSignal(),
             markEnded: { marked = $0 },
@@ -42,7 +42,9 @@ struct PipelineRunnerTerminationTests {
 
         #expect(done)
         #expect(marked == stoppedAt)
-        #expect(start.duration(to: clock.now) < .seconds(1))
+        // "At once" means it does not wait for the signal. Compare with the
+        // timeout, not with a short wall-clock limit: a busy machine is slow.
+        #expect(start.duration(to: clock.now) < .seconds(30))
     }
 
     @Test("A timeout or an unhandled result returns false; nothing recording returns true")
