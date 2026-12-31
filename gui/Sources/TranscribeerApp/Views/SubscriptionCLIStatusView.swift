@@ -3,7 +3,35 @@ import SwiftUI
 /// Status row for a subscription backend: is the tool installed, is it signed
 /// in, and does the sign-in use the subscription (not an API key).
 struct SubscriptionCLIStatusView: View {
-    let tool: SubscriptionCLI
+    /// The facts the row shows about one tool.
+    struct Tool: Sendable {
+        var id: String
+        var productName: String
+        var installHint: String
+        var loginCommand: String
+        /// The last sentence when the tool is ready, for example what is sent where.
+        var readyNote: String
+        var status: @Sendable () async -> SubscriptionCLI.Status
+    }
+
+    let tool: Tool
+
+    init(tool: Tool) {
+        self.tool = tool
+    }
+
+    init(tool: SubscriptionCLI) {
+        self.tool = Tool(
+            id: tool.rawValue,
+            productName: tool.productName,
+            installHint: tool.installHint,
+            loginCommand: tool.loginCommand,
+            readyNote: "Summaries use your subscription: no API key and no cost for each summary. "
+                + "They count against the usage limits of your plan. "
+                + "The transcript is sent to the provider through \(tool.productName).",
+            status: { await tool.status() }
+        )
+    }
 
     @State private var status: SubscriptionCLI.Status?
     @State private var refreshing = false
@@ -21,7 +49,7 @@ struct SubscriptionCLIStatusView: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
         }
-        .task(id: tool) { await refresh() }
+        .task(id: tool.id) { await refresh() }
     }
 
     private var refreshButton: some View {
@@ -62,12 +90,10 @@ struct SubscriptionCLIStatusView: View {
             return "Run `\(tool.loginCommand)` in Terminal and sign in with your subscription."
         }
         if status.usesAPIKey {
-            return "Each summary would cost money. To use your subscription, sign out, "
+            return "Each request would cost money. To use your subscription, sign out, "
                 + "then run `\(tool.loginCommand)` and sign in with the subscription account."
         }
-        return "Summaries use your subscription: no API key and no cost for each summary. "
-            + "They count against the usage limits of your plan. "
-            + "The transcript is sent to the provider through \(tool.productName)."
+        return tool.readyNote
     }
 
     private func refresh() async {

@@ -39,7 +39,7 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
     /// Folders searched after `PATH`: an app started from Finder or launchd
     /// does not always have the shell's `PATH`. `PATH` goes first, so the app
     /// runs the same install as the user's shell.
-    private static var candidateFolders: [String] {
+    static var candidateFolders: [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [
             "/opt/homebrew/bin",
@@ -55,9 +55,18 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)
     ) -> URL? {
+        Self.locate(executableName, environment: environment, isExecutable: isExecutable)
+    }
+
+    /// Find `name` in `PATH`, then in `candidateFolders`.
+    static func locate(
+        _ name: String,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)
+    ) -> URL? {
         let pathFolders = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        return (pathFolders + Self.candidateFolders)
-            .map { "\($0)/\(executableName)" }
+        return (pathFolders + candidateFolders)
+            .map { "\($0)/\(name)" }
             .first(where: isExecutable)
             .map { URL(fileURLWithPath: $0) }
     }
@@ -79,13 +88,21 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
     }
 
     func childEnvironment(from environment: [String: String]) -> [String: String] {
-        let prefixes = billingVariablePrefixes
+        Self.childEnvironment(from: environment, removing: billingVariablePrefixes)
+    }
+
+    /// `environment` without the variables whose names start with one of
+    /// `prefixes`, and with `candidateFolders` added to `PATH`.
+    static func childEnvironment(
+        from environment: [String: String],
+        removing prefixes: [String]
+    ) -> [String: String] {
         var child = environment.filter { variable in
             !prefixes.contains { variable.key.hasPrefix($0) }
         }
         // The tool starts helper programs (node, git); keep the usual folders reachable.
         let path = child["PATH"] ?? "/usr/bin:/bin"
-        child["PATH"] = ([path] + Self.candidateFolders).joined(separator: ":")
+        child["PATH"] = ([path] + candidateFolders).joined(separator: ":")
         return child
     }
 

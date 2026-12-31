@@ -41,15 +41,19 @@ enum SubscriptionCLIRunner {
         userMessage: String,
         model: String
     ) throws -> AsyncThrowingStream<SummarizationStreamEvent, Error> {
-        let child = try ChildProcess.start(
-            makeProcess(
-                tool,
-                executable: executable,
-                arguments: tool.arguments(systemPrompt: systemPrompt, model: model)
-            ),
-            tool: tool,
-            input: Data(tool.standardInput(systemPrompt: systemPrompt, userMessage: userMessage).utf8)
-        )
+        let child: ChildProcess
+        do {
+            child = try ChildProcess.start(
+                makeProcess(
+                    tool,
+                    executable: executable,
+                    arguments: tool.arguments(systemPrompt: systemPrompt, model: model)
+                ),
+                input: Data(tool.standardInput(systemPrompt: systemPrompt, userMessage: userMessage).utf8)
+            )
+        } catch {
+            throw SubscriptionCLIError.launchFailed(tool, error.localizedDescription)
+        }
         logger.info("started \(tool.rawValue, privacy: .public) for a summary")
 
         return AsyncThrowingStream { continuation in
@@ -143,17 +147,20 @@ enum SubscriptionCLIRunner {
         executable: URL,
         arguments: [String]
     ) async -> (output: String, errors: String) {
-        await Task.detached(priority: .utility) {
-            captureBlocking(tool, executable: executable, arguments: arguments)
+        await capture(makeProcess(tool, executable: executable, arguments: arguments))
+    }
+
+    /// Run `process` to its end with a closed standard input and at most
+    /// `captureTimeout` seconds. Both texts are empty when it cannot start.
+    static func capture(_ process: Process) async -> (output: String, errors: String) {
+        // `Process` is not `Sendable`; the detached task is its only user.
+        nonisolated(unsafe) let process = process
+        return await Task.detached(priority: .utility) {
+            captureBlocking(process)
         }.value
     }
 
-    private static func captureBlocking(
-        _ tool: SubscriptionCLI,
-        executable: URL,
-        arguments: [String]
-    ) -> (output: String, errors: String) {
-        let process = makeProcess(tool, executable: executable, arguments: arguments)
+    private static func captureBlocking(_ process: Process) -> (output: String, errors: String) {
         let output = Pipe()
         let errors = Pipe()
         process.standardInput = FileHandle.nullDevice
@@ -194,142 +201,4 @@ enum SubscriptionCLIRunner {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }()
-}
-
-// MARK: - Child process
-
-/// One running tool: its pipes, its exit code, and how to stop it.
-private final class ChildProcess: @unchecked Sendable {
-    /// Time between the polite stop signal and the forced one.
-    private static let killDelay: TimeInterval = 3
-
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var running: [ObjectIdentifier: ChildProcess] = [:]
-
-    let output: FileHandle
-    let errors = TailBuffer()
-    let exit = ExitStatus()
-    private let process: Process
-
-    private init(process: Process, output: FileHandle) {
-        self.process = process
-        self.output = output
-    }
-
-    static func start(_ process: Process, tool: SubscriptionCLI, input payload: Data) throws -> ChildProcess {
-        let input = Pipe()
-        let output = Pipe()
-        let errorPipe = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = errorPipe
-        let child = ChildProcess(process: process, output: output.fileHandleForReading)
-
-        errorPipe.fileHandleForReading.readabilityHandler = { [errors = child.errors] handle in
-            let chunk = handle.availableData
-            // Empty data means end of file. The handler must stop then, or it runs in a loop.
-            if chunk.isEmpty {
-                handle.readabilityHandler = nil
-            } else {
-                errors.append(chunk)
-            }
-        }
-        // `waitUntilExit` needs a run loop and can wait forever on a
-        // concurrency thread. The termination handler has no such need.
-        let key = ObjectIdentifier(child)
-        process.terminationHandler = { [exit = child.exit] finished in
-            _ = lock.withLock { running.removeValue(forKey: key) }
-            exit.set(finished.terminationStatus)
-        }
-
-        do {
-            try process.run()
-        } catch {
-            errorPipe.fileHandleForReading.readabilityHandler = nil
-            throw SubscriptionCLIError.launchFailed(tool, error.localizedDescription)
-        }
-        lock.withLock {
-            if process.isRunning { running[key] = child }
-        }
-
-        // A transcript is larger than a pipe buffer: write it while the
-        // caller drains the tool's output.
-        let writer = input.fileHandleForWriting
-        DispatchQueue.global(qos: .userInitiated).async {
-            // A tool that exits before it reads everything closes the pipe.
-            // Without this the write then kills the whole app with SIGPIPE.
-            _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
-            try? writer.write(contentsOf: payload)
-            try? writer.close()
-        }
-        return child
-    }
-
-    /// Ask the tool to stop; force it when it does not.
-    func stop() {
-        guard process.isRunning else { return }
-        process.terminate()
-        let process = process
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.killDelay) {
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        }
-    }
-
-    static func killAll() {
-        let children = lock.withLock { Array(running.values) }
-        for child in children where child.process.isRunning {
-            kill(child.process.processIdentifier, SIGKILL)
-        }
-    }
-}
-
-/// The exit code of a child process, delivered once by its termination handler.
-private final class ExitStatus: @unchecked Sendable {
-    private let lock = NSLock()
-    private var status: Int32?
-    private var waiter: CheckedContinuation<Int32, Never>?
-
-    func set(_ value: Int32) {
-        let pending = lock.withLock { () -> CheckedContinuation<Int32, Never>? in
-            status = value
-            defer { waiter = nil }
-            return waiter
-        }
-        pending?.resume(returning: value)
-    }
-
-    func value() async -> Int32 {
-        await withCheckedContinuation { continuation in
-            let known = lock.withLock { () -> Int32? in
-                if status == nil { waiter = continuation }
-                return status
-            }
-            if let known { continuation.resume(returning: known) }
-        }
-    }
-}
-
-/// Keeps the last part of a tool's error output for an error message.
-/// Session contents never go here: the tools print diagnostics only.
-private final class TailBuffer: @unchecked Sendable {
-    private static let limit = 600
-    private let lock = NSLock()
-    private var data = Data()
-
-    func append(_ chunk: Data) {
-        guard !chunk.isEmpty else { return }
-        lock.withLock {
-            data.append(chunk)
-            guard data.count > Self.limit else { return }
-            // The cut can fall inside a character: drop the rest of that
-            // character, or the text does not decode at all.
-            data = Data(data.suffix(Self.limit).drop { $0 & 0xC0 == 0x80 })
-        }
-    }
-
-    var text: String {
-        let snapshot = lock.withLock { data }
-        return String(bytes: snapshot, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    }
 }
