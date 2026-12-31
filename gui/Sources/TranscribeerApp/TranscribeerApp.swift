@@ -263,7 +263,7 @@ struct TranscribeerApp: App {
                 runner.startRecording(config: ConfigManager.load())
             }
         }
-        appDelegate.isRecording = { [runner] in runner.state.isRecording }
+        appDelegate.runner = runner
         appDelegate.completions.setHandler { action in
             Task { @MainActor in performCompletion(action) }
         }

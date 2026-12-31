@@ -74,26 +74,93 @@ struct CaptureServiceTerminationTests {
         #expect(Self.exists("audio.m4a", in: dir))
     }
 
-    @Test("stopForTermination times out when no recording closes its files")
-    func stopForTerminationTimesOut() async {
+    @Test("stopForTermination returns at once when nothing records")
+    func stopForTerminationWithoutRecording() async {
         defer { CaptureService.setTerminatingForTesting(false) }
-        let closed = await CaptureService.stopForTermination(timeout: .milliseconds(50))
-        #expect(!closed)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let stop = await CaptureService.stopForTermination(timeout: .seconds(5))
+        #expect(stop == .notRecording)
+        #expect(start.duration(to: clock.now) < .seconds(1))
+    }
+
+    /// Finding 7: the quit stop against a running capture.
+    @Test("stopForTermination stops a running capture: .interrupted, files closed, no audio.m4a")
+    func stopForTerminationStopsRunningCapture() async throws {
+        let dir = try Self.makeSessionDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        defer { CaptureService.setTerminatingForTesting(false) }
+        CaptureService.prepareForRecording()
+        let recorder = try Self.makeRecorder(sessionDir: dir)
+        let capture = Task {
+            await CaptureService.captureUntilStopped(recorder: recorder, sessionDir: dir, duration: nil)
+        }
+
+        let stop = await CaptureService.stopForTermination(timeout: .seconds(5))
+        let result = await capture.value
+
+        #expect(stop == .filesClosed)
+        guard case .interrupted = result else {
+            Issue.record("expected .interrupted, got \(result)")
+            return
+        }
+        #expect(!Self.exists("audio.m4a", in: dir))
+        #expect(!Self.exists(RecordingRecovery.partialMixName, in: dir))
+        #expect(Self.exists("audio.mic.caf", in: dir) && Self.exists("audio.sys.caf", in: dir))
+        #expect(Self.exists("timing.json", in: dir))
+    }
+
+    /// Finding 2: a quit while the mix runs must not wait for the mix.
+    @Test("stopForTermination returns at once with .mixing while the mix runs")
+    func stopForTerminationDuringMix() async throws {
+        let dir = try Self.makeSessionDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        defer { CaptureService.setTerminatingForTesting(false) }
+        CaptureService.prepareForRecording()
+        let recorder = try Self.makeRecorder(sessionDir: dir)
+        let mixStarted = OneShotSignal()
+        let release = DispatchSemaphore(value: 0)
+        let capture = Task {
+            await CaptureService.captureUntilStopped(
+                recorder: recorder,
+                sessionDir: dir,
+                duration: nil,
+            ) { _, _, _, out in
+                mixStarted.fire()
+                release.wait()
+                try AudioFixtures.writeTone(to: out, seconds: 2)
+            }
+        }
+        CaptureService.stop()
+        #expect(await mixStarted.wait(timeout: .seconds(10)))
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        let stop = await CaptureService.stopForTermination(timeout: .seconds(5))
+        let elapsed = start.duration(to: clock.now)
+        release.signal()
+        _ = await capture.value
+
+        guard case .mixing = stop else {
+            Issue.record("expected .mixing, got \(stop)")
+            return
+        }
+        #expect(elapsed < .seconds(1))
     }
 
     @Test("Files-closed signal: fire before, during, and never")
     func filesClosedSignal() async {
-        let early = FilesClosedSignal()
+        let early = OneShotSignal()
         early.fire()
         #expect(await early.wait(timeout: .seconds(1)))
 
-        let during = FilesClosedSignal()
+        let during = OneShotSignal()
         async let waited = during.wait(timeout: .seconds(5))
         try? await Task.sleep(for: .milliseconds(20))
         during.fire()
         #expect(await waited)
 
-        let never = FilesClosedSignal()
+        let never = OneShotSignal()
         #expect(await never.wait(timeout: .milliseconds(20)) == false)
     }
 }

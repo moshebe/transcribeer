@@ -1,3 +1,4 @@
+import AppKit
 import CoreServices
 
 /// Decides what happens when the app is asked to quit.
@@ -14,18 +15,48 @@ enum TerminationPolicy {
         case shutdown
     }
 
-    enum Decision: Equatable {
-        /// Quit now: nothing is recording.
-        case now
-        /// Show the "Stop and Quit" / "Cancel" alert.
-        case askUser
-        /// Close the recording files and quit, without an alert.
-        case stopSilently
+    /// Where the quit guard is when a quit request arrives.
+    enum Phase: Equatable {
+        case idle
+        /// The "Stop and Quit" alert is open.
+        case askingUser
+        /// The stop runs; it calls `reply(toApplicationShouldTerminate:)`.
+        case stopping
     }
 
-    static func decide(isRecording: Bool, quitReason: QuitReason) -> Decision {
-        guard isRecording else { return .now }
-        return quitReason == .user ? .askUser : .stopSilently
+    /// The effects of a quit request, as closures, so `reply` is testable
+    /// without AppKit.
+    struct Effects {
+        /// Read only when idle.
+        var isRecording: () -> Bool
+        /// Shows the alert; `true` means stop and quit. Also `true` when
+        /// `abortAlert` closed it for a system quit.
+        var askUser: () -> Bool
+        /// Closes the open alert (`NSApp.abortModal()`).
+        var abortAlert: () -> Void
+        /// Starts the stop; it replies to AppKit when done.
+        var startStop: () -> Void
+    }
+
+    /// The reply to `applicationShouldTerminate`. Logout, restart and
+    /// shutdown are never cancelled and never wait on an alert. A second
+    /// user quit while one is handled is ignored.
+    static func reply(reason: QuitReason, phase: Phase, effects: Effects) -> NSApplication.TerminateReply {
+        switch phase {
+        case .stopping:
+            // The running stop replies and ends the app.
+            return reason == .user ? .terminateCancel : .terminateLater
+        case .askingUser:
+            guard reason != .user else { return .terminateCancel }
+            // The outer request's `askUser` returns true and starts the stop.
+            effects.abortAlert()
+            return .terminateLater
+        case .idle:
+            guard effects.isRecording() else { return .terminateNow }
+            if reason == .user, !effects.askUser() { return .terminateCancel }
+            effects.startStop()
+            return .terminateLater
+        }
     }
 
     /// Map the `kAEQuitReason` attribute of the quit AppleEvent. No attribute

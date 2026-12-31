@@ -118,6 +118,9 @@ final class PipelineRunner {
     }
 
     private var recordingTask: Task<Void, Never>?
+    /// Fired when `runRecording` has handled the capture result, so a quit
+    /// can wait for it (see `stopForTermination`).
+    @ObservationIgnored private(set) var recordingHandled: OneShotSignal?
 
     // MARK: - Processing queue
 
@@ -173,8 +176,11 @@ final class PipelineRunner {
             displaySleepBlocker.acquire()
         }
 
+        let handled = OneShotSignal()
+        recordingHandled = handled
         recordingTask = Task {
             await runRecording(session: session, startedAt: startTime, config: config)
+            handled.fire()
         }
     }
 
