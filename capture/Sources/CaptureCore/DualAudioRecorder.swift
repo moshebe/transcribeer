@@ -19,6 +19,8 @@ public final class DualAudioRecorder: @unchecked Sendable {
     private struct State {
         var mic: SourceTrackWriter
         var sys: SourceTrackWriter
+        /// Set once the early `timing.json` (see `takeEarlyTiming`) was handed out.
+        var earlyTimingTaken = false
     }
 
     private var micTask: Task<Void, Never>?
@@ -128,13 +130,50 @@ public final class DualAudioRecorder: @unchecked Sendable {
     /// path started by `start()`.
     @_spi(Testing)
     public func writeMic(_ buffer: AVAudioPCMBuffer, at date: Date = Date(), generation: Int = 0) {
-        stateLock.withLock { $0.mic.write(buffer, at: date, generation: generation) }
+        let early = stateLock.withLock { state in
+            state.mic.write(buffer, at: date, generation: generation)
+            return Self.takeEarlyTiming(&state)
+        }
+        if let early { writeEarlyTiming(early) }
     }
 
     /// Append a sys PCM buffer. See `writeMic` for the SPI rationale.
     @_spi(Testing)
     public func writeSys(_ buffer: AVAudioPCMBuffer, at date: Date = Date(), generation: Int = 0) {
-        stateLock.withLock { $0.sys.write(buffer, at: date, generation: generation) }
+        let early = stateLock.withLock { state in
+            state.sys.write(buffer, at: date, generation: generation)
+            return Self.takeEarlyTiming(&state)
+        }
+        if let early { writeEarlyTiming(early) }
+    }
+
+    // MARK: - Early timing
+
+    /// The timing known as soon as both sources have their first buffer:
+    /// both start anchors and the declared sys rate. The effective rate
+    /// needs the end of the recording, so it stays 0 here. Returned once.
+    private static func takeEarlyTiming(_ state: inout State) -> TimingMetadata? {
+        guard !state.earlyTimingTaken,
+              let micAnchor = state.mic.anchor,
+              let sysAnchor = state.sys.anchor
+        else { return nil }
+        state.earlyTimingTaken = true
+        return TimingMetadata(
+            micStartEpoch: micAnchor.timeIntervalSince1970,
+            sysStartEpoch: sysAnchor.timeIntervalSince1970,
+            sysDeclaredSampleRate: state.sys.fileSampleRate
+        )
+    }
+
+    /// Write `timing.json` early, so a crash before `stop()` still leaves the
+    /// start offset and declared rate for recovery. The caller of `stop()`
+    /// overwrites it with the full values. Called outside the state lock.
+    private func writeEarlyTiming(_ timing: TimingMetadata) {
+        do {
+            try timing.write(to: sessionDir.appendingPathComponent("timing.json"))
+        } catch {
+            logger.error("early timing write failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// The rate the device actually delivered, measured over captured audio
