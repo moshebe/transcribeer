@@ -17,25 +17,44 @@ struct DetectedLanguageChip: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Menu {
-                Button("Re-transcribe as Hebrew") {
-                    onTranscribe(.init(language: TranscriptionLanguage.hebrew.rawValue, backend: nil))
-                }
-                Button("Re-transcribe as English") {
-                    onTranscribe(.init(language: TranscriptionLanguage.english.rawValue, backend: nil))
-                }
-                Button("Re-transcribe (auto-detect)") {
-                    onTranscribe(.init(language: nil, backend: nil))
+                ForEach(Choice.allCases, id: \.self) { choice in
+                    Button(choice.title) { onTranscribe(choice.request) }
                 }
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            .accessibilityLabel("Change language")
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(.quaternary, in: Capsule())
+    }
+
+    /// The re-transcribe options in the chip menu.
+    enum Choice: CaseIterable {
+        case hebrew, english, autoDetect
+
+        var title: String {
+            switch self {
+            case .hebrew: "Re-transcribe as Hebrew"
+            case .english: "Re-transcribe as English"
+            case .autoDetect: "Re-transcribe (auto-detect)"
+            }
+        }
+
+        /// Auto-detect sends "auto". A `nil` language means "use the
+        /// Settings language", which can be a fixed language.
+        var request: SessionDetailView.TranscribeRequest {
+            let language: TranscriptionLanguage = switch self {
+            case .hebrew: .hebrew
+            case .english: .english
+            case .autoDetect: .auto
+            }
+            return .init(language: language.rawValue, backend: nil)
+        }
     }
 }

@@ -53,7 +53,7 @@ struct PostRecordingSheet: View {
 
                 actionButton(
                     title: "Discard Recording",
-                    description: "Delete the audio file permanently.",
+                    description: "Move the recording to the Trash.",
                     icon: "trash",
                     tint: .red
                 ) {

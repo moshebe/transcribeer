@@ -560,7 +560,8 @@ enum TranscriptionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .modelNotLoaded:
-            return "Whisper model is not loaded."
+            return "The speech model did not load. Try again. If it fails again, "
+                + "pick another model in Settings → Transcription."
         case let .modelNotFound(model, repo, _):
             return "Model not found. Please check the model or repo name and try again. "
                 + "WhisperKit looked for a folder named \"\(model)\" inside \"\(repo)\". "

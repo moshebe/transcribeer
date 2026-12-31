@@ -17,16 +17,18 @@ enum HebrewModelDownloadError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case let .sha256Mismatch(expected, got):
-            "SHA-256 mismatch — expected \(expected), got \(got). Download may be corrupt."
-        case let .extractionFailed(code, stderr):
-            "tar extraction failed (exit \(code)): \(stderr)"
+        case .sha256Mismatch:
+            "The download is damaged. Try again."
+        case .extractionFailed:
+            "Could not unpack the model. Make sure there is free disk space and try again."
         case let .writeFailed(url, underlying):
-            "Failed to write \(url.lastPathComponent): \(underlying.localizedDescription)"
+            "Could not save \(url.lastPathComponent): \(underlying.localizedDescription) "
+                + "Make sure there is free disk space and try again."
         case let .network(underlying):
-            "Network error: \(underlying.localizedDescription)"
-        case let .missingBundles(archive):
-            "\(archive) doesn't contain a WhisperKit CoreML model (AudioEncoder, TextDecoder, MelSpectrogram)."
+            "Could not download the model: \(underlying.localizedDescription) "
+                + "Check your internet connection and try again."
+        case .missingBundles:
+            "The download does not contain a usable speech model. Try again later."
         case .downloadInProgress:
             "Another model download is in progress. Wait for it to finish and try again."
         }

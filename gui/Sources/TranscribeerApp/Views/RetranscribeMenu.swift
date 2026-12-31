@@ -14,6 +14,7 @@ struct RetranscribeMenu: View {
     let config: AppConfig
     @Binding var language: TranscriptionLanguage
     let canTranscribe: Bool
+    let hasTranscript: Bool
     let onTranscribe: (SessionDetailView.TranscribeRequest) -> Void
 
     @State private var availability = TranscriptionBackendAvailability.localOnly
@@ -37,7 +38,7 @@ struct RetranscribeMenu: View {
         .fixedSize()
         .controlSize(.small)
         .disabled(!canTranscribe)
-        .help("Spoken language for the next transcript. Click Re-transcribe to apply.")
+        .help("Spoken language for the next transcript. Click \(title) to apply.")
     }
 
     private var backendMenu: some View {
@@ -55,7 +56,7 @@ struct RetranscribeMenu: View {
                 .disabled(!isAvailable(backend))
             }
         } label: {
-            Label("Re-transcribe", systemImage: "waveform.badge.magnifyingglass")
+            Label(title, systemImage: "waveform.badge.magnifyingglass")
         } primaryAction: {
             onTranscribe(.init(language: language.whisperCode, backend: nil))
         }
@@ -63,8 +64,12 @@ struct RetranscribeMenu: View {
         .controlSize(.small)
         .fixedSize()
         .disabled(!canTranscribe)
-        .help("Click to re-transcribe with \(defaultBackend.displayName) — " +
+        .help("Click to \(title.lowercased()) with \(defaultBackend.displayName) — " +
               "use the chevron to pick a different backend.")
+    }
+
+    private var title: String {
+        SessionDetailLogic.transcribeTitle(hasTranscript: hasTranscript)
     }
 
     private func label(

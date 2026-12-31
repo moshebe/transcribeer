@@ -278,7 +278,10 @@ final class PipelineRunner {
         }
         switch plan {
         case .discard:
-            try? FileManager.default.removeItem(at: session)
+            // Move to the Trash, not delete: the user can still get it back.
+            if !SessionManager.deleteSession(session) {
+                logger.log("discard: could not move the session to the Trash")
+            }
         case .saveOnly:
             // Don't replace the queue's phase with "done" for this one.
             await finishSession(session, config: config, showDone: !isProcessingActive)

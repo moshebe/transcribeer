@@ -73,6 +73,17 @@ struct SessionSearchTests {
         #expect(SessionSearch.searchText("sync", keepingVisible: "Weekly Sync") == "sync")
         #expect(SessionSearch.searchText("", keepingVisible: "Weekly Sync").isEmpty)
     }
+
+    @Test("A finished search with no rows shows the no-results state")
+    func noResults() {
+        #expect(SessionSearch.showsNoResults(query: "budget", visibleCount: 0, searchedQuery: "budget"))
+        // Rows are listed.
+        #expect(!SessionSearch.showsNoResults(query: "budget", visibleCount: 2, searchedQuery: "budget"))
+        // The content search for this query has not finished yet.
+        #expect(!SessionSearch.showsNoResults(query: "budget", visibleCount: 0, searchedQuery: "budg"))
+        // No query.
+        #expect(!SessionSearch.showsNoResults(query: "  ", visibleCount: 0, searchedQuery: ""))
+    }
 }
 
 struct CopyAvailabilityTests {

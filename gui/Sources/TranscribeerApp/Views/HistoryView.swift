@@ -380,6 +380,15 @@ struct HistoryView: View {
                 }
             }
         }
+        .overlay {
+            if SessionSearch.showsNoResults(
+                query: searchText,
+                visibleCount: filteredSessions.count,
+                searchedQuery: contentHitsQuery,
+            ) {
+                ContentUnavailableView.search(text: searchText)
+            }
+        }
         .searchable(text: $searchText, placement: .sidebar, prompt: "Search title, notes, summary, transcript…")
         // `.task(id:)` cancels the previous search when the query changes.
         .task(id: SearchTrigger(query: searchText, revision: sessionsRevision)) {
