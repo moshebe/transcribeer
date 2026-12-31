@@ -305,7 +305,7 @@ struct SessionDetailView: View {
             .fixedSize()
             .controlSize(.small)
             .disabled(isSummarizingThisSession)
-            .help("Output language for the next summary. Click Regenerate to apply.")
+            .help("Output language for the next summary. Click \(summarizeTitle) to apply.")
             restoreButton(.summarization, busy: isSummarizingThisSession)
             summaryTabBarAction
         case .transcript:
@@ -315,6 +315,7 @@ struct SessionDetailView: View {
                 config: config,
                 language: $selectedLanguage,
                 canTranscribe: detail.canTranscribe,
+                hasTranscript: !detail.transcript.isEmpty,
                 onTranscribe: onTranscribe,
             )
         case .notes: EmptyView()
@@ -340,15 +341,24 @@ struct SessionDetailView: View {
             triggerSummarize()
         } label: {
             Label(
-                isSummarizingThisSession ? "Stop" : "Regenerate",
+                summarizeTitle,
                 systemImage: isSummarizingThisSession ? "stop.fill" : "arrow.clockwise",
             )
         }
         .controlSize(.small)
         .disabled(!detail.canSummarize && !isSummarizingThisSession)
-        .help(isSummarizingThisSession
-              ? "Stop the current summarization"
-              : "Regenerate summary with the options below")
+        .help(SessionDetailLogic.summarizeHelp(
+            hasSummary: !detail.summary.isEmpty,
+            isSummarizing: isSummarizingThisSession,
+            canSummarize: detail.canSummarize,
+        ))
+    }
+
+    private var summarizeTitle: String {
+        SessionDetailLogic.summarizeTitle(
+            hasSummary: !detail.summary.isEmpty,
+            isSummarizing: isSummarizingThisSession,
+        )
     }
 
     private func triggerSummarize() {

@@ -22,4 +22,25 @@ struct SessionDetailLogicTests {
         )
         #expect(shows == expected)
     }
+
+    // MARK: - First-run labels
+
+    @Test("A session with no transcript says Transcribe")
+    func transcribeTitle() {
+        #expect(SessionDetailLogic.transcribeTitle(hasTranscript: false) == "Transcribe")
+        #expect(SessionDetailLogic.transcribeTitle(hasTranscript: true) == "Re-transcribe")
+    }
+
+    @Test("A session with no summary says Summarize")
+    func summarizeTitle() {
+        #expect(SessionDetailLogic.summarizeTitle(hasSummary: false, isSummarizing: false) == "Summarize")
+        #expect(SessionDetailLogic.summarizeTitle(hasSummary: true, isSummarizing: false) == "Regenerate")
+        #expect(SessionDetailLogic.summarizeTitle(hasSummary: false, isSummarizing: true) == "Stop")
+    }
+
+    @Test("A disabled summary button says Transcribe first")
+    func summarizeHelpWithoutTranscript() {
+        let help = SessionDetailLogic.summarizeHelp(hasSummary: false, isSummarizing: false, canSummarize: false)
+        #expect(help == "Transcribe first")
+    }
 }

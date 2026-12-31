@@ -12,4 +12,24 @@ enum SessionDetailLogic {
     ) -> Bool {
         isTranscribingThisSession && (hasProgress || isModelBusy)
     }
+
+    /// "Transcribe" before the first transcript, "Re-transcribe" after it.
+    static func transcribeTitle(hasTranscript: Bool) -> String {
+        hasTranscript ? "Re-transcribe" : "Transcribe"
+    }
+
+    /// "Summarize" before the first summary, "Regenerate" after it.
+    static func summarizeTitle(hasSummary: Bool, isSummarizing: Bool) -> String {
+        if isSummarizing { return "Stop" }
+        return hasSummary ? "Regenerate" : "Summarize"
+    }
+
+    /// Help text for the summary button. A disabled button says why.
+    static func summarizeHelp(hasSummary: Bool, isSummarizing: Bool, canSummarize: Bool) -> String {
+        if isSummarizing { return "Stop the current summarization" }
+        if !canSummarize { return "Transcribe first" }
+        return hasSummary
+            ? "Regenerate summary with the options below"
+            : "Summarize with the options below"
+    }
 }
