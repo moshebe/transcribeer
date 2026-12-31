@@ -259,6 +259,8 @@ struct TranscribeerApp: App {
     private func onFirstAppear() {
         let sessionsDir = config.expandedSessionsDir
         let ffmpegPath = config.audio.ffmpegPath
+        // List interrupted recordings before anything can start a new one.
+        let toRecover = RecordingRecovery.candidates(sessionsDir: sessionsDir)
         let trashed = SessionManager.gcAbandonedSessions(sessionsDir: sessionsDir)
         if !trashed.isEmpty {
             logger.info(
@@ -266,6 +268,8 @@ struct TranscribeerApp: App {
             )
         }
         Task {
+            // Recover first: sidecar maintenance acts on sessions with `audio.m4a`.
+            await RecordingRecovery.runAtLaunch(candidates: toRecover)
             await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
         }
         Task { await runRetentionPeriodically() }

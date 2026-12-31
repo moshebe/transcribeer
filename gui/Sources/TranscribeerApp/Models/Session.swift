@@ -337,7 +337,9 @@ enum SessionManager {
     /// Sweep abandoned session directories. Moves to Trash any session that:
     /// - has no `audio.m4a` / `audio.wav` (pipeline never merged capture),
     /// - has no `transcript.txt` / `summary.md` (no downstream artifact to
-    ///   salvage), and
+    ///   salvage),
+    /// - has no capture sidecar over `minRecoverableCaptureBytes` (an
+    ///   interrupted recording, kept for `RecordingRecovery`), and
     /// - is older than `minAge` (defensive — prevents clobbering a recording
     ///   that started moments before launch if the app is restarted fast).
     ///
@@ -389,11 +391,35 @@ enum SessionManager {
             atPath: sessionDir.appendingPathComponent("summary.md").path,
         )
         if hasM4A || hasWAV || hasTranscript || hasSummary { return false }
+        // An interrupted recording (crash, quit, logout) leaves only its CAF
+        // sidecars. Keep it: `RecordingRecovery` mixes it at launch.
+        if hasRecoverableCapture(in: sessionDir) { return false }
 
-        let meta = readMeta(sessionDir)
-        let startedAt = parseDate(meta["startedAt"])
-        let referenceDate = startedAt ?? creationDate(of: sessionDir)
-        return now.timeIntervalSince(referenceDate) >= minAge
+        return now.timeIntervalSince(referenceDate(of: sessionDir)) >= minAge
+    }
+
+    /// Smallest capture sidecar worth keeping: about 5–10 s of audio.
+    /// Smaller ones come from auto-record flicker and are swept.
+    static let minRecoverableCaptureBytes: UInt64 = 1_000_000
+
+    /// True when any `audio.*.caf` sidecar in `sessionDir` is larger than
+    /// `minRecoverableCaptureBytes`. A missing or unreadable folder is false.
+    static func hasRecoverableCapture(in sessionDir: URL) -> Bool {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: sessionDir.path) else {
+            return false
+        }
+        return names.contains { name in
+            guard name.hasPrefix("audio."), name.hasSuffix(".caf") else { return false }
+            let path = sessionDir.appendingPathComponent(name).path
+            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
+            return size > minRecoverableCaptureBytes
+        }
+    }
+
+    /// When the session started: `startedAt` from `meta.json`, else the
+    /// folder's creation date.
+    static func referenceDate(of sessionDir: URL) -> Date {
+        parseDate(readMeta(sessionDir)["startedAt"]) ?? creationDate(of: sessionDir)
     }
 
     // MARK: - Helpers
