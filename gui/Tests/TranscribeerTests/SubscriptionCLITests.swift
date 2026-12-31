@@ -55,7 +55,7 @@ struct SubscriptionCLIOutputParserTests {
         #expect(events(.claude, [line]) == [.failure("Not logged in · Please run /login")])
     }
 
-    @Test("Codex: whole messages, then usage")
+    @Test("Codex: only the last message is the reply, then usage")
     func codexStream() {
         let result = events(.codex, [
             #"{"type":"thread.started","thread_id":"t"}"#,
@@ -67,10 +67,19 @@ struct SubscriptionCLIOutputParserTests {
         ])
 
         #expect(result == [
-            .text("First part."),
-            .text("\n\nSecond part."),
+            .text("Second part."),
             .completed(TokenUsage(inputTokens: 900, outputTokens: 40)),
         ])
+    }
+
+    @Test("Codex: a message with no end-of-turn line comes out when the output ends")
+    func codexFinish() {
+        var parser = SubscriptionCLIOutputParser(tool: .codex)
+        let line = #"{"type":"item.completed","item":{"type":"agent_message","text":"Reply."}}"#
+
+        #expect(parser.parse(line: line).isEmpty)
+        #expect(parser.finish() == [.text("Reply.")])
+        #expect(parser.finish().isEmpty)
     }
 
     // These two lines are what codex-cli 0.174 prints for an expired sign-in.
@@ -104,6 +113,7 @@ struct SubscriptionCLIInvocationTests {
             "--include-partial-messages",
             "--system-prompt", "Summarize.",
             "--tools", "",
+            "--disable-slash-commands",
             "--setting-sources", "",
             "--strict-mcp-config",
             "--no-session-persistence",
@@ -115,13 +125,25 @@ struct SubscriptionCLIInvocationTests {
     func codexArguments() {
         let arguments = SubscriptionCLI.codex.arguments(systemPrompt: "Summarize.", model: "gpt-x")
 
-        #expect(arguments == [
+        #expect(arguments.prefix(11) == [
             "exec", "--json", "--skip-git-repo-check", "--ephemeral",
             "--ignore-user-config", "--ignore-rules",
             "--sandbox", "read-only",
-            "--model", "gpt-x",
-            "-",
+            "--config", #"web_search="disabled""#,
+            "--config",
         ])
+        #expect(arguments.suffix(3) == ["--model", "gpt-x", "-"])
+    }
+
+    @Test("Codex gets no tool: a transcript must not be able to run a command", arguments: [
+        "shell_tool", "unified_exec", "apps", "plugins", "browser_use", "computer_use", "multi_agent", "hooks",
+    ])
+    func codexToolsOff(feature: String) throws {
+        let arguments = SubscriptionCLI.codex.arguments(systemPrompt: "p", model: "default")
+
+        let index = try #require(arguments.firstIndex(of: feature))
+        #expect(arguments[index - 1] == "--disable")
+        #expect(arguments.contains("mcp_servers={}"))
     }
 
     @Test("The default model adds no model argument", arguments: SubscriptionCLI.allCases, ["default", ""])
@@ -142,22 +164,29 @@ struct SubscriptionCLIInvocationTests {
         let environment = [
             "ANTHROPIC_API_KEY": "sk-ant", "ANTHROPIC_AUTH_TOKEN": "t", "CLAUDE_CODE_USE_BEDROCK": "1",
             "OPENAI_API_KEY": "sk", "CODEX_API_KEY": "sk", "HOME": "/Users/u", "PATH": "/custom/bin",
+            "CLAUDE_CODE_USE_ANTHROPIC_AWS": "1", "ANTHROPIC_CUSTOM_HEADERS": "x: y", "OPENAI_BASE_URL": "http://x",
+            "CLAUDE_CONFIG_DIR": "/Users/u/.claude-work",
         ]
 
         let claude = SubscriptionCLI.claude.childEnvironment(from: environment)
         #expect(claude["ANTHROPIC_API_KEY"] == nil)
         #expect(claude["ANTHROPIC_AUTH_TOKEN"] == nil)
         #expect(claude["CLAUDE_CODE_USE_BEDROCK"] == nil)
+        #expect(claude["CLAUDE_CODE_USE_ANTHROPIC_AWS"] == nil)
+        #expect(claude["ANTHROPIC_CUSTOM_HEADERS"] == nil)
+        // The folder of the sign-in stays: without it the tool is signed out.
+        #expect(claude["CLAUDE_CONFIG_DIR"] == "/Users/u/.claude-work")
         #expect(claude["HOME"] == "/Users/u")
-        #expect(claude["PATH"]?.hasSuffix(":/custom/bin") == true)
+        #expect(claude["PATH"]?.hasPrefix("/custom/bin:") == true)
         #expect(claude["PATH"]?.contains("/opt/homebrew/bin") == true)
 
         let codex = SubscriptionCLI.codex.childEnvironment(from: environment)
         #expect(codex["OPENAI_API_KEY"] == nil)
         #expect(codex["CODEX_API_KEY"] == nil)
+        #expect(codex["OPENAI_BASE_URL"] == nil)
     }
 
-    @Test("Finds the tool in a known folder first, then on PATH")
+    @Test("Finds the tool on PATH first, then in a known folder")
     func locate() {
         let onPath = SubscriptionCLI.claude.locate(environment: ["PATH": "/a:/b"]) { $0 == "/b/claude" }
         #expect(onPath?.path == "/b/claude")
@@ -165,7 +194,10 @@ struct SubscriptionCLIInvocationTests {
         let known = SubscriptionCLI.codex.locate(environment: ["PATH": "/b"]) { path in
             path == "/opt/homebrew/bin/codex" || path == "/b/codex"
         }
-        #expect(known?.path == "/opt/homebrew/bin/codex")
+        #expect(known?.path == "/b/codex")
+
+        let fallback = SubscriptionCLI.codex.locate(environment: ["PATH": "/b"]) { $0 == "/opt/homebrew/bin/codex" }
+        #expect(fallback?.path == "/opt/homebrew/bin/codex")
 
         #expect(SubscriptionCLI.claude.locate(environment: [:]) { _ in false } == nil)
     }
@@ -189,6 +221,16 @@ struct SubscriptionCLIStatusTests {
 
         #expect(status.signedIn)
         #expect(status.usesAPIKey)
+    }
+
+    @Test("Claude Code on another provider is flagged, even with a claude.ai sign-in")
+    func claudeOtherProvider() {
+        let output = #"{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "anthropicAws"}"#
+
+        let status = SubscriptionCLI.parseStatus(.claude, output: output)
+
+        #expect(status.usesAPIKey)
+        #expect(status.detail == "signed in with anthropicAws")
     }
 
     @Test("Signed out or unreadable output is not signed in", arguments: [
@@ -300,6 +342,68 @@ struct SubscriptionCLIRunnerTests {
         await #expect(throws: SubscriptionCLIError.failed(.claude, "boom")) {
             _ = try await collect(.claude, executable: executable)
         }
+    }
+
+    @Test("A tool that exits before it reads the transcript is an error, not a crash")
+    func survivesClosedPipe() async throws {
+        // 300 KB is more than a pipe holds, so the writer is still writing
+        // when the tool exits. Without the guard this kills the test process.
+        let executable = try script(#"""
+        echo "unknown flag" >&2
+        exit 2
+        """#)
+        defer { try? FileManager.default.removeItem(at: executable) }
+
+        await #expect(throws: SubscriptionCLIError.failed(.claude, "unknown flag")) {
+            _ = try await collect(.claude, executable: executable, userMessage: String(repeating: "x", count: 300_000))
+        }
+    }
+
+    @Test("A reply that is cut short is an error, not a complete summary")
+    func rejectsPartialReply() async throws {
+        let executable = try script(#"""
+        cat > /dev/null
+        printf '{"type":"stream_event","event":{"type":"content_block_delta",'
+        printf '"delta":{"type":"text_delta","text":"first half"}}}\n'
+        kill -9 $$
+        """#)
+        defer { try? FileManager.default.removeItem(at: executable) }
+
+        await #expect(throws: SubscriptionCLIError.self) {
+            _ = try await collect(.claude, executable: executable)
+        }
+    }
+
+    @Test("Cancelling the stream stops a tool that ignores the stop signal")
+    func cancelKillsTool() async throws {
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("pid-\(UUID().uuidString)")
+        let executable = try script(#"""
+        trap '' TERM
+        echo $$ > "\#(marker.path)"
+        cat > /dev/null
+        while true; do sleep 1; done
+        """#)
+        defer {
+            try? FileManager.default.removeItem(at: executable)
+            try? FileManager.default.removeItem(at: marker)
+        }
+
+        let task = Task { try await collect(.claude, executable: executable) }
+        var pid: Int32?
+        for _ in 0..<100 where pid == nil {
+            try await Task.sleep(for: .milliseconds(50))
+            pid = (try? String(contentsOf: marker, encoding: .utf8))
+                .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+        let child = try #require(pid)
+        task.cancel()
+
+        var alive = true
+        for _ in 0..<120 where alive {
+            try await Task.sleep(for: .milliseconds(50))
+            alive = kill(child, 0) == 0
+        }
+        #expect(alive == false)
     }
 
     @Test("A run with no text is an empty reply")

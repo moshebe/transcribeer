@@ -36,8 +36,9 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
 
     // MARK: - Locate
 
-    /// Folders searched before `PATH`: an app started from Finder or launchd
-    /// does not always have the shell's `PATH`.
+    /// Folders searched after `PATH`: an app started from Finder or launchd
+    /// does not always have the shell's `PATH`. `PATH` goes first, so the app
+    /// runs the same install as the user's shell.
     private static var candidateFolders: [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [
@@ -55,7 +56,7 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
         isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)
     ) -> URL? {
         let pathFolders = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        return (Self.candidateFolders + pathFolders)
+        return (pathFolders + Self.candidateFolders)
             .map { "\($0)/\(executableName)" }
             .first(where: isExecutable)
             .map { URL(fileURLWithPath: $0) }
@@ -63,36 +64,50 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
 
     // MARK: - Invocation
 
-    /// Variables that make the tool bill an API key or another cloud account
-    /// instead of the subscription. The child process does not get them.
-    var billingVariables: Set<String> {
+    /// Name prefixes of variables that make the tool bill an API key, another
+    /// cloud account or a gateway instead of the subscription. The child
+    /// process does not get them. Prefixes, not names: each tool adds new
+    /// provider variables over time, and the app copies the login shell's
+    /// variables, so a `.zshrc` export reaches this point.
+    var billingVariablePrefixes: [String] {
         switch self {
         case .claude:
-            [
-                "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
-                "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-            ]
+            ["ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CODE_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"]
         case .codex:
-            ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"]
+            ["OPENAI_", "CODEX_API_KEY"]
         }
     }
 
     func childEnvironment(from environment: [String: String]) -> [String: String] {
-        var child = environment.filter { !billingVariables.contains($0.key) }
+        let prefixes = billingVariablePrefixes
+        var child = environment.filter { variable in
+            !prefixes.contains { variable.key.hasPrefix($0) }
+        }
         // The tool starts helper programs (node, git); keep the usual folders reachable.
         let path = child["PATH"] ?? "/usr/bin:/bin"
-        child["PATH"] = (Self.candidateFolders + [path]).joined(separator: ":")
+        child["PATH"] = ([path] + Self.candidateFolders).joined(separator: ":")
         return child
     }
+
+    /// Codex features that give the model a tool. A transcript is untrusted
+    /// text: with a shell, one sentence in a meeting could make the tool read
+    /// a private file into the summary. `--sandbox read-only` stops writes and
+    /// the network for commands, but not reads, so the tools are turned off.
+    /// An unknown name makes Codex stop with an error, which is the safe side.
+    static let codexToolFeatures = [
+        "shell_tool", "unified_exec", "apps", "plugins", "browser_use", "computer_use",
+        "multi_agent", "hooks", "image_generation", "view_image",
+    ]
 
     /// `default` (or an empty name) lets the tool select its own model.
     static let defaultModelName = "default"
 
     /// Arguments for one summary. The transcript goes to standard input.
     ///
-    /// Both tools run with no tools or with a read-only sandbox, save no
-    /// session, and ignore the user's own agent configuration: a summary must
-    /// not depend on hooks, MCP servers or instructions set up for coding.
+    /// Both tools run with their tools turned off, save no session, and
+    /// ignore the user's own agent configuration: a summary must not depend
+    /// on hooks, MCP servers or instructions set up for coding, and the
+    /// transcript must not be able to make the tool act.
     func arguments(systemPrompt: String, model: String) -> [String] {
         let usesDefaultModel = model.isEmpty || model == Self.defaultModelName
         switch self {
@@ -104,6 +119,7 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
                 "--include-partial-messages",
                 "--system-prompt", systemPrompt,
                 "--tools", "",
+                "--disable-slash-commands",
                 "--setting-sources", "",
                 "--strict-mcp-config",
                 "--no-session-persistence",
@@ -119,7 +135,10 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
                 "--ignore-user-config",
                 "--ignore-rules",
                 "--sandbox", "read-only",
+                "--config", "web_search=\"disabled\"",
+                "--config", "mcp_servers={}",
             ]
+            arguments += Self.codexToolFeatures.flatMap { ["--disable", $0] }
             if !usesDefaultModel { arguments += ["--model", model] }
             // `-` reads the prompt from standard input.
             return arguments + ["-"]
@@ -163,9 +182,16 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
         guard let executable = locate() else {
             return Status(executable: nil, signedIn: false, detail: nil, usesAPIKey: false)
         }
+        return await status(executable: executable)
+    }
+
+    func status(executable: URL) async -> Status {
         let arguments = self == .claude ? ["auth", "status"] : ["login", "status"]
-        let output = await SubscriptionCLIRunner.capture(self, executable: executable, arguments: arguments)
-        var status = Self.parseStatus(self, output: output)
+        let result = await SubscriptionCLIRunner.capture(self, executable: executable, arguments: arguments)
+        // Claude Code prints JSON on standard output; a warning on standard
+        // error must not break it. Codex prints its answer on standard error.
+        let text = self == .claude ? result.output : result.output + "\n" + result.errors
+        var status = Self.parseStatus(self, output: text)
         status.executable = executable
         return status
     }
@@ -183,10 +209,13 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
             }
             let method = object["authMethod"] as? String ?? ""
             let plan = object["subscriptionType"] as? String
-            let isSubscription = method == "claude.ai"
+            // An older version does not print the provider.
+            let provider = object["apiProvider"] as? String ?? "firstParty"
+            let isSubscription = method == "claude.ai" && provider == "firstParty"
+            let paidMethod = provider == "firstParty" ? method : provider
             let detail = isSubscription
                 ? "Claude subscription" + (plan.map { " (\($0))" } ?? "")
-                : "signed in with \(method.isEmpty ? "an API key" : method)"
+                : "signed in with \(paidMethod.isEmpty ? "an API key" : paidMethod)"
             return Status(executable: nil, signedIn: true, detail: detail, usesAPIKey: !isSubscription)
         case .codex:
             // The line can follow warnings, so search every line.
@@ -195,7 +224,8 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
                 return Status(executable: nil, signedIn: false, detail: nil, usesAPIKey: false)
             }
             let usesAPIKey = lowered.contains("api key")
-            let detail = usesAPIKey ? "signed in with an API key" : "ChatGPT subscription"
+            // Codex prints this for an expired sign-in too; only a run shows that.
+            let detail = usesAPIKey ? "signed in with an API key" : "ChatGPT sign-in (checked at the next summary)"
             return Status(executable: nil, signedIn: true, detail: detail, usesAPIKey: usesAPIKey)
         }
     }
@@ -205,6 +235,7 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
 enum SubscriptionCLIError: LocalizedError, Equatable {
     case notInstalled(SubscriptionCLI)
     case launchFailed(SubscriptionCLI, String)
+    case paidSignIn(SubscriptionCLI, String)
     case failed(SubscriptionCLI, String)
     case emptyReply(SubscriptionCLI)
 
@@ -214,6 +245,10 @@ enum SubscriptionCLIError: LocalizedError, Equatable {
             "\(tool.productName) is not installed. \(tool.installHint), then run `\(tool.loginCommand)` in Terminal."
         case let .launchFailed(tool, detail):
             "Could not start \(tool.productName): \(detail)."
+        case let .paidSignIn(tool, detail):
+            "\(tool.productName) is \(detail), not with a subscription, so a summary would cost money. "
+                + "Run `\(tool.loginCommand)` in Terminal and sign in with the subscription account, "
+                + "or select another backend in Settings → Summarization."
         case let .failed(tool, detail):
             "\(tool.productName) could not make the summary: \(detail) "
                 + "If the sign-in is the problem, run `\(tool.loginCommand)` in Terminal and try again."

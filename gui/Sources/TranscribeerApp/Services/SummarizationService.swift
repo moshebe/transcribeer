@@ -68,7 +68,7 @@ enum SummarizationService {
             throw SummarizationError.unknownBackend(backend)
         }
         if let tool = kind.subscriptionCLI {
-            return try SubscriptionCLIRunner.stream(
+            return try await SubscriptionCLIRunner.stream(
                 tool,
                 systemPrompt: prompt ?? defaultPrompt,
                 userMessage: transcript,

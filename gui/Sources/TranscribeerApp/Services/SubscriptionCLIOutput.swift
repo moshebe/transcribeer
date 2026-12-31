@@ -13,6 +13,9 @@ struct SubscriptionCLIOutputParser {
 
     let tool: SubscriptionCLI
     private var emittedText = false
+    /// Codex sends whole messages. With more than one, the earlier ones are
+    /// notes about its work; only the last is the reply.
+    private var pendingCodexMessage: String?
 
     init(tool: SubscriptionCLI) {
         self.tool = tool
@@ -31,6 +34,14 @@ struct SubscriptionCLIOutputParser {
         case .claude: return parseClaude(type: type, object: object)
         case .codex: return parseCodex(type: type, object: object)
         }
+    }
+
+    /// Events still held back when the output ends.
+    mutating func finish() -> [Event] {
+        guard let text = pendingCodexMessage else { return [] }
+        pendingCodexMessage = nil
+        emittedText = true
+        return [.text(text)]
     }
 
     // MARK: - Claude Code (`--output-format stream-json`)
@@ -85,12 +96,10 @@ struct SubscriptionCLIOutputParser {
                 let text = item["text"] as? String,
                 !text.isEmpty
             else { return [] }
-            // Codex sends whole messages; separate a second one from the first.
-            let prefix = emittedText ? "\n\n" : ""
-            emittedText = true
-            return [.text(prefix + text)]
+            pendingCodexMessage = text
+            return []
         case "turn.completed":
-            return [.completed(Self.codexUsage(object["usage"] as? [String: Any]))]
+            return finish() + [.completed(Self.codexUsage(object["usage"] as? [String: Any]))]
         case "turn.failed":
             let error = object["error"] as? [String: Any]
             return [.failure(error?["message"] as? String ?? "the request failed.")]

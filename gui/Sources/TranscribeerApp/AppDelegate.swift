@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationWillTerminate(_ notification: Notification) {
         GlobalHotkeyManager.shared.unregisterAll()
+        SubscriptionCLIRunner.stopAll()
         SilentAudioWatcher.removeLeftoverNotifications()
     }
 

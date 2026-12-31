@@ -70,7 +70,9 @@ enum SummarizationCatalog {
 
     @MainActor
     static var cloudOptions: [SummaryModelOption] {
-        LLMBackend.allCases.flatMap { backend in
+        // A subscription backend shows only when its tool is on this Mac.
+        let usable = LLMBackend.allCases.filter { $0.subscriptionCLI.map { $0.locate() != nil } ?? true }
+        return usable.flatMap { backend in
             models(for: backend).map { SummaryModelOption(backend: backend, model: $0) }
         }
     }
