@@ -259,7 +259,7 @@ struct TranscribeerApp: App {
     private func onFirstAppear() {
         let sessionsDir = config.expandedSessionsDir
         let ffmpegPath = config.audio.ffmpegPath
-        // List interrupted recordings before anything can start a new one.
+        // List interrupted recordings before the sweep runs.
         let toRecover = RecordingRecovery.candidates(sessionsDir: sessionsDir)
         let trashed = SessionManager.gcAbandonedSessions(sessionsDir: sessionsDir)
         if !trashed.isEmpty {
@@ -267,11 +267,7 @@ struct TranscribeerApp: App {
                 "gc: trashed \(trashed.count, privacy: .public) abandoned session(s) at launch",
             )
         }
-        Task {
-            // Recover first: sidecar maintenance acts on sessions with `audio.m4a`.
-            await RecordingRecovery.runAtLaunch(candidates: toRecover)
-            await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
-        }
+        Task { await runLaunchMaintenance(recovering: toRecover, sessionsDir: sessionsDir, ffmpegPath: ffmpegPath) }
         Task { await runRetentionPeriodically() }
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
@@ -546,6 +542,15 @@ struct TranscribeerApp: App {
 }
 
 private extension TranscribeerApp {
+    /// Launch work on old sessions, in order: recover interrupted recordings
+    /// (sidecar maintenance acts on sessions with `audio.m4a`), compact
+    /// sidecars, then recover sessions that were still too fresh at launch.
+    func runLaunchMaintenance(recovering candidates: [URL], sessionsDir: String, ffmpegPath: String) async {
+        await RecordingRecovery.runAtLaunch(candidates: candidates)
+        await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
+        await RecordingRecovery.recheckAfterQuietPeriod(sessionsDir: sessionsDir)
+    }
+
     /// Compact raw capture sidecars left over from sessions recorded before
     /// this feature existed (or before ffmpeg was configured). Runs once at
     /// launch as background maintenance; a no-op when there's nothing to do.

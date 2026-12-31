@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// Canonical filenames for per-source recordings.
@@ -42,5 +43,14 @@ public enum SourceAudioFiles {
         case let size as NSNumber: size.uint64Value
         default: 0
         }
+    }
+
+    /// Length of the audio file at `url` in seconds, read with `AVAudioFile`,
+    /// or nil when it can't be opened. A CAF cut off by a crash reads to the
+    /// end of its data.
+    public static func durationSeconds(_ url: URL) -> Double? {
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
+        let sampleRate = file.fileFormat.sampleRate
+        return sampleRate > 0 ? Double(file.length) / sampleRate : nil
     }
 }

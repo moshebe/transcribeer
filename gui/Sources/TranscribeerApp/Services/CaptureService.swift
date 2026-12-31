@@ -130,24 +130,26 @@ enum CaptureService {
             return .error("Failed to write timing: \(error.localizedDescription)")
         }
 
-        let mixedURL = sessionDir.appendingPathComponent("audio.m4a")
-        let mixer = AudioMixer()
+        return mixRecording(sessionDir: sessionDir, timing: timing)
+    }
+
+    /// Mix the sidecars to a temporary name, check the length, and rename to
+    /// `audio.m4a`. A quit or crash during a long mix leaves no half
+    /// `audio.m4a`, so launch recovery finishes the session. `mix` replaces
+    /// `AudioMixer.mix` in tests.
+    static func mixRecording(
+        sessionDir: URL,
+        timing: TimingMetadata,
+        mix: RecordingRecovery.MixFunction? = nil
+    ) -> Result {
         do {
-            try mixer.mix(
-                micURL: sessionDir.appendingPathComponent("audio.mic.caf"),
-                sysURL: sessionDir.appendingPathComponent("audio.sys.caf"),
-                timing: timing,
-                outputURL: mixedURL
-            )
+            try RecordingRecovery.mixSidecars(in: sessionDir, timing: timing, mix: mix)
+        } catch RecordingRecovery.RecoveryError.noAudio {
+            return .noAudio
         } catch {
             return .error("Mix failed: \(error.localizedDescription)")
         }
-
-        let size = (
-            try? FileManager.default.attributesOfItem(atPath: mixedURL.path)[.size]
-                as? UInt64
-        ) ?? 0
-        return size > 0 ? .recorded : .noAudio
+        return .recorded
     }
 
     /// Human-readable snapshot of the devices the pipeline will use, for the

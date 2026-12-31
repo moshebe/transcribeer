@@ -339,7 +339,8 @@ enum SessionManager {
     /// - has no `transcript.txt` / `summary.md` (no downstream artifact to
     ///   salvage),
     /// - has no capture sidecar over `minRecoverableCaptureBytes` (an
-    ///   interrupted recording, kept for `RecordingRecovery`), and
+    ///   interrupted recording, kept for `RecordingRecovery`),
+    /// - has no capture file written in the last `captureQuietPeriod`, and
     /// - is older than `minAge` (defensive — prevents clobbering a recording
     ///   that started moments before launch if the app is restarted fast).
     ///
@@ -391,6 +392,9 @@ enum SessionManager {
             atPath: sessionDir.appendingPathComponent("summary.md").path,
         )
         if hasM4A || hasWAV || hasTranscript || hasSummary { return false }
+        // A recording or mix in progress (this or another app instance), at
+        // any size: never trash it.
+        if isCaptureBeingWritten(in: sessionDir, now: now) { return false }
         // An interrupted recording (crash, quit, logout) leaves only its CAF
         // sidecars. Keep it: `RecordingRecovery` mixes it at launch.
         if hasRecoverableCapture(in: sessionDir) { return false }

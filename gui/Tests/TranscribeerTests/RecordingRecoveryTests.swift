@@ -18,16 +18,20 @@ struct RecordingRecoveryTests {
     }
 
     /// A session folder with files of the given byte sizes.
+    /// A session folder with files of the given byte sizes, each last
+    /// modified at `modified` (default: `startedAt`, so the files are quiet).
     private static func makeSession(
         in parent: URL,
         files: [String: Int],
         startedAt: Date = old,
+        modified: Date? = nil,
     ) throws -> URL {
         let dir = parent.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for (name, size) in files {
             try Data(count: size).write(to: dir.appendingPathComponent(name))
         }
+        try AudioFixtures.setModified(dir, to: modified ?? startedAt)
         SessionManager.writeMeta(dir, ["startedAt": SessionManager.isoFormatter.string(from: startedAt)])
         return dir
     }
@@ -83,6 +87,7 @@ struct RecordingRecoveryTests {
         let label: String
         let files: [String: Int]
         let age: TimeInterval
+        var modifiedAge: TimeInterval?
         let abandoned: Bool
         var testDescription: String { label }
     }
@@ -98,6 +103,22 @@ struct RecordingRecoveryTests {
         ),
         AbandonedCase(label: "transcript present", files: ["transcript.txt": 10], age: 300, abandoned: false),
         AbandonedCase(label: "too young", files: ["audio.sys.caf": 4_096], age: 5, abandoned: false),
+        // Finding 1: a small CAF that is still being written (another app
+        // instance records now) is never trashed, whatever its size.
+        AbandonedCase(
+            label: "tiny CAF written now",
+            files: ["audio.sys.caf": 4_096],
+            age: 300,
+            modifiedAge: 10,
+            abandoned: false,
+        ),
+        AbandonedCase(
+            label: "tiny CAF quiet for the full period",
+            files: ["audio.sys.caf": 4_096],
+            age: 300,
+            modifiedAge: 130,
+            abandoned: true,
+        ),
     ])
     func isAbandoned(_ testCase: AbandonedCase) throws {
         let parent = try Self.makeDir()
@@ -106,6 +127,7 @@ struct RecordingRecoveryTests {
             in: parent,
             files: testCase.files,
             startedAt: Date().addingTimeInterval(-testCase.age),
+            modified: testCase.modifiedAge.map { Date().addingTimeInterval(-$0) },
         )
         #expect(SessionManager.isAbandoned(sessionDir: dir) == testCase.abandoned)
     }
@@ -129,6 +151,9 @@ struct RecordingRecoveryTests {
         let label: String
         let files: [String: Int]
         let age: TimeInterval
+        var modifiedAge: TimeInterval?
+        /// Files modified at another age than the rest.
+        var recentFiles: [String: TimeInterval] = [:]
         let needsRecovery: Bool
         var testDescription: String { label }
     }
@@ -151,6 +176,37 @@ struct RecordingRecoveryTests {
         RecoveryCase(label: "tiny CAF", files: ["audio.mic.caf": 4_096], age: 300, needsRecovery: false),
         RecoveryCase(label: "recording now", files: ["audio.mic.caf": 2_000_000], age: 5, needsRecovery: false),
         RecoveryCase(label: "empty", files: [:], age: 300, needsRecovery: false),
+        // Finding 1: started long ago, but a CAF is still being written.
+        RecoveryCase(
+            label: "live CAF in another instance",
+            files: ["audio.mic.caf": 2_000_000, "audio.sys.caf": 2_000_000],
+            age: 300,
+            recentFiles: ["audio.sys.caf": 5],
+            needsRecovery: false,
+        ),
+        RecoveryCase(
+            label: "CAF quiet for less than the period",
+            files: ["audio.mic.caf": 2_000_000],
+            age: 300,
+            modifiedAge: 100,
+            needsRecovery: false,
+        ),
+        // Finding 2: a mix in progress writes the partial file.
+        RecoveryCase(
+            label: "mix in progress",
+            files: ["audio.mic.caf": 2_000_000, RecordingRecovery.partialMixName: 5_000],
+            age: 300,
+            recentFiles: [RecordingRecovery.partialMixName: 1],
+            needsRecovery: false,
+        ),
+        // Finding 2: a mix killed by a quit leaves a quiet partial file and
+        // no audio.m4a. It does not count as finished audio.
+        RecoveryCase(
+            label: "partial mix left by a killed mix",
+            files: ["audio.mic.caf": 2_000_000, RecordingRecovery.partialMixName: 5_000],
+            age: 300,
+            needsRecovery: true,
+        ),
     ])
     func needsRecovery(_ testCase: RecoveryCase) throws {
         let parent = try Self.makeDir()
@@ -159,7 +215,11 @@ struct RecordingRecoveryTests {
             in: parent,
             files: testCase.files,
             startedAt: Date().addingTimeInterval(-testCase.age),
+            modified: testCase.modifiedAge.map { Date().addingTimeInterval(-$0) },
         )
+        for (name, age) in testCase.recentFiles {
+            try AudioFixtures.setModified(dir.appendingPathComponent(name), to: Date().addingTimeInterval(-age))
+        }
         #expect(RecordingRecovery.needsRecovery(dir: dir) == testCase.needsRecovery)
     }
 
@@ -179,6 +239,8 @@ struct RecordingRecoveryTests {
         let dir = try Self.makeSession(in: parent, files: [:])
         let frames = try Self.writeCutOffCAF(at: dir.appendingPathComponent("audio.mic.caf"), seconds: 20)
         let sysFrames = try Self.writeCutOffCAF(at: dir.appendingPathComponent("audio.sys.caf"), seconds: 18)
+        #expect(RecordingRecovery.candidates(sessionsDir: parent.path).isEmpty, "just written: still live")
+        try AudioFixtures.setModified(dir, to: Self.old)
 
         let candidates = RecordingRecovery.candidates(sessionsDir: parent.path)
         #expect(candidates.map(\.lastPathComponent) == [dir.lastPathComponent])

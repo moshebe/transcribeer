@@ -37,19 +37,18 @@ struct SourceSidecarCompressorTests {
 
     @Test("Cleanup removes raw CAF only after matching compressed sidecar exists")
     func cleanupRemovesRawOnlyAfterSuccessfulCompression() async throws {
-        let session = try makeSidecarSession(files: ["audio.mic.caf": Data("mic-pcm".utf8)])
+        let session = try makeSidecarSession(files: [:])
         defer { try? FileManager.default.removeItem(at: session) }
-        let backend = SidecarBackendStub(
-            backendID: "stub-encoder",
-            outcome: .write(Data("mic-aac".utf8))
-        )
+        try AudioFixtures.writeTone(to: session.appendingPathComponent("audio.mic.caf"), seconds: 3)
+        let rawBytes = sidecarTestFileSize(session.appendingPathComponent("audio.mic.caf"))
+        let backend = SidecarBackendStub(backendID: "stub-encoder", outcome: .tone(seconds: 3))
         let service = AudioProcessingService(backends: [backend])
 
         _ = await SourceSidecarCompressor.compressSession(in: session, service: service)
         let cleanup = SessionManager.removeCaptureAudioSidecars(in: session)
 
         #expect(cleanup.removedFiles == ["audio.mic.caf"])
-        #expect(cleanup.bytesFreed == 7)
+        #expect(cleanup.bytesFreed == rawBytes)
         #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("audio.mic.caf").path))
         #expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("audio.mic.m4a").path))
     }
@@ -84,18 +83,16 @@ struct SourceSidecarCompressorTests {
         let session = try makeSession(
             named: "2026-06-17-1231",
             in: sessionsDir,
-            files: [
-                "audio.m4a": Data("mixed-aac".utf8),
-                "audio.mic.caf": Data("mic-pcm".utf8),
-            ]
+            files: ["audio.m4a": Data("mixed-aac".utf8)]
         )
-        let backend = SidecarBackendStub(
-            backendID: "stub-encoder",
-            outcome: .write(Data("mic-aac".utf8))
-        )
+        let backend = SidecarBackendStub(backendID: "stub-encoder", outcome: .tone(seconds: 3))
         let service = AudioProcessingService(backends: [backend])
         let raw = session.appendingPathComponent("audio.mic.caf")
         let compressed = session.appendingPathComponent("audio.mic.m4a")
+        try AudioFixtures.writeTone(to: raw, seconds: 3)
+        let rawBytes = sidecarTestFileSize(raw)
+        // Quiet for longer than the capture quiet period: not a live recording.
+        try AudioFixtures.setModified(session, to: Date().addingTimeInterval(-600))
 
         let report = await SourceSidecarCompressor.maintainHistoricalSessions(
             in: sessionsDir,
@@ -106,10 +103,10 @@ struct SourceSidecarCompressorTests {
         #expect(report.sessionsWithRawSidecars == 1)
         #expect(report.compressedFiles == 1)
         #expect(report.removedFiles == 1)
-        #expect(report.bytesFreed == 7)
+        #expect(report.bytesFreed == rawBytes)
         #expect(report.failed.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: raw.path))
-        #expect(try Data(contentsOf: compressed) == Data("mic-aac".utf8))
+        #expect(abs(try AudioFixtures.duration(of: compressed) - 3) < 0.1)
         let requests = await backend.requests()
         #expect(requests.count == 1)
         let request = try #require(requests.first)
@@ -175,6 +172,14 @@ private actor SidecarBackendStub: AudioProcessingBackend {
                 outputBytes: UInt64(data.count),
                 inputBytes: sidecarTestFileSize(request.inputURL)
             )
+        case let .tone(seconds):
+            try AudioFixtures.writeTone(to: request.outputURL, seconds: seconds, sampleRate: 16_000)
+            return AudioTranscodeResult(
+                outputURL: request.outputURL,
+                backendID: backendID,
+                outputBytes: sidecarTestFileSize(request.outputURL),
+                inputBytes: sidecarTestFileSize(request.inputURL)
+            )
         case let .fail(error):
             throw error
         }
@@ -187,6 +192,8 @@ private actor SidecarBackendStub: AudioProcessingBackend {
 
 private enum SidecarBackendOutcome: Sendable {
     case write(Data)
+    /// Writes a real AAC file of this length.
+    case tone(seconds: Double)
     case fail(AudioProcessingError)
 }
 
