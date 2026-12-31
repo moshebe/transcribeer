@@ -722,6 +722,8 @@ private extension SessionDetailView {
                     showDeleteConfirm = true
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(runner.isSessionInUse(session.path))
+                .help(runner.isSessionInUse(session.path) ? SessionDeletionFilter.inUseHelp : "")
             } label: {
                 Image(systemName: "ellipsis.circle")
             }

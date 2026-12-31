@@ -451,9 +451,12 @@ struct HistoryView: View {
             }
         }
         Divider()
+        let allInUse = deletionTargets(for: session).allSatisfy { runner.isSessionInUse($0.path) }
         Button(deleteMenuTitle(for: session), role: .destructive) {
             sessionsPendingDeletion = deletionTargets(for: session)
         }
+        .disabled(allInUse)
+        .help(allInUse ? SessionDeletionFilter.inUseHelp : "")
     }
 
     /// When a right-clicked row is part of the current selection and that
@@ -671,10 +674,13 @@ struct HistoryView: View {
         }
     }
 
+    /// Skips sessions the pipeline still uses: trashing a folder that is
+    /// recording or processing loses the meeting.
     private func deleteSessions(_ targets: [Session]) {
+        let (deletable, inUse) = SessionDeletionFilter.split(targets) { runner.isSessionInUse($0.path) }
         var deleted = 0
         var failed: [String] = []
-        for session in targets {
+        for session in deletable {
             if SessionManager.deleteSession(session.path) {
                 deleted += 1
                 selectedSessionIDs.remove(session.id)
@@ -685,7 +691,10 @@ struct HistoryView: View {
         if deleted > 0, detail != nil, selectedSessionID == nil {
             detail = nil
         }
-        statusText = deletionStatus(deleted: deleted, failed: failed)
+        let skipped = SessionDeletionFilter.skippedMessage(count: inUse.count) ?? ""
+        statusText = [deletionStatus(deleted: deleted, failed: failed), skipped]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
         refresh()
     }
 
