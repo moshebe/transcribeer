@@ -82,18 +82,15 @@ struct OnboardingModelsView: View {
         }
     }
 
-    /// Check whether the English WhisperKit model is already in the local snapshot cache.
+    /// Check whether the English WhisperKit model is fully downloaded in the local cache.
     private func isEnglishInstalled() -> Bool {
-        let snapshotDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(
-                ".transcribeer/models/models/argmaxinc/whisperkit-coreml",
-                isDirectory: true
-            )
-        let modelDir = snapshotDir.appendingPathComponent(
-            "openai_whisper-large-v3_turbo",
-            isDirectory: true
-        )
-        return FileManager.default.fileExists(atPath: modelDir.path)
+        let downloadBase = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".transcribeer/models", isDirectory: true)
+        return WhisperModelCache.folder(
+            variant: "openai_whisper-large-v3_turbo",
+            repo: nil,
+            downloadBase: downloadBase,
+        ) != nil
     }
 
     // MARK: - Hebrew row
