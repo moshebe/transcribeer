@@ -10,6 +10,13 @@ final class ChildProcess: @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var running: [ObjectIdentifier: ChildProcess] = [:]
 
+    /// The tool's standard output, one element for each line, until the
+    /// pipe closes. A dispatch queue reads the pipe: a read on a Swift
+    /// concurrency thread blocks that thread, and a few tools that wait can
+    /// then stop every other task on a machine with few cores.
+    /// Use it or `output`, not both: the pipe has one reader.
+    private(set) lazy var lines: AsyncStream<String> = Self.lineStream(output)
+    /// The raw standard output, for a caller that collects it whole.
     let output: FileHandle
     let errors = TailBuffer()
     let exit = ExitStatus()
@@ -18,6 +25,20 @@ final class ChildProcess: @unchecked Sendable {
     private init(process: Process, output: FileHandle) {
         self.process = process
         self.output = output
+    }
+
+    private static func lineStream(_ handle: FileHandle) -> AsyncStream<String> {
+        AsyncStream { continuation in
+            let splitter = LineSplitter()
+            handle.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                for line in splitter.append(chunk) { continuation.yield(line) }
+                // Empty data means end of file. The handler must stop then, or it runs in a loop.
+                guard chunk.isEmpty else { return }
+                handle.readabilityHandler = nil
+                continuation.finish()
+            }
+        }
     }
 
     /// Start `process`. `payload` goes to its standard input, which then
@@ -88,6 +109,34 @@ final class ChildProcess: @unchecked Sendable {
         for child in children where child.process.isRunning {
             kill(child.process.processIdentifier, SIGKILL)
         }
+    }
+}
+
+/// Cuts a byte stream into text lines. Only the pipe's handler calls it,
+/// one call at a time.
+final class LineSplitter: @unchecked Sendable {
+    private var pending = Data()
+
+    /// The complete lines after `chunk`. An empty chunk is the end of the
+    /// stream: it gives the last line, which has no line end.
+    func append(_ chunk: Data) -> [String] {
+        pending.append(chunk)
+        var lines: [String] = []
+        while let end = pending.firstIndex(of: 0x0A) {
+            lines.append(Self.text(pending[pending.startIndex..<end]))
+            pending = Data(pending[pending.index(after: end)...])
+        }
+        if chunk.isEmpty, !pending.isEmpty {
+            lines.append(Self.text(pending))
+            pending = Data()
+        }
+        return lines.filter { !$0.isEmpty }
+    }
+
+    private static func text(_ bytes: Data) -> String {
+        var bytes = bytes
+        if bytes.last == 0x0D { bytes.removeLast() }
+        return String(bytes: bytes, encoding: .utf8) ?? ""
     }
 }
 

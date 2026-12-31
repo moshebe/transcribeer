@@ -126,7 +126,7 @@ enum SubscriptionCLIRunner {
     ) async throws {
         var parser = SubscriptionCLIOutputParser(tool: tool)
         var outcome = Outcome()
-        for try await line in child.output.bytes.lines {
+        for await line in child.lines {
             outcome.apply(parser.parse(line: line), to: continuation)
             // Stop before the tool sends a request that would be billed.
             if let refusal = outcome.refusal {
@@ -134,6 +134,8 @@ enum SubscriptionCLIRunner {
                 throw SubscriptionCLIError.paidSignIn(tool, refusal)
             }
         }
+        // A cancelled task leaves the loop before the pipe closes.
+        try Task.checkCancellation()
         outcome.apply(parser.finish(), to: continuation)
         let status = await child.exit.value()
 
@@ -171,11 +173,14 @@ enum SubscriptionCLIRunner {
     /// Run `process` to its end with a closed standard input and at most
     /// `captureTimeout` seconds. Both texts are empty when it cannot start.
     static func capture(_ process: Process) async -> (output: String, errors: String) {
-        // `Process` is not `Sendable`; the detached task is its only user.
+        // `Process` is not `Sendable`; the queue block is its only user.
         nonisolated(unsafe) let process = process
-        return await Task.detached(priority: .utility) {
-            captureBlocking(process)
-        }.value
+        // The capture blocks its thread, so it must not run on a Swift concurrency thread.
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: captureBlocking(process))
+            }
+        }
     }
 
     private static func captureBlocking(_ process: Process) -> (output: String, errors: String) {
