@@ -246,7 +246,8 @@ enum SummarizationError: LocalizedError {
             let supported = LLMBackend.allCases.map(\.rawValue).joined(separator: ", ")
             return "Unknown summarization backend: '\(name)'. Supported: \(supported)."
         case let .missingAPIKey(backend, envVar):
-            return "No \(backend) API key found (Keychain or \(envVar) env var)."
+            let envHint = envVar.isEmpty ? "" : " or set $\(envVar)"
+            return "\(backend) API key missing — add it in Settings → Summarization\(envHint)."
         case let .invalidOllamaHost(value):
             return "Invalid Ollama host URL: '\(value)'."
         }
