@@ -63,6 +63,27 @@ COPY_SPM_BUNDLES = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
 TINYASR_LICENSE = gui/Vendor/TinyASR.xcframework/LICENSE
 COPY_TINYASR_LICENSE = mkdir -p "$(APP_RESOURCES)/Licenses" \
 	&& cp $(TINYASR_LICENSE) "$(APP_RESOURCES)/Licenses/tinyasr-LICENSE.txt"
+
+# App icon: build Contents/Resources/AppIcon.icns from assets/logo.png when the
+# logo is newer than the icon (or the icon is missing). Info.plist names it in
+# CFBundleIconFile, the Dock badge code loads it, and make-dmg.sh uses it as the
+# volume icon. build-dev and build-release both run it, so the release bundle
+# gets the same icon as the dev bundle.
+APP_ICON_SOURCE = assets/logo.png
+APP_ICON = $(APP_RESOURCES)/AppIcon.icns
+INSTALL_APP_ICON = if [ -f $(APP_ICON_SOURCE) ] && [ $(APP_ICON_SOURCE) -nt $(APP_ICON) ]; then \
+		iconset_root="$$(mktemp -d /tmp/transcribeer-iconset.XXXXXX)"; \
+		iconset_dir="$$iconset_root/AppIcon.iconset"; \
+		mkdir -p "$$iconset_dir"; \
+		for spec in 16:16x16 32:16x16@2x 32:32x32 64:32x32@2x 128:128x128 \
+			256:128x128@2x 256:256x256 512:256x256@2x 512:512x512 1024:512x512@2x; do \
+			sips -z "$${spec%%:*}" "$${spec%%:*}" $(APP_ICON_SOURCE) \
+				--out "$$iconset_dir/icon_$${spec\#*:}.png" >/dev/null; \
+		done; \
+		rm -f $(APP_ICON); \
+		iconutil --convert icns --output $(APP_ICON) "$$iconset_dir"; \
+		rm -rf "$$iconset_root"; \
+	fi
 SPM_BUNDLES_PRESENT = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
 		[ ! -d "$$b" ] || [ -d "$(APP_RESOURCES)/$${b\#\#*/}" ] || exit 1; \
 	done
@@ -123,7 +144,7 @@ help:
 	@echo "  make tinyasr         build the tinyasr static library (needs cargo; other targets run it)"
 	@echo "  make verify-capture  manual real-audio pipeline check (needs built .app + TCC)"
 	@echo "  make dmg             build release .app then package as dist/Transcribeer-<version>.dmg"
-	@echo "  make release VERSION=x.y.z  tag + push; CI attaches DMG and opens Cask PR"
+	@echo "  make release VERSION=x.y.z  tag + push, then start the Release workflow (gh)"
 
 
 # ── lint ──────────────────────────────────────────────────────────────────────
@@ -483,24 +504,7 @@ build-dev: gui-build
 	fi; \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || \
 		cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
-	if [ -f assets/logo.png ] && [ assets/logo.png -nt $(APP_RESOURCES)/AppIcon.icns ]; then \
-		iconset_root="$$(mktemp -d /tmp/transcribeer-iconset.XXXXXX)"; \
-		iconset_dir="$$iconset_root/AppIcon.iconset"; \
-		mkdir -p "$$iconset_dir"; \
-		sips -z 16 16 assets/logo.png --out "$$iconset_dir/icon_16x16.png" >/dev/null; \
-		sips -z 32 32 assets/logo.png --out "$$iconset_dir/icon_16x16@2x.png" >/dev/null; \
-		sips -z 32 32 assets/logo.png --out "$$iconset_dir/icon_32x32.png" >/dev/null; \
-		sips -z 64 64 assets/logo.png --out "$$iconset_dir/icon_32x32@2x.png" >/dev/null; \
-		sips -z 128 128 assets/logo.png --out "$$iconset_dir/icon_128x128.png" >/dev/null; \
-		sips -z 256 256 assets/logo.png --out "$$iconset_dir/icon_128x128@2x.png" >/dev/null; \
-		sips -z 256 256 assets/logo.png --out "$$iconset_dir/icon_256x256.png" >/dev/null; \
-		sips -z 512 512 assets/logo.png --out "$$iconset_dir/icon_256x256@2x.png" >/dev/null; \
-		sips -z 512 512 assets/logo.png --out "$$iconset_dir/icon_512x512.png" >/dev/null; \
-		sips -z 1024 1024 assets/logo.png --out "$$iconset_dir/icon_512x512@2x.png" >/dev/null; \
-		rm -f $(APP_RESOURCES)/AppIcon.icns; \
-		iconutil --convert icns --output $(APP_RESOURCES)/AppIcon.icns "$$iconset_dir"; \
-		rm -rf "$$iconset_root"; \
-	fi; \
+	$(INSTALL_APP_ICON); \
 	$(COPY_SPM_BUNDLES); \
 	$(COPY_TINYASR_LICENSE); \
 	$(SIGN_MCP); \
@@ -524,6 +528,7 @@ build-release: gui-build-release
 	mv -f $(APP_MACOS)/$(MCP_BINARY).new $(APP_MACOS)/$(MCP_BINARY); \
 	cp gui/.build/release/$(MCP_BINARY) $(MCP_UNSIGNED_BACKUP); \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
+	$(INSTALL_APP_ICON); \
 	$(COPY_SPM_BUNDLES); \
 	$(COPY_TINYASR_LICENSE); \
 	$(SIGN_MCP); \
@@ -602,15 +607,26 @@ dmg: build-release
 	@bash $(PROJECT_DIR)/scripts/make-dmg.sh
 
 # ── Release ───────────────────────────────────────────────────────────────────
-# Tags HEAD, pushes the tag, and lets .github/workflows/release.yml take over:
-#   - builds the release .app + DMG on macOS-latest
+# Tags HEAD, pushes the tag, then starts .github/workflows/release.yml with
+# `gh workflow run`. The workflow has only a workflow_dispatch trigger: a tag
+# push alone does not start it (the push trigger was removed on purpose, see
+# commit d39a1cb). The workflow:
+#   - builds the release .app + DMG from the tag on macos-latest
 #   - attaches the DMG to the GitHub Release
 #   - opens a Cask update PR against moshebe/homebrew-pkg
+#     (needs the HOMEBREW_TAP_TOKEN repository secret)
+#
+# Needs an authenticated gh CLI; it is checked before the tag is created.
+# If the dispatch fails after the push, start it by hand:
+#   gh workflow run release.yml -f tag=vX.Y.Z
 #
 # Usage: make release VERSION=0.2.0
 release:
 	@if [ -z "$(VERSION)" ]; then echo "Usage: make release VERSION=x.y.z"; exit 1; fi
 	@if git tag | grep -q "^v$(VERSION)$$"; then echo "ERROR: tag v$(VERSION) already exists"; exit 1; fi
+	@command -v gh >/dev/null || { echo "ERROR: gh not installed (brew install gh); it starts the release workflow"; exit 1; }
+	@gh auth status >/dev/null 2>&1 || { echo "ERROR: gh is not logged in. Run: gh auth login"; exit 1; }
 	git tag -a "v$(VERSION)" -m "Release v$(VERSION)"
 	git push origin "v$(VERSION)"
-	@echo "✓ pushed tag v$(VERSION) — CI will build the DMG and open the Cask PR"
+	gh workflow run release.yml -f tag="v$(VERSION)"
+	@echo "✓ pushed tag v$(VERSION) and started the Release workflow (gh run list --workflow release.yml)"
