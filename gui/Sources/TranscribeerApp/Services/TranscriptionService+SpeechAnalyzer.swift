@@ -33,6 +33,9 @@ extension TranscriptionService {
             progress = nil
             micProgress = nil
             sysProgress = nil
+            // The run stopped the timer. Start it again, or a WhisperKit model
+            // from an earlier run stays in memory until the app quits.
+            armIdleTimer(minutes: config.idleUnloadMinutes)
         }
 
         let output = try await SpeechAnalyzerTranscriber.transcribe(
