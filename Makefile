@@ -58,6 +58,27 @@ COPY_SPM_BUNDLES = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
 		rm -rf "$(APP_RESOURCES)/$${b\#\#*/}"; \
 		ditto "$$b" "$(APP_RESOURCES)/$${b\#\#*/}"; \
 	done
+
+# App icon: build Contents/Resources/AppIcon.icns from assets/logo.png when the
+# logo is newer than the icon (or the icon is missing). Info.plist names it in
+# CFBundleIconFile, the Dock badge code loads it, and make-dmg.sh uses it as the
+# volume icon. build-dev and build-release both run it, so the release bundle
+# gets the same icon as the dev bundle.
+APP_ICON_SOURCE = assets/logo.png
+APP_ICON = $(APP_RESOURCES)/AppIcon.icns
+INSTALL_APP_ICON = if [ -f $(APP_ICON_SOURCE) ] && [ $(APP_ICON_SOURCE) -nt $(APP_ICON) ]; then \
+		iconset_root="$$(mktemp -d /tmp/transcribeer-iconset.XXXXXX)"; \
+		iconset_dir="$$iconset_root/AppIcon.iconset"; \
+		mkdir -p "$$iconset_dir"; \
+		for spec in 16:16x16 32:16x16@2x 32:32x32 64:32x32@2x 128:128x128 \
+			256:128x128@2x 256:256x256 512:256x256@2x 512:512x512 1024:512x512@2x; do \
+			sips -z "$${spec%%:*}" "$${spec%%:*}" $(APP_ICON_SOURCE) \
+				--out "$$iconset_dir/icon_$${spec\#*:}.png" >/dev/null; \
+		done; \
+		rm -f $(APP_ICON); \
+		iconutil --convert icns --output $(APP_ICON) "$$iconset_dir"; \
+		rm -rf "$$iconset_root"; \
+	fi
 SPM_BUNDLES_PRESENT = for b in $(SPM_BUNDLES_DIR)/*.bundle; do \
 		[ ! -d "$$b" ] || [ -d "$(APP_RESOURCES)/$${b\#\#*/}" ] || exit 1; \
 	done
@@ -466,24 +487,7 @@ build-dev: gui-build
 	fi; \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || \
 		cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
-	if [ -f assets/logo.png ] && [ assets/logo.png -nt $(APP_RESOURCES)/AppIcon.icns ]; then \
-		iconset_root="$$(mktemp -d /tmp/transcribeer-iconset.XXXXXX)"; \
-		iconset_dir="$$iconset_root/AppIcon.iconset"; \
-		mkdir -p "$$iconset_dir"; \
-		sips -z 16 16 assets/logo.png --out "$$iconset_dir/icon_16x16.png" >/dev/null; \
-		sips -z 32 32 assets/logo.png --out "$$iconset_dir/icon_16x16@2x.png" >/dev/null; \
-		sips -z 32 32 assets/logo.png --out "$$iconset_dir/icon_32x32.png" >/dev/null; \
-		sips -z 64 64 assets/logo.png --out "$$iconset_dir/icon_32x32@2x.png" >/dev/null; \
-		sips -z 128 128 assets/logo.png --out "$$iconset_dir/icon_128x128.png" >/dev/null; \
-		sips -z 256 256 assets/logo.png --out "$$iconset_dir/icon_128x128@2x.png" >/dev/null; \
-		sips -z 256 256 assets/logo.png --out "$$iconset_dir/icon_256x256.png" >/dev/null; \
-		sips -z 512 512 assets/logo.png --out "$$iconset_dir/icon_256x256@2x.png" >/dev/null; \
-		sips -z 512 512 assets/logo.png --out "$$iconset_dir/icon_512x512.png" >/dev/null; \
-		sips -z 1024 1024 assets/logo.png --out "$$iconset_dir/icon_512x512@2x.png" >/dev/null; \
-		rm -f $(APP_RESOURCES)/AppIcon.icns; \
-		iconutil --convert icns --output $(APP_RESOURCES)/AppIcon.icns "$$iconset_dir"; \
-		rm -rf "$$iconset_root"; \
-	fi; \
+	$(INSTALL_APP_ICON); \
 	$(COPY_SPM_BUNDLES); \
 	$(SIGN_MCP); \
 	$(SIGN_BUNDLE); \
@@ -506,6 +510,7 @@ build-release: gui-build-release
 	mv -f $(APP_MACOS)/$(MCP_BINARY).new $(APP_MACOS)/$(MCP_BINARY); \
 	cp gui/.build/release/$(MCP_BINARY) $(MCP_UNSIGNED_BACKUP); \
 	cmp -s gui/Info.plist $(APP_CONTENTS)/Info.plist || cp gui/Info.plist $(APP_CONTENTS)/Info.plist; \
+	$(INSTALL_APP_ICON); \
 	$(COPY_SPM_BUNDLES); \
 	$(SIGN_MCP); \
 	$(SIGN_BUNDLE); \
