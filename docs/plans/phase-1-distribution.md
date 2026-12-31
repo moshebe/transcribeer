@@ -44,10 +44,11 @@ WhisperKit — the formula must be replaced, not patched.
     background image (optional).
   - Writes DMG to `dist/Transcribeer-<version>.dmg`.
   - Computes SHA-256, prints URL fragment that goes into the Cask.
-- `.github/workflows/release.yml` — triggered on `v*` tag:
+- `.github/workflows/release.yml` — started by `workflow_dispatch` with a `tag` input.
+  `make release VERSION=x.y.z` pushes the tag and then runs `gh workflow run`; a tag push alone does not start it:
   - Runs on macOS-latest.
   - `make build-release` + `make dmg`.
-  - Attaches DMG to the release via `gh release upload`.
+  - Creates the GitHub Release with the DMG via `gh release create`.
   - Opens a PR against `moshebe/homebrew-pkg` bumping the Cask's
     `version` and `sha256`. Uses a fine-grained PAT stored as
     `HOMEBREW_TAP_TOKEN` secret.
@@ -100,7 +101,7 @@ WhisperKit — the formula must be replaced, not patched.
   - Mounts cleanly.
   - Contains `Transcribeer.app` and an `Applications` symlink.
   - Launches and passes Gatekeeper on right-click → Open.
-- CI workflow runs on tag push, attaches DMG to release.
+- `make release` starts the CI workflow, which attaches the DMG to the release.
 - CI opens a Cask update PR against `moshebe/homebrew-pkg`.
 - Manual `brew install --cask moshebe/pkg/transcribeer` on a fresh Mac
   installs and launches the app.

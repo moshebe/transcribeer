@@ -138,7 +138,7 @@ help:
 	@echo "                       (downloads $(E2E_MODEL) once)"
 	@echo "  make verify-capture  manual real-audio pipeline check (needs built .app + TCC)"
 	@echo "  make dmg             build release .app then package as dist/Transcribeer-<version>.dmg"
-	@echo "  make release VERSION=x.y.z  tag + push; CI attaches DMG and opens Cask PR"
+	@echo "  make release VERSION=x.y.z  tag + push, then start the Release workflow (gh)"
 
 
 # ── lint ──────────────────────────────────────────────────────────────────────
@@ -588,15 +588,26 @@ dmg: build-release
 	@bash $(PROJECT_DIR)/scripts/make-dmg.sh
 
 # ── Release ───────────────────────────────────────────────────────────────────
-# Tags HEAD, pushes the tag, and lets .github/workflows/release.yml take over:
-#   - builds the release .app + DMG on macOS-latest
+# Tags HEAD, pushes the tag, then starts .github/workflows/release.yml with
+# `gh workflow run`. The workflow has only a workflow_dispatch trigger: a tag
+# push alone does not start it (the push trigger was removed on purpose, see
+# commit d39a1cb). The workflow:
+#   - builds the release .app + DMG from the tag on macos-latest
 #   - attaches the DMG to the GitHub Release
 #   - opens a Cask update PR against moshebe/homebrew-pkg
+#     (needs the HOMEBREW_TAP_TOKEN repository secret)
+#
+# Needs an authenticated gh CLI; it is checked before the tag is created.
+# If the dispatch fails after the push, start it by hand:
+#   gh workflow run release.yml -f tag=vX.Y.Z
 #
 # Usage: make release VERSION=0.2.0
 release:
 	@if [ -z "$(VERSION)" ]; then echo "Usage: make release VERSION=x.y.z"; exit 1; fi
 	@if git tag | grep -q "^v$(VERSION)$$"; then echo "ERROR: tag v$(VERSION) already exists"; exit 1; fi
+	@command -v gh >/dev/null || { echo "ERROR: gh not installed (brew install gh); it starts the release workflow"; exit 1; }
+	@gh auth status >/dev/null 2>&1 || { echo "ERROR: gh is not logged in. Run: gh auth login"; exit 1; }
 	git tag -a "v$(VERSION)" -m "Release v$(VERSION)"
 	git push origin "v$(VERSION)"
-	@echo "✓ pushed tag v$(VERSION) — CI will build the DMG and open the Cask PR"
+	gh workflow run release.yml -f tag="v$(VERSION)"
+	@echo "✓ pushed tag v$(VERSION) and started the Release workflow (gh run list --workflow release.yml)"
