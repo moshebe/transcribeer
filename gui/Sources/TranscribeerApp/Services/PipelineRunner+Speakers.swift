@@ -20,11 +20,6 @@ extension PipelineRunner {
         runningJob(for: session)?.isFixingSpeakers ?? false
     }
 
-    /// Local speaker separation. Only tests change it.
-    nonisolated(unsafe) static var speakerFixDiarize: DualSourceTranscriber.Diarizer = { url, count in
-        try await DiarizationService.diarize(audioURL: url, numSpeakers: count)
-    }
-
     /// Body of a queued "Fix Speakers" job. The old transcript becomes the
     /// previous version; the usage record of the transcription stays.
     func runFixSpeakersJob(_ job: ProcessingJob) async -> CLIResult {
@@ -38,7 +33,8 @@ extension PipelineRunner {
         appendSessionLog(session, "fix speakers start")
         noteLongerSourceRecordings(session)
         do {
-            let text = try await fixedTranscript(session: session, config: config, run: job.transcription)
+            let plan = try SessionManager.speakerFixPlan(session, selfLabel: config.audio.selfLabel).get()
+            let text = try await fixedTranscript(plan: plan, session: session, config: config, run: job.transcription)
             try Task.checkCancellation()
             try commitFixedSpeakers(text, session: session, config: config)
             appendSessionLog(session, "fix speakers done")
@@ -55,19 +51,19 @@ extension PipelineRunner {
     }
 
     /// The new transcript text and, for the exact path, its segments.
-    private func fixedTranscript(
+    func fixedTranscript(
+        plan: SpeakerFix.Plan,
         session: URL,
         config: AppConfig,
         run: TranscriptionRun,
     ) async throws -> (text: String, segments: SessionSegments?) {
-        let plan = try SessionManager.speakerFixPlan(session, selfLabel: config.audio.selfLabel).get()
         guard let micURL = SessionManager.speakerFixAudio(session) else {
             throw SpeakerFix.Unavailable.noMicAudio
         }
         let timing = try transcriptionService.readTiming(from: session)
         let micOffset = DualSourceTranscriber.streamOffsets(timing).mic
         let options = TranscriptionService.speakerOptions(from: config)
-        let diarize = Self.speakerFixDiarize
+        let diarize = speakerDiarize
         let observer: @Sendable (DiarizationGate.Stage) -> Void = { stage in
             Task { @MainActor in run.speakerStage = stage }
         }

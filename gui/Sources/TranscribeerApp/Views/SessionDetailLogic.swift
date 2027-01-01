@@ -82,6 +82,12 @@ enum SessionDetailLogic {
                 detail: "A summary is possible when the transcript is ready.",
                 action: .wait,
             )
+        case .speakersFirst:
+            Message(
+                title: "The summary comes after the speakers",
+                detail: "It is written when the speakers of the transcript are separated.",
+                action: .wait,
+            )
         }
     }
 

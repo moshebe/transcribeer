@@ -209,7 +209,7 @@ private struct RunningJobRow: View {
 
     /// Step of a job without a percentage: the speaker separation stage, or the summary.
     private var stepText: String {
-        if job.stage == .speakers {
+        if job.stage == .speakers || job.stage == .separation {
             return job.transcription.phase ?? "Starting…"
         }
         return job.liveSummary.isEmpty ? "Starting…" : "Writing…"

@@ -69,21 +69,34 @@ struct FixSpeakersStatus: View {
                     .lineLimit(1)
                 Button("Stop") { stop() }
                     .controlSize(.small)
-                    .help("Stop fixing the speakers. The transcript stays as it is.")
+                    .help(stopHelp)
             }
             .accessibilityElement(children: .combine)
         }
     }
 
     private var job: ProcessingJob? {
-        runner.jobs.first { $0.stage == .speakers && PipelineRunner.samePath($0.session, session) }
+        runner.jobs.first { job in
+            [.speakers, .separation].contains(job.stage) && PipelineRunner.samePath(job.session, session)
+        }
     }
+
+    private var isSeparation: Bool { job?.stage == .separation }
 
     private var text: String? {
         guard let job else { return nil }
-        guard job.isStarted else { return "Fix Speakers waits in the queue…" }
+        guard job.isStarted else {
+            return isSeparation ? "Speaker separation waits in the queue…" : "Fix Speakers waits in the queue…"
+        }
         if let stage = job.transcription.speakerStage { return TranscriptionRun.text(for: stage) }
-        return "Fixing speakers…"
+        return isSeparation ? TranscriptionRun.text(for: .running) : "Fixing speakers…"
+    }
+
+    private var stopHelp: String {
+        guard isSeparation else { return "Stop fixing the speakers. The transcript stays as it is." }
+        return job?.plansSummary == true
+            ? "Stop separating the speakers. The transcript stays as it is, and no summary is written."
+            : "Stop separating the speakers. The transcript stays as it is."
     }
 
     private func stop() {

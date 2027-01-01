@@ -241,12 +241,18 @@ final class TranscriptionService {
     /// - `openai` / `gemini` call the cloud API per audio source and merge
     ///   segments using the same timing/labelling rules.
     ///
-    /// Every backend labels speakers with `DualSourceTranscriber.labelAndMerge`.
+    /// Every backend labels speakers with `DualSourceTranscriber.labelAndMerge`,
+    /// always with the voices on the microphone not separated: the pipeline
+    /// saves the transcript first and separates them as a second step
+    /// (`PipelineRunner.separateSpeakers`), so a transcript never waits in
+    /// memory for the end of a recording.
     ///
     /// Cancel the calling task to stop it: every backend stops on cancellation.
     ///
     /// - Returns: The transcript text and its `segments.json` content.
     func transcribe(session: URL, config: AppConfig, run: TranscriptionRun) async throws -> TranscriptResult {
+        var config = config
+        config.audio.diarizeMicMultiuser = false
         let timing = try readTiming(from: session)
         let backend = TranscriptionBackend.from(config.transcriptionBackend)
         if backend.isLocal {

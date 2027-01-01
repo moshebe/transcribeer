@@ -545,10 +545,14 @@ struct TranscribeerApp: App {
 private extension TranscribeerApp {
     /// Launch work on old sessions, in order: recover interrupted recordings
     /// (sidecar maintenance acts on sessions with `audio.m4a`), compact
-    /// sidecars, then recover sessions that were still too fresh at launch.
+    /// sidecars, queue work left by a quit, then recover sessions that were
+    /// still too fresh at launch.
     func runLaunchMaintenance(recovering candidates: [URL], sessionsDir: String, ffmpegPath: String) async {
         await RecordingRecovery.runAtLaunch(candidates: candidates)
         await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
+        // Speaker separation and a planned summary that a quit or a crash
+        // left. After the compaction, so it never reads a file being replaced.
+        await runner.resumePendingSpeakerSeparations(sessionsDir: sessionsDir, config: ConfigManager.load())
         await RecordingRecovery.recheckAfterQuietPeriod(sessionsDir: sessionsDir)
     }
 

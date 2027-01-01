@@ -23,6 +23,9 @@ Fixed:
 - The second half of a split keeps the tags, the calendar event, the participants, your people edits, the speaker names and the language.
 - At the first start with a long history, the tag rules no longer freeze the window (1,000 old meetings blocked it for about 4 s, 3,000 for 16 s). They now write in steps of at most about 30 ms.
 
+Fixed:
+- With "separate the voices on the microphone" on, a transcript is saved as soon as the transcription ends, also while the next recording runs. The speakers are separated after that, on this Mac, and their labels replace the first ones in place: Restore Previous still shows the transcript from before. While it waits, the job holds no place for cloud transcription. A planned summary is written after the separation, with the new labels. Stop keeps the transcript, and so does a failed separation. After a quit or a crash, the next start finishes the separation and the planned summary (`pending-speakers.json` in the session folder).
+
 ## 0.6.0 - 2027-01-01
 
 New:

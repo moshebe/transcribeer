@@ -16,6 +16,8 @@ enum StageWork: Equatable {
     case waitingForPlace
     /// The summary has no text to read before the transcript is done.
     case transcriptFirst
+    /// The transcript is saved; the summary follows when its speakers are separated.
+    case speakersFirst
 }
 
 extension PipelineRunner {
@@ -38,6 +40,9 @@ extension PipelineRunner {
                 return job.phase == .betweenStages ? .waitingForPlace : .running
             case .transcription: return isSummary ? .transcriptFirst : .running
             case .speakers: return isSummary ? .none : .running
+            case .separation:
+                guard isSummary else { return .running }
+                return job.plansSummary ? .speakersFirst : .none
             }
         }
 

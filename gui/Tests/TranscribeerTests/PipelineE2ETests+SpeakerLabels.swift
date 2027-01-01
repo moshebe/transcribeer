@@ -35,9 +35,8 @@ extension PipelineE2ETests {
         let session = try Self.makeSession(from: "en_two_source_call")
         defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
         let calls = OSAllocatedUnfairLock(initialState: [(file: String, count: Int?)]())
-        let original = CloudTranscriptionCoordinator.diarize
-        defer { CloudTranscriptionCoordinator.diarize = original }
-        CloudTranscriptionCoordinator.diarize = { url, count in
+        let runner = PipelineRunner()
+        runner.speakerDiarize = { url, count in
             calls.withLock { $0.append((file: url.lastPathComponent, count: count)) }
             // The mock's segment is 0.5–3 s: "Speaker 1" holds it, "Speaker 0" speaks later.
             return [
@@ -46,7 +45,7 @@ extension PipelineE2ETests {
             ]
         }
 
-        let result = await PipelineRunner().transcribeSession(session, config: mock.config)
+        let result = await runner.transcribeSession(session, config: mock.config)
 
         #expect(result.ok, "\(result.error)")
         let seen = calls.withLock(\.self)
@@ -62,11 +61,10 @@ extension PipelineE2ETests {
         mock.config.audio.diarizeMicMultiuser = true
         let session = try Self.makeSession(from: "en_two_source_call")
         defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let original = CloudTranscriptionCoordinator.diarize
-        defer { CloudTranscriptionCoordinator.diarize = original }
-        CloudTranscriptionCoordinator.diarize = { _, _ in [DiarSegment(start: 0, end: 10, speaker: "Speaker 0")] }
+        let runner = PipelineRunner()
+        runner.speakerDiarize = { _, _ in [DiarSegment(start: 0, end: 10, speaker: "Speaker 0")] }
 
-        let result = await PipelineRunner().transcribeSession(session, config: mock.config)
+        let result = await runner.transcribeSession(session, config: mock.config)
 
         #expect(result.ok, "\(result.error)")
         #expect(try Self.transcriptLines(session).map(\.speaker) == ["You", "Them"])
@@ -79,11 +77,10 @@ extension PipelineE2ETests {
         mock.config.audio.diarizeMicMultiuser = true
         let session = try Self.makeSession(from: "en_two_source_call")
         defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let original = CloudTranscriptionCoordinator.diarize
-        defer { CloudTranscriptionCoordinator.diarize = original }
-        CloudTranscriptionCoordinator.diarize = { _, _ in throw DiarizerBroke() }
+        let runner = PipelineRunner()
+        runner.speakerDiarize = { _, _ in throw DiarizerBroke() }
 
-        let result = await PipelineRunner().transcribeSession(session, config: mock.config)
+        let result = await runner.transcribeSession(session, config: mock.config)
 
         #expect(result.ok, "\(result.error)")
         let lines = try Self.transcriptLines(session)

@@ -130,6 +130,10 @@ struct HistoryView: View {
             let finished = old.subtracting(new)
             if !finished.isEmpty { reloadOnPipelineFinish(finished) }
         }
+        // A transcript saved before its speakers are separated shows at once.
+        .onChange(of: runner.savedTranscript) { _, saved in
+            reloadOnPipelineFinish([saved.path])
+        }
         .onChange(of: selectedSessionIDs) { _, _ in
             reloadForSelectionChange()
         }

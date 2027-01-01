@@ -121,6 +121,12 @@ extension SessionManager {
     /// - `meta`: `meta.json` key → value; `nil` removes the key. Stage keys
     ///   not given keep their value.
     ///
+    /// - `asNewVersion`: `false` replaces the current result in place and
+    ///   leaves the previous version as it is: the new files are the same
+    ///   result, changed by a later step (speaker separation).
+    /// - `sideFiles`: files outside the stage (file name → content), written
+    ///   in the same step. They never go into the previous version.
+    ///
     /// Also clears a recorded failure of `stage`. All or nothing: on an I/O
     /// error every step is undone and the error is thrown.
     static func commitResult(
@@ -128,6 +134,8 @@ extension SessionManager {
         in dir: URL,
         files: [String: String],
         meta: [String: Any?],
+        asNewVersion: Bool = true,
+        sideFiles: [String: String] = [:],
         fileOps: SessionFileOps = .live,
     ) throws {
         try requireMetaSafeToWrite(dir)
@@ -151,7 +159,7 @@ extension SessionManager {
             }
             let stageMeta = try serializedMeta(current.filter { stage.metaKeys.contains($0.key) })
 
-            if hasResult {
+            if hasResult, asNewVersion {
                 let previous = previousDir(dir)
                 try fm.createDirectory(at: previous, withIntermediateDirectories: true)
                 for url in previousFiles(stage, in: dir) {
@@ -162,7 +170,7 @@ extension SessionManager {
                     try txn.moveIfPresent(dir.appendingPathComponent(name), to: previous.appendingPathComponent(name))
                 }
             } else {
-                // Stale stage files without a result (e.g. a lone description).
+                // In place, or stale stage files without a result (e.g. a lone description).
                 for name in stage.files {
                     try txn.moveIfPresent(
                         dir.appendingPathComponent(name),
@@ -172,6 +180,9 @@ extension SessionManager {
             }
             for (temp, dest) in staged {
                 try txn.move(temp, to: dest)
+            }
+            for (name, text) in sideFiles.sorted(by: { $0.key < $1.key }) {
+                try txn.overwrite(dir.appendingPathComponent(name), with: Data(text.utf8))
             }
             try txn.overwrite(dir.appendingPathComponent("meta.json"), with: metaData)
         }

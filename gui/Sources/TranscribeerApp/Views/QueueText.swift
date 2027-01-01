@@ -36,6 +36,7 @@ enum QueueText {
         case .transcription: "Transcribing with \(transcriptionPlace(transcription))"
         case .summary: "Summarizing with \(summaryPlace(summary))"
         case .speakers: "Fixing speakers on this Mac"
+        case .separation: "Separating speakers on this Mac"
         }
     }
 
@@ -49,6 +50,7 @@ enum QueueText {
         case .transcription: lane == .local ? "Transcription on this Mac." : "Transcription."
         case .summary: lane == .local ? "Summary on this Mac." : "Summary."
         case .speakers: "Fix Speakers on this Mac."
+        case .separation: "Speaker separation on this Mac."
         }
         let why = switch reason {
         case .recording: "Starts when the recording ends."

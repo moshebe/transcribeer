@@ -27,6 +27,11 @@ extension PipelineRunner {
     /// Checks for cancellation first: the transcriber can return a result
     /// after the user pressed Stop, and that result must not replace anything.
     /// `detectedLanguage` comes from the job's own run, never from another job.
+    ///
+    /// When the microphone voices are to be separated (`diarize_mic_multiuser`),
+    /// the transcript is saved with one label for them, and the work left is
+    /// saved with it (`PendingSpeakerSeparation`) and returned.
+    @discardableResult
     func commitTranscript(
         _ text: String,
         segments: SessionSegments? = nil,
@@ -34,7 +39,9 @@ extension PipelineRunner {
         config: AppConfig,
         startedAt: Date,
         detectedLanguage: String? = nil,
-    ) throws {
+        summarize: Bool = false,
+        promptProfile: String? = nil,
+    ) throws -> PendingSpeakerSeparation? {
         try Task.checkCancellation()
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PipelineResultError.emptyTranscript
@@ -60,7 +67,22 @@ extension PipelineRunner {
         let names = SessionManager.speakerNames(session, forNewTranscript: text)
         meta.updateValue(names.metaValue, forKey: SpeakerNames.metaKey)
         let isNewMeeting = SessionManager.readMeta(session)["transcription_meta"] == nil
-        try SessionManager.commitResult(.transcription, in: session, files: files, meta: meta)
+        let pending = Self.separationToFollow(
+            text: text, segments: segments, session: session, config: config, names: names,
+        ).map { pending in
+            var pending = pending
+            pending.summarize = summarize
+            pending.promptProfile = promptProfile
+            return pending
+        }
+        var sideFiles: [String: String] = [:]
+        if let pending {
+            sideFiles[PendingSpeakerSeparation.fileName] = try pending.encoded()
+        } else {
+            // An old file must not separate this transcript at the next start.
+            PendingSpeakerSeparation.remove(from: session)
+        }
+        try SessionManager.commitResult(.transcription, in: session, files: files, meta: meta, sideFiles: sideFiles)
         recordUsage(usage, stage: .transcription, isNewMeeting: isNewMeeting, config: config)
         for line in SubtitleExporter.export(
             transcript: names.apply(to: text),
@@ -69,6 +91,7 @@ extension PipelineRunner {
         ) {
             appendSessionLog(session, line)
         }
+        return pending
     }
 
     /// Stream summary deltas from the LLM, mirroring them into the job's

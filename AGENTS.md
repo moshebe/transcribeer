@@ -124,6 +124,8 @@ Log errors with `.localizedDescription`, not the full `error` object.
 
 - `enum AppState: Equatable` — single source of truth for pipeline state, with computed `isRecording`/`isBusy`/`statusText`
 - Session metadata on disk is the canonical store; `Session`/`SessionDetail` are views over it
+- Mic speaker separation is a second step: `TranscriptionService.transcribe` always labels with it off, the pipeline
+  saves the transcript with `pending-speakers.json`, then separates in place (`PipelineRunner+Separation.swift`)
 - `ConfigManager.load()`/`save()` — TOML round-trip, called explicitly after mutations
 
 ## Testing

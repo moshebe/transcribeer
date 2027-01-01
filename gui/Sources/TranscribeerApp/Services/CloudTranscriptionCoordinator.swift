@@ -4,7 +4,7 @@ import TranscribeerCore
 /// Stateless helpers that orchestrate cloud transcription for a session
 /// directory: per-source API calls, silence checks, and merging mic + sys
 /// streams using the same timing/labelling rules the local path uses
-/// (`DualSourceTranscriber.labelAndMerge`, with the local mic diarizer).
+/// (`DualSourceTranscriber.labelAndMerge`).
 ///
 /// Lives outside `TranscriptionService` so the @MainActor-bound class body
 /// stays focused on UI-facing state and stays under the file/type length
@@ -55,21 +55,15 @@ enum CloudTranscriptionCoordinator {
                 probeSeconds: 0
             )
         }
-        // Runs after the paid transcription: a diarization error keeps the text.
+        // The pipeline separates the microphone voices after it saved the text.
         return try await DualSourceTranscriber.labelAndMerge(
             micSegments: mic,
             sysSegments: sys,
             micURL: cfg.micURL,
             timing: cfg.timing,
             options: cfg.speakers,
-            diarize: diarize,
             onSeparationStage: cfg.onSeparationStage
         )
-    }
-
-    /// Local speaker separation for the microphone track. Only tests change it.
-    nonisolated(unsafe) static var diarize: DualSourceTranscriber.Diarizer = { audioURL, numSpeakers in
-        try await DiarizationService.diarize(audioURL: audioURL, numSpeakers: numSpeakers)
     }
 
     /// Single-file legacy path: tag every segment with the generic "Speaker"

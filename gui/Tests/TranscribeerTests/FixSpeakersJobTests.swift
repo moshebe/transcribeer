@@ -32,14 +32,11 @@ struct FixSpeakersJobTests {
         return session
     }
 
-    static func withDiarizer<T>(
-        _ voices: [(Double, Double, String)],
-        _ body: () async throws -> T,
-    ) async rethrows -> T {
-        let original = PipelineRunner.speakerFixDiarize
-        defer { PipelineRunner.speakerFixDiarize = original }
-        PipelineRunner.speakerFixDiarize = { _, _ in voices.map { DiarSegment(start: $0.0, end: $0.1, speaker: $0.2) } }
-        return try await body()
+    /// A runner whose diarizer finds `voices`.
+    static func runner(_ voices: [(Double, Double, String)]) -> PipelineRunner {
+        let runner = PipelineRunner()
+        runner.speakerDiarize = { _, _ in voices.map { DiarSegment(start: $0.0, end: $0.1, speaker: $0.2) } }
+        return runner
     }
 
     static func speakers(_ session: URL) throws -> [String] {
@@ -53,11 +50,9 @@ struct FixSpeakersJobTests {
         defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
         var config = AppConfig()
         config.integrations.exportFormats = ["srt"]
-        let runner = PipelineRunner()
+        let runner = Self.runner([(0, 5, "Speaker 0"), (5, 15, "Speaker 1"), (15, 20, "Speaker 0")])
 
-        let result = try await Self.withDiarizer([(0, 5, "Speaker 0"), (5, 15, "Speaker 1"), (15, 20, "Speaker 0")]) {
-            await runner.fixSpeakers(session, config: config)
-        }
+        let result = await runner.fixSpeakers(session, config: config)
 
         #expect(result.ok, "\(result.error)")
         #expect(try Self.speakers(session) == ["Speaker 0", "Speaker 1", "Speaker 0"])
@@ -85,9 +80,8 @@ struct FixSpeakersJobTests {
             to: session.appendingPathComponent(SessionSegments.fileName), atomically: true, encoding: .utf8,
         )
 
-        let result = try await Self.withDiarizer([(0, 5, "Speaker 0"), (5, 10, "Speaker 1")]) {
-            await PipelineRunner().fixSpeakers(session, config: AppConfig())
-        }
+        let runner = Self.runner([(0, 5, "Speaker 0"), (5, 10, "Speaker 1")])
+        let result = await runner.fixSpeakers(session, config: AppConfig())
 
         #expect(result.ok, "\(result.error)")
         #expect(try Self.speakers(session) == ["Speaker 0", "Speaker 1"])
@@ -103,9 +97,8 @@ struct FixSpeakersJobTests {
         defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
         SessionManager.setSpeakerNames(session, SpeakerNames(["You": "Alex", "Them": "Dana"]))
 
-        let result = try await Self.withDiarizer([(0, 5, "Speaker 0"), (5, 10, "Speaker 1")]) {
-            await PipelineRunner().fixSpeakers(session, config: AppConfig())
-        }
+        let runner = Self.runner([(0, 5, "Speaker 0"), (5, 10, "Speaker 1")])
+        let result = await runner.fixSpeakers(session, config: AppConfig())
 
         #expect(result.ok, "\(result.error)")
         #expect(SessionManager.speakerNames(session).byLabel == ["Them": "Dana"])
@@ -116,9 +109,7 @@ struct FixSpeakersJobTests {
         let session = try Self.makeSession()
         defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
 
-        let result = try await Self.withDiarizer([]) {
-            await PipelineRunner().fixSpeakers(session, config: AppConfig())
-        }
+        let result = await Self.runner([]).fixSpeakers(session, config: AppConfig())
 
         #expect(!result.ok)
         #expect(try Self.speakers(session) == ["You", "You"])
@@ -141,13 +132,11 @@ struct FixSpeakersJobTests {
     func stopKeepsTranscript() async throws {
         let session = try Self.makeSession()
         defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let original = PipelineRunner.speakerFixDiarize
-        defer { PipelineRunner.speakerFixDiarize = original }
-        PipelineRunner.speakerFixDiarize = { _, _ in
+        let runner = PipelineRunner()
+        runner.speakerDiarize = { _, _ in
             try await Task.sleep(for: .seconds(30))
             return [DiarSegment(start: 0, end: 20, speaker: "Speaker 0")]
         }
-        let runner = PipelineRunner()
         let work = Task { await runner.fixSpeakers(session, config: AppConfig()) }
         for _ in 0..<6_000 where !runner.isFixingSpeakers(session) {
             try await Task.sleep(for: .milliseconds(10))
