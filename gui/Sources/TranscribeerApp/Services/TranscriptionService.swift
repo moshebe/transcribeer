@@ -72,6 +72,11 @@ final class TranscriptionService {
     /// rearmed at the end of every successful transcription.
     var idleUnloadTimer: Task<Void, Never>?
 
+    /// Transcriptions on this Mac that run now. A cloud job can end, and arm
+    /// the idle timer, while a local job runs and uses the loaded model, so
+    /// the timer does not unload while this is above zero.
+    var localTranscriptions = 0
+
     /// Optional resource governor injected at app-root level. When nil,
     /// `TranscriptionBudget.standard` is used as a fallback.
     var resourceGovernor: ResourceGovernor?
@@ -242,6 +247,12 @@ final class TranscriptionService {
     func transcribe(session: URL, config: AppConfig, run: TranscriptionRun) async throws -> String {
         let timing = try readTiming(from: session)
         let backend = TranscriptionBackend.from(config.transcriptionBackend)
+        if backend.isLocal {
+            localTranscriptions += 1
+        }
+        defer {
+            if backend.isLocal { localTranscriptions -= 1 }
+        }
         switch backend {
         case .whisperkit:
             return try await transcribeLocal(session: session, config: config, timing: timing, run: run)
@@ -395,9 +406,20 @@ extension TranscriptionService {
             }
             guard !Task.isCancelled else { return }
             Task { @MainActor [weak self] in
-                await self?.unloadModel()
+                await self?.idleTimerFired(minutes: minutes)
             }
         }
+    }
+
+    /// Unloads the model, unless a local transcription runs: then the
+    /// countdown starts again, so the model is not taken away from that run
+    /// and is still unloaded after it.
+    func idleTimerFired(minutes: Int) async {
+        guard localTranscriptions == 0 else {
+            armIdleTimer(minutes: minutes)
+            return
+        }
+        await unloadModel()
     }
 
     /// Cancel the pending idle-unload timer.
