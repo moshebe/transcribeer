@@ -25,7 +25,7 @@ extension PipelineE2ETests {
         #expect(lines.first?.text == Self.segmentText)
     }
 
-    @Test("Cloud, mic diarization on: the mic track gets the local diarizer's labels")
+    @Test("Cloud call, mic diarization on, two voices at the mic: the local diarizer's labels")
     func cloudMicDiarization() async throws {
         var mock = try await MockCloud()
         defer { mock.stop() }
@@ -38,7 +38,11 @@ extension PipelineE2ETests {
         defer { CloudTranscriptionCoordinator.diarize = original }
         CloudTranscriptionCoordinator.diarize = { url, count in
             calls.withLock { $0.append((file: url.lastPathComponent, count: count)) }
-            return [DiarSegment(start: 0, end: 10, speaker: "Speaker 1")]
+            // The mock's segment is 0.5–3 s: "Speaker 1" holds it, "Speaker 0" speaks later.
+            return [
+                DiarSegment(start: 0, end: 5, speaker: "Speaker 1"),
+                DiarSegment(start: 5, end: 10, speaker: "Speaker 0"),
+            ]
         }
 
         let result = await PipelineRunner().transcribeSession(session, config: mock.config)
@@ -50,7 +54,24 @@ extension PipelineE2ETests {
         #expect(try Self.transcriptLines(session).map(\.speaker).sorted() == ["Speaker 1", "Them"])
     }
 
-    @Test("Cloud, mic diarization fails: the paid transcript is kept with a neutral label")
+    @Test("Cloud call, mic diarization on, one voice at the mic: You and Them as before")
+    func cloudSingleVoiceCallKeepsYou() async throws {
+        var mock = try await MockCloud()
+        defer { mock.stop() }
+        mock.config.audio.diarizeMicMultiuser = true
+        let session = try Self.makeSession(from: "en_two_source_call")
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+        let original = CloudTranscriptionCoordinator.diarize
+        defer { CloudTranscriptionCoordinator.diarize = original }
+        CloudTranscriptionCoordinator.diarize = { _, _ in [DiarSegment(start: 0, end: 10, speaker: "Speaker 0")] }
+
+        let result = await PipelineRunner().transcribeSession(session, config: mock.config)
+
+        #expect(result.ok, "\(result.error)")
+        #expect(try Self.transcriptLines(session).map(\.speaker) == ["You", "Them"])
+    }
+
+    @Test("Cloud call, mic diarization fails: the paid transcript is kept, labelled as with the setting off")
     func cloudDiarizationFailureKeepsTranscript() async throws {
         var mock = try await MockCloud()
         defer { mock.stop() }
@@ -65,7 +86,7 @@ extension PipelineE2ETests {
 
         #expect(result.ok, "\(result.error)")
         let lines = try Self.transcriptLines(session)
-        #expect(lines.map(\.speaker).sorted() == [DualSourceTranscriber.neutralLabel, "Them"])
+        #expect(lines.map(\.speaker) == ["You", "Them"])
         #expect(lines.allSatisfy { $0.text == Self.segmentText })
     }
 

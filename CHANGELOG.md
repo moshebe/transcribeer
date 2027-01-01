@@ -22,12 +22,12 @@ Changed:
 - New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
 
 Fixed:
-- Microphone speech is no longer always labelled "You". The rules are now the same for every transcription backend (on-device and cloud):
-  - A call (speech on the meeting audio): the microphone is "You" and the meeting audio is "Them", as before.
-  - A meeting in a room, or a recording with no speech on the meeting audio: the microphone can hold several people, so its lines are labelled "Speaker".
-  - With "Run diarization on mic when multiple speakers share it" on (Settings → Audio → Advanced, `diarize_mic_multiuser`), the cloud, TinyASR and SpeechAnalyzer backends now also separate the voices on the microphone on this Mac and label them "Speaker 0", "Speaker 1", and so on. Before, only the WhisperKit backend did this.
-  - If the speaker separation fails, the transcript is kept and its microphone lines are labelled "Speaker". Before, the WhisperKit backend lost the transcript.
-- Existing transcripts keep their labels. To correct one, transcribe it again.
+- Microphone speech is no longer always labelled "You". Every backend, on this Mac or in the cloud, now uses the same rules:
+  - In a call (speech on the meeting audio), the microphone is "You" and the meeting audio is "Them", as before.
+  - In a meeting in a room (no speech on the meeting audio), microphone lines are labelled "Speaker".
+  - With "Run diarization on mic when multiple speakers share it" on, the voices on the microphone are separated on this Mac as "Speaker 0", "Speaker 1", and so on. In a call with only you at the microphone, your lines stay "You". Before, only the WhisperKit backend used this setting.
+  - If the separation fails, the transcript is kept with the labels above. Before, the WhisperKit backend lost the transcript.
+  - Existing transcripts keep their labels. To correct one, transcribe it again.
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.
 - A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost. A `meta.json` that cannot be read or copied is not written over.
 - Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.

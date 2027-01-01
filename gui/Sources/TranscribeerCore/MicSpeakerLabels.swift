@@ -8,16 +8,14 @@ private let logger = Logger(subsystem: "com.transcribeer", category: "MicSpeaker
 /// One set of labelling rules for every backend that returns segment times
 /// (WhisperKit, TinyASR, SpeechAnalyzer and the cloud backends).
 ///
-/// Rules for the microphone segments:
-/// - `diarizeMic` on: the local diarizer separates the voices on the
-///   microphone track, and each segment gets its label (`Speaker 0`, …).
-///   If the diarizer fails or finds no speaker, the text stays and every
-///   microphone segment gets `neutralLabel`.
-/// - `diarizeMic` off, and the system audio has speech: a call. The
-///   microphone is the user, so its segments get `selfLabel`.
-/// - `diarizeMic` off, and the system audio has no speech (a meeting in a
-///   room, or a recording with no system track): the microphone can hold
-///   any number of people, so its segments get `neutralLabel`.
+/// Rules for the microphone segments. A call is a session with speech on
+/// the system audio; a room is one without.
+/// - Call: `selfLabel`. With `diarizeMic` on and two or more real voices at
+///   the microphone (`isSingleVoice`), the diarizer's labels (`Speaker 0`, …).
+/// - Room: `neutralLabel`. With `diarizeMic` on, the diarizer's labels,
+///   also for one voice: the user may not be the one who speaks.
+/// - A diarizer that fails or finds no speaker gives the labels of
+///   `diarizeMic` off. The text always stays.
 ///
 /// System audio segments always get `otherLabel`.
 extension DualSourceTranscriber {
@@ -96,6 +94,14 @@ extension DualSourceTranscriber {
         }
     }
 
+    /// Largest share of the microphone speech time that all voices other than
+    /// the main one may hold together, and the microphone still counts as one
+    /// voice. The diarizer makes small clusters from noise, echo and coughs: in
+    /// a real 58-minute room recording, the 7 smallest of 9 clusters held 8% of
+    /// the speech together. At 10%, a second person who speaks more than about
+    /// 1 minute in each 10 minutes of speech counts as a real voice.
+    static let singleVoiceMaxRestShare = 0.10
+
     /// Microphone segments with their speaker label, times not shifted.
     static func labelMic(
         _ segments: [TranscriptSegment],
@@ -106,47 +112,58 @@ extension DualSourceTranscriber {
     ) async throws -> [LabeledSegment] {
         guard !segments.isEmpty else { return [] }
 
-        if options.diarizeMic, let micURL {
-            let diarized = try await diarizedMic(
-                segments,
-                micURL: micURL,
-                options: options,
-                diarize: diarize ?? diarizeFunc
-            )
-            return diarized ?? segments.map { labeled($0, neutralLabel) }
+        if options.diarizeMic, let micURL,
+           let diarSegments = try await diarizeMic(micURL, options: options, diarize: diarize ?? diarizeFunc) {
+            // In a call, one voice at the microphone is the user.
+            if !(sysHasSpeech && isSingleVoice(diarSegments)) {
+                return TranscriptFormatter.assignSpeakers(whisperSegments: segments, diarSegments: diarSegments)
+            }
         }
 
         let label = sysHasSpeech ? options.selfLabel : neutralLabel
         return segments.map { labeled($0, label) }
     }
 
-    /// `nil` when the diarizer fails or finds no speaker.
-    private static func diarizedMic(
-        _ segments: [TranscriptSegment],
-        micURL: URL,
+    /// `true` when one voice holds all but `singleVoiceMaxRestShare` of the speech time.
+    static func isSingleVoice(_ diarSegments: [DiarSegment]) -> Bool {
+        var seconds: [String: Double] = [:]
+        for seg in diarSegments {
+            seconds[seg.speaker, default: 0] += max(0, seg.end - seg.start)
+        }
+        let total = seconds.values.reduce(0, +)
+        guard total > 0, let main = seconds.values.max() else { return true }
+        return (total - main) / total <= singleVoiceMaxRestShare
+    }
+
+    /// The diarizer's segments, or `nil` when it fails or finds no speaker.
+    /// Then the caller labels as with diarization off; only the log says so.
+    private static func diarizeMic(
+        _ micURL: URL,
         options: SpeakerOptions,
         diarize: Diarizer
-    ) async throws -> [LabeledSegment]? {
+    ) async throws -> [DiarSegment]? {
         let diarSegments: [DiarSegment]
         do {
             diarSegments = try await diarize(micURL, options.numSpeakers)
         } catch {
             if error is CancellationError || Task.isCancelled { throw CancellationError() }
             logger.error(
-                "mic diarization failed, using a neutral label: \(error.localizedDescription, privacy: .private)"
+                "mic diarization failed, speakers not separated: \(error.localizedDescription, privacy: .private)"
             )
             return nil
         }
         guard !diarSegments.isEmpty else {
-            logger.warning("mic diarization found no speaker, using a neutral label")
+            logger.warning("mic diarization found no speaker, speakers not separated")
             return nil
         }
-        let labeled = TranscriptFormatter.assignSpeakers(whisperSegments: segments, diarSegments: diarSegments)
-        let speakers = Set(labeled.map(\.speaker)).count
+        let speakers = Set(diarSegments.map(\.speaker)).count
         logger.info(
-            "mic diarization segments=\(labeled.count, privacy: .public) speakers=\(speakers, privacy: .public)"
+            """
+            mic diarization segments=\(diarSegments.count, privacy: .public) \
+            speakers=\(speakers, privacy: .public) singleVoice=\(isSingleVoice(diarSegments), privacy: .public)
+            """
         )
-        return labeled
+        return diarSegments
     }
 
     private static func labeled(_ seg: TranscriptSegment, _ speaker: String) -> LabeledSegment {

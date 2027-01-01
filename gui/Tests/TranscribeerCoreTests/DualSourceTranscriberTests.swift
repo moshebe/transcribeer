@@ -237,9 +237,13 @@ struct DualSourceTranscriberTests {
         #expect(result.segments[0].speaker == "Speaker 1")
         #expect(result.segments[1].speaker == "Speaker 2")
 
-        // 3. Interleave with sys — diarized mic + sys together.
+        // 3. Interleave with sys — diarized mic + sys together. Two real
+        // voices at the mic, so the diarizer's labels stay in a call.
         DualSourceTranscriber.diarizeFunc = { _, _ in
-            [DiarSegment(start: 0, end: 2, speaker: "Alice")]
+            [
+                DiarSegment(start: 0, end: 2, speaker: "Alice"),
+                DiarSegment(start: 2, end: 4, speaker: "Bob"),
+            ]
         }
         DualSourceTranscriber.transcribeChunkFunc = { url, _, _, _, _, _, _ in
             if url.path.contains("mic") {

@@ -2,9 +2,10 @@ import Foundation
 import Testing
 @testable import TranscribeerCore
 
-/// Speaker labels for the microphone track: "You" only for a call, the
-/// diarizer's labels when mic diarization is on, and a neutral label when
-/// the app cannot tell who spoke. A diarization error never loses the text.
+/// Speaker labels for the microphone track: "You" for a call with one voice
+/// at the microphone, the diarizer's labels for several voices or a room
+/// with mic diarization on, and a neutral label for a room without it.
+/// A diarization error never loses the text.
 struct MicSpeakerLabelTests {
     private static let micURL = URL(fileURLWithPath: "/tmp/mic.caf")
     private static let sysURL = URL(fileURLWithPath: "/tmp/sys.caf")
@@ -31,16 +32,24 @@ struct MicSpeakerLabelTests {
         #expect(result.map(\.speaker) == ["You", "Them", "You"])
     }
 
-    @Test("A diarization error keeps the transcript with a neutral label")
+    @Test("A call with a diarization error keeps the transcript, labelled as with the setting off")
     func diarizationErrorKeepsText() async throws {
         let result = try await transcribeDual(sys: Self.sysURL, diarizeMic: true) { _, _ in
             throw DiarizerBroke()
         }
         #expect(result.map(\.text) == ["hello", "hi", "world"])
-        #expect(result.map(\.speaker) == ["Speaker", "Them", "Speaker"])
+        #expect(result.map(\.speaker) == ["You", "Them", "You"])
     }
 
-    @Test("A diarizer that finds no speaker keeps the transcript with a neutral label")
+    @Test("A room with a diarization error keeps the transcript with the neutral label")
+    func roomDiarizationErrorIsNeutral() async throws {
+        let result = try await transcribeDual(sys: nil, diarizeMic: true) { _, _ in
+            throw DiarizerBroke()
+        }
+        #expect(result.map(\.speaker) == ["Speaker", "Speaker"])
+    }
+
+    @Test("A room where the diarizer finds no speaker keeps the transcript with the neutral label")
     func emptyDiarizationKeepsText() async throws {
         let result = try await transcribeDual(sys: nil, diarizeMic: true) { _, _ in [] }
         #expect(result.map(\.speaker) == ["Speaker", "Speaker"])
@@ -48,7 +57,7 @@ struct MicSpeakerLabelTests {
 
     // MARK: - Shared rules (labelAndMerge)
 
-    @Test("Diarization on: each mic segment gets the diarizer's label, system stays Them")
+    @Test("A call with two real voices at the mic: the diarizer's labels, system stays Them")
     func diarizedLabels() async throws {
         var calledURL: URL?
         let result = try await DualSourceTranscriber.labelAndMerge(
@@ -67,6 +76,46 @@ struct MicSpeakerLabelTests {
         }
         #expect(calledURL == Self.micURL)
         #expect(result.map(\.speaker) == ["Speaker 0", "Them", "Speaker 1"])
+    }
+
+    @Test(
+        "A call: one main voice with small rests is You; more than 10% for the rests keeps the diarizer's labels",
+        arguments: [
+            (restSeconds: 9.0, expected: ["You", "Them", "You"]),
+            (restSeconds: 11.0, expected: ["Speaker 0", "Them", "Speaker 1"]),
+        ]
+    )
+    func singleVoiceLimit(restSeconds: Double, expected: [String]) async throws {
+        // 100 s of speech: "Speaker 0" holds 100 - rest, two noise clusters share the rest.
+        let diar = [
+            DiarSegment(start: 0, end: 1, speaker: "Speaker 0"),
+            DiarSegment(start: 1, end: 1 + restSeconds / 2, speaker: "Speaker 1"),
+            DiarSegment(start: 20, end: 20 + restSeconds / 2, speaker: "Speaker 1"),
+            DiarSegment(start: 40, end: 139 - restSeconds, speaker: "Speaker 0"),
+        ]
+        let result = try await DualSourceTranscriber.labelAndMerge(
+            micSegments: [
+                TranscriptSegment(start: 0, end: 0.8, text: "a"),
+                TranscriptSegment(start: 1.2, end: 2, text: "b"),
+            ],
+            sysSegments: [TranscriptSegment(start: 1, end: 1.1, text: "c")],
+            micURL: Self.micURL,
+            timing: .init(micStartEpoch: 0, sysStartEpoch: 0),
+            options: .init(selfLabel: "You", otherLabel: "Them", diarizeMic: true)
+        ) { _, _ in diar }
+        #expect(result.map(\.speaker) == expected)
+    }
+
+    @Test("A room with one voice keeps the diarizer's label: the user may not be the speaker")
+    func roomSingleVoiceKeepsDiarizerLabel() async throws {
+        let result = try await DualSourceTranscriber.labelAndMerge(
+            micSegments: Self.micSegments,
+            sysSegments: nil,
+            micURL: Self.micURL,
+            timing: .init(micStartEpoch: 0, sysStartEpoch: nil),
+            options: .init(selfLabel: "You", otherLabel: "Them", diarizeMic: true)
+        ) { _, _ in [DiarSegment(start: 0, end: 3, speaker: "Speaker 0")] }
+        #expect(result.map(\.speaker) == ["Speaker 0", "Speaker 0"])
     }
 
     @Test("Diarization off: the diarizer is not called")
