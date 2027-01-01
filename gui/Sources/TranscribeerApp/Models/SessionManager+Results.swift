@@ -127,6 +127,7 @@ extension SessionManager {
         meta: [String: Any?],
         fileOps: SessionFileOps = .live,
     ) throws {
+        preserveDamagedMeta(dir)
         let fm = FileManager.default
         let current = readMeta(dir)
         var updated = current
@@ -177,6 +178,7 @@ extension SessionManager {
     /// second restore undoes the first. All or nothing, like `commitResult`.
     static func restorePrevious(_ stage: PipelineStage, in dir: URL, fileOps: SessionFileOps = .live) throws {
         guard hasPrevious(stage, in: dir) else { throw SessionResultError.noPreviousVersion }
+        preserveDamagedMeta(dir)
         let previous = previousDir(dir)
         var data = readMeta(dir)
         let stored = readStageMeta(stage, in: dir)
@@ -246,6 +248,7 @@ extension SessionManager {
     // MARK: Helpers
 
     private static func saveMeta(_ dir: URL, _ data: [String: Any]) {
+        preserveDamagedMeta(dir)
         do {
             try SessionFileOps.live.write(serializedMeta(data), dir.appendingPathComponent("meta.json"))
         } catch {

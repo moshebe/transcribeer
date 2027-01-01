@@ -5,6 +5,7 @@ All notable changes are documented here.
 ## Unreleased
 
 Fixed:
+- A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost.
 - Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.
 - A free-space reading of 0 on a healthy disk no longer stops a recording. The app checks it against the plain free-space value.
 - A recording now stops with a notification when its audio cannot be saved for about 5 seconds, for example when the sessions drive is removed. Audio saved before that is kept. Before, the audio was lost with no warning.
