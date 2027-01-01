@@ -29,11 +29,16 @@ extension SessionManager {
     ///   meeting: then `description.txt` is written only when it is missing.
     /// - The outline is written only when `transcript.txt` on disk still has
     ///   the outline's hash.
+    /// - An outline the user edited on disk stays, unless
+    ///   `replacesEditedOutline` (the user confirmed "Make a New Outline…").
+    ///   Then the edited outline goes to `previous/outline-replaced.json`, in
+    ///   the same step, for "Restore Previous Outline".
     @discardableResult
     static func saveOutline(
         _ result: SessionOutlineWriter.Result,
         in dir: URL,
         summaryCompletedAt: Date?,
+        replacesEditedOutline: Bool = false,
         fileOps: SessionFileOps = .live,
     ) throws -> OutlineSave {
         var meta = readMeta(dir)
@@ -47,6 +52,8 @@ extension SessionManager {
         }
         let transcript = try? Data(contentsOf: dir.appendingPathComponent(SessionFiles.transcriptFile))
         save.outline = transcript.map(SessionOutline.sha256) == result.outline.transcriptSHA256
+        let edited = hasEditedOutline(dir)
+        if edited, !replacesEditedOutline { save.outline = false }
         guard save.outline || save.description else { return save }
 
         try requireMetaSafeToWrite(dir)
@@ -55,9 +62,17 @@ extension SessionManager {
         }
         let metaData = try serializedMeta(meta)
         let outlineData = try result.outline.jsonData()
+        let outlineURL = dir.appendingPathComponent(SessionOutline.fileName)
         try SessionFileTransaction.run(in: dir, ops: fileOps) { txn in
+            if save.outline, edited {
+                let previous = previousDir(dir)
+                try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: true)
+                let replaced = replacedOutlineURL(dir)
+                try txn.moveIfPresent(replaced, to: txn.work.appendingPathComponent("old-replaced"))
+                try txn.move(outlineURL, to: replaced)
+            }
             if save.outline {
-                try txn.overwrite(dir.appendingPathComponent(SessionOutline.fileName), with: outlineData)
+                try txn.overwrite(outlineURL, with: outlineData)
                 try txn.overwrite(dir.appendingPathComponent("meta.json"), with: metaData)
             }
             if save.description, let description = result.description {
@@ -83,12 +98,5 @@ extension SessionManager {
     /// True when the summary on disk is the one saved at `date`.
     static func isSummary(completedAt date: Date, in meta: [String: Any]) -> Bool {
         summaryCompletedAt(in: meta) == isoFormatter.string(from: date)
-    }
-
-    /// The outline of `dir` when it matches `transcript.txt` on disk, as
-    /// text. A new summary keeps it: it belongs to the transcript.
-    static func freshOutlineText(_ dir: URL) -> String? {
-        guard let loaded = SessionOutline.load(folder: dir), loaded.status == .fresh else { return nil }
-        return try? String(contentsOf: dir.appendingPathComponent(SessionOutline.fileName), encoding: .utf8)
     }
 }

@@ -81,6 +81,12 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   `streamSummarize` and `SummaryRetry`, with the description only, never a meeting. The reply is a `Name:` line
   and the prompt; `parse` is lenient. `PromptProfileDraft` holds the state and writes nothing before Create.
   Its runs are the usage stage `profile`: a new `UsageRecord.Stage` needs a case in every switch on it.
+- Outline edits: the user edits the outline on the page (done, text, add, delete, ⌘Z). The file stays `version` 1
+  with optional `edited_at`, `done` and `untimed` (an added item writes `start_seconds: 0`, so old readers keep it).
+  An edited outline is never replaced by itself: a new summary, a summary restore or edit keep it
+  (`keptOutlineText`), the outline step after a summary skips its AI call, and "Make Outlines…" skips it. Only
+  "Make a New Outline…" on the page replaces it, after a confirm; the edit goes to `previous/outline-replaced.json`
+  for "Restore Previous Outline". Each save checks `created_at` against the outline on disk (`editOutline`).
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions

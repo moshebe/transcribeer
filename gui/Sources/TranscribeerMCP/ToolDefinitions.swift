@@ -113,7 +113,9 @@ extension MeetingTools {
         as the user edited them, organizer, location and the agenda from the invitation, which other people \
         wrote), the user's notes and the summary \
         (Markdown, null when there is none), and the outline (null when there is none): topics, decisions \
-        and action_items, each with start_seconds and timestamp, and keywords. An outline with stale: true \
+        and action_items, each with start_seconds and timestamp, and keywords. An item the user added by \
+        hand has no start_seconds or timestamp. Each action item has done: true when the user checked it \
+        off. edited_at is set when the user changed the outline. An outline with stale: true \
         was made from an older transcript, so check the transcript. \
         The transcript is left out unless include_transcript is true. \
         The transcript comes in pages of transcript_max_chars characters, one line per turn as \
@@ -170,12 +172,16 @@ extension MeetingTools {
         "title": "List action items",
         "description": """
         List the action items from the outlines of the user's meetings: newest meeting first, then in \
-        time order. Each item has text, owner and due when the meeting said them (due is the spoken \
-        words, such as "before Friday", not a date), start_seconds and timestamp in the recording, and \
-        meeting_id, meeting_title and meeting_start. stale: true means the transcript changed after the \
-        outline was made. Meetings with no outline have no items here; meetings_without_outline counts \
-        them, and search_meetings or get_meeting still read them. Filter by meeting start date, by owner \
-        (part of the name, without case and accents), by people and by tags.
+        time order. By default only open items: the ones the user has not checked off. Use status "done" \
+        for the checked-off items, or "all" for both. Each item has text, done (true when the user \
+        checked it off), owner and due when the meeting said them or the user typed them (due is the \
+        spoken words, such as "before Friday", not a date), start_seconds and timestamp in the \
+        recording, and meeting_id, meeting_title and meeting_start. An item the user added by hand has \
+        no start_seconds or timestamp, and comes last in its meeting. stale: true means the transcript \
+        changed after the outline was made. Meetings with no outline have no items here; \
+        meetings_without_outline counts them, and search_meetings or get_meeting still read them. \
+        Filter by meeting start date, by owner (part of the name, without case and accents), by \
+        status, by people and by tags.
         """,
         "inputSchema": [
             "type": "object",
@@ -185,6 +191,12 @@ extension MeetingTools {
                 "owner": [
                     "type": "string",
                     "description": "Only items with this owner: part of the name, without case and accents.",
+                ],
+                "status": [
+                    "type": "string",
+                    "enum": ["open", "done", "all"],
+                    "default": "open",
+                    "description": "open: items the user has not checked off. done: checked-off items. all: both.",
                 ],
                 "people": peopleProperty,
                 "tags": tagsProperty,

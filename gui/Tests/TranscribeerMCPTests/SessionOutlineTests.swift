@@ -180,7 +180,7 @@ struct SessionOutlineTests {
         #expect(loaded.outline.actionItems.last?.startSeconds == 6005)
         let end = try #require(TranscriptParser.parse(store.transcript(of: record) ?? "").map(\.end).max())
         let times = loaded.outline.topics.map(\.startSeconds) + loaded.outline.actionItems.map(\.startSeconds)
-        #expect(times.allSatisfy { Double($0) <= end })
+        #expect(times.allSatisfy { Double($0 ?? 0) <= end })
         // Sessions from before outlines have none.
         #expect(store.outline(of: try store.session(id: PinnedSessions.current)) == nil)
         #expect(store.outlineStatus(of: try store.session(id: PinnedSessions.python)) == .missing)

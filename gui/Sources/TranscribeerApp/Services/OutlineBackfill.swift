@@ -24,13 +24,16 @@ enum OutlineBackfill {
     static let promptTokens = 600
 
     /// Sessions with a transcript and no outline, or an outline for an
-    /// older transcript, newest first. Reads every transcript, so call it
-    /// off the main thread.
+    /// older transcript, newest first. An outline the user edited is never a
+    /// candidate: it is the user's, also when the transcript changed (the
+    /// session page offers "Make a New Outline…" for it). Reads every
+    /// transcript, so call it off the main thread.
     static func candidates(sessionsDir: String) -> [Candidate] {
         let root = URL(fileURLWithPath: (sessionsDir as NSString).expandingTildeInPath)
         let store = SessionStore(root: root)
         return store.list().compactMap { record in
-            guard record.hasTranscript, store.outlineStatus(of: record) != .fresh,
+            let outline = store.outline(of: record)
+            guard record.hasTranscript, outline?.status != .fresh, outline?.outline.isEdited != true,
                   let transcript = store.transcript(of: record),
                   !TranscriptParser.parse(transcript).isEmpty
             else { return nil }

@@ -1,9 +1,25 @@
 import SwiftUI
 import TranscribeerSessions
 
+/// What the outline panel can change, for a session page. Without it the
+/// panel is read only.
+struct OutlinePanelEditing {
+    let state: OutlineEditState
+    /// The session folder of the outline.
+    let session: URL
+    let apply: OutlineEditState.Apply
+    /// "Make a New Outline…": `nil` while one is made or when there is no
+    /// transcript.
+    var makeNewOutline: (() -> Void)?
+    /// "Restore Previous Outline": `nil` when no outline was replaced.
+    var restorePrevious: (() -> Void)?
+}
+
 /// The outline of a session under its tags: a one-line header with the
-/// counts, and, when open, the topics and action items with their times.
+/// counts, and, when open, the topics, action items and decisions.
 /// A click on a time opens the transcript there and moves the player.
+/// The check box of an action item marks it done with one click. A
+/// double-click, the pencil or the context menu edits a text in place.
 /// Suggested tags show as chips; a click adds one. An AI suggestion never
 /// becomes a tag without that click.
 struct SessionOutlinePanel: View {
@@ -12,8 +28,10 @@ struct SessionOutlinePanel: View {
     let suggestedTags: [String]
     let onSeek: (Int) -> Void
     let onAcceptTag: (String) -> Void
+    var editing: OutlinePanelEditing?
 
     @AppStorage("sessionOutlineOpen") private var isOpen = false
+    @FocusState private var field: OutlineEditField?
 
     private var outline: SessionOutline { loaded.outline }
 
@@ -29,9 +47,14 @@ struct SessionOutlinePanel: View {
         return TextDirection.paragraphDirection(sample)
     }
 
+    private var showsCard: Bool {
+        !outline.topics.isEmpty || !outline.actionItems.isEmpty || outline.isEdited
+            || editing?.state.isEditing == true
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !outline.topics.isEmpty || !outline.actionItems.isEmpty {
+            if showsCard {
                 VStack(alignment: .leading, spacing: 10) {
                     header
                     if isOpen {
@@ -55,30 +78,47 @@ struct SessionOutlinePanel: View {
     // MARK: - Header
 
     private var header: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.15)) { isOpen.toggle() }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .flipsForRightToLeftLayoutDirection(true)
-                Text("Outline")
-                    .font(.system(size: 13, weight: .semibold))
-                Text(SessionOutlineText.counts(outline))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if loaded.isStale { staleBadge }
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { isOpen.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .flipsForRightToLeftLayoutDirection(true)
+                    Text("Outline")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(SessionOutlineText.counts(outline))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel("Outline, \(SessionOutlineText.counts(outline))")
+            .accessibilityValue(isOpen ? "Open" : "Closed")
+            .accessibilityHint(isOpen ? "Hides the topics and action items" : "Shows the topics and action items")
+            if outline.isEdited { editedBadge }
+            if loaded.isStale { staleBadge }
+            if loaded.isStale, let make = editing?.makeNewOutline {
+                Button("Make a New Outline…", action: make)
+                    .controlSize(.small)
+                    .help("Make the outline again from the current transcript")
+            }
+            if let editing { OutlineMenu(outline: outline, editing: editing, isStale: loaded.isStale, add: add) }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Outline, \(SessionOutlineText.counts(outline))")
-        .accessibilityValue(isOpen ? "Open" : "Closed")
-        .accessibilityHint(isOpen ? "Hides the topics and action items" : "Shows the topics and action items")
+    }
+
+    private var editedBadge: some View {
+        Text("Edited")
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .help("You changed this outline. A new summary keeps your changes.")
+            .accessibilityLabel("Edited by you")
     }
 
     private var staleBadge: some View {
@@ -93,40 +133,34 @@ struct SessionOutlinePanel: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !outline.topics.isEmpty {
-                section("Topics") {
+            if outline.isEmpty, editing?.state.isEditing != true { emptyDetails }
+            if shows(.topic) {
+                section(.topic) {
                     FlowLayout(spacing: 6, lineSpacing: 6) {
-                        ForEach(Array(outline.topics.enumerated()), id: \.offset) { _, topic in
-                            TopicChip(topic: topic) { onSeek(topic.startSeconds) }
+                        ForEach(Array(outline.topics.enumerated()), id: \.offset) { index, topic in
+                            topicView(topic, at: index)
                         }
+                        if isEditing(.new(.topic)) { newItemField(.topic) }
                     }
                 }
             }
-            if !outline.actionItems.isEmpty {
-                section("Action items") {
+            if shows(.actionItem) {
+                section(.actionItem) {
                     VStack(alignment: .leading, spacing: 5) {
-                        ForEach(Array(outline.actionItems.enumerated()), id: \.offset) { _, item in
-                            OutlineItemRow(
-                                systemImage: "circle",
-                                text: item.text,
-                                detail: SessionOutlineText.owner(item),
-                                seconds: item.startSeconds,
-                            ) { onSeek(item.startSeconds) }
+                        ForEach(Array(outline.actionItems.enumerated()), id: \.offset) { index, item in
+                            actionItemView(item, at: index)
                         }
+                        if isEditing(.new(.actionItem)) { newItemField(.actionItem) }
                     }
                 }
             }
-            if !outline.decisions.isEmpty {
-                section("Decisions") {
+            if shows(.decision) {
+                section(.decision) {
                     VStack(alignment: .leading, spacing: 5) {
-                        ForEach(Array(outline.decisions.enumerated()), id: \.offset) { _, decision in
-                            OutlineItemRow(
-                                systemImage: "checkmark.seal",
-                                text: decision.text,
-                                detail: nil,
-                                seconds: decision.startSeconds,
-                            ) { onSeek(decision.startSeconds) }
+                        ForEach(Array(outline.decisions.enumerated()), id: \.offset) { index, decision in
+                            decisionView(decision, at: index)
                         }
+                        if isEditing(.new(.decision)) { newItemField(.decision) }
                     }
                 }
             }
@@ -134,15 +168,170 @@ struct SessionOutlinePanel: View {
         .padding(.bottom, 2)
     }
 
-    private func section(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
+    /// An outline the user emptied: a way to add again.
+    private var emptyDetails: some View {
+        HStack(spacing: 12) {
+            Text("No items.")
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-                .accessibilityAddTraits(.isHeader)
+            if editing != nil {
+                ForEach([SessionOutline.ItemKind.actionItem, .decision, .topic], id: \.self) { kind in
+                    Button("Add \(kind.title)") { add(kind) }
+                        .buttonStyle(.link)
+                        .font(.system(size: 12))
+                }
+            }
+        }
+    }
+
+    private func shows(_ kind: SessionOutline.ItemKind) -> Bool {
+        outline.count(kind) > 0 || isEditing(.new(kind))
+    }
+
+    private func section(_ kind: SessionOutline.ItemKind, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(SessionOutlineText.sectionTitle(kind))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                    .accessibilityAddTraits(.isHeader)
+                if editing != nil, outline.canAdd(kind) {
+                    Button { add(kind) } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Add \(kind.name)")
+                    .accessibilityLabel("Add \(kind.name)")
+                }
+            }
             content()
         }
+    }
+
+    // MARK: - Items
+
+    @ViewBuilder
+    private func topicView(_ topic: SessionOutline.Topic, at index: Int) -> some View {
+        let id = SessionOutline.ItemID(.topic, index)
+        if isEditing(.item(id)) {
+            OutlineItemField(kind: .topic, state: stateForFields, field: $field, onCommit: commit, onCancel: cancel)
+        } else {
+            TopicChip(
+                topic: topic,
+                actions: actions(for: id),
+                onSeek: { topic.startSeconds.map(onSeek) },
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func actionItemView(_ item: SessionOutline.ActionItem, at index: Int) -> some View {
+        let id = SessionOutline.ItemID(.actionItem, index)
+        if isEditing(.item(id)) {
+            OutlineItemField(
+                kind: .actionItem,
+                state: stateForFields,
+                field: $field,
+                onCommit: commit,
+                onCancel: cancel,
+            )
+        } else {
+            OutlineItemRow(
+                kind: .actionItem,
+                text: item.text,
+                detail: SessionOutlineText.owner(item),
+                seconds: item.startSeconds,
+                done: item.done,
+                actions: actions(for: id),
+                onSeek: { item.startSeconds.map(onSeek) },
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func decisionView(_ decision: SessionOutline.Decision, at index: Int) -> some View {
+        let id = SessionOutline.ItemID(.decision, index)
+        if isEditing(.item(id)) {
+            OutlineItemField(kind: .decision, state: stateForFields, field: $field, onCommit: commit, onCancel: cancel)
+        } else {
+            OutlineItemRow(
+                kind: .decision,
+                text: decision.text,
+                detail: nil,
+                seconds: decision.startSeconds,
+                done: false,
+                actions: actions(for: id),
+                onSeek: { decision.startSeconds.map(onSeek) },
+            )
+        }
+    }
+
+    private func newItemField(_ kind: SessionOutline.ItemKind) -> some View {
+        OutlineItemField(kind: kind, state: stateForFields, field: $field, onCommit: commit, onCancel: cancel)
+    }
+
+    // MARK: - Editing
+
+    /// The edit state for the fields. Only read while `editing` is set.
+    private var stateForFields: OutlineEditState {
+        editing?.state ?? OutlineEditState()
+    }
+
+    private func isEditing(_ target: OutlineEditState.Target) -> Bool {
+        guard let editing else { return false }
+        return editing.state.isEditing(target, in: editing.session)
+    }
+
+    /// The actions of one item, or `nil` when the panel is read only.
+    private func actions(for item: SessionOutline.ItemID) -> OutlineItemActions? {
+        guard let editing else { return nil }
+        return OutlineItemActions(
+            edit: { begin(.item(item)) },
+            toggleDone: item.kind == .actionItem
+                ? { run(.setDone(actionItem: item.index, done: !outline.actionItems[item.index].done)) }
+                : nil,
+            delete: {
+                // An open field is saved first; a delete never shifts the item it edits.
+                let editsThis = editing.state.isEditing(.item(item), in: editing.session)
+                if editsThis { editing.state.cancel() } else { editing.state.commit() }
+                run(.delete(item))
+            },
+        )
+    }
+
+    private func add(_ kind: SessionOutline.ItemKind) {
+        isOpen = true
+        begin(.new(kind))
+    }
+
+    private func begin(_ target: OutlineEditState.Target) {
+        guard let editing else { return }
+        let current: SessionOutline.ItemText? = if case let .item(item) = target { outline.text(of: item) } else { nil }
+        editing.state.begin(
+            target,
+            current: current,
+            session: editing.session,
+            base: outline.createdAt,
+            apply: editing.apply,
+        )
+        field = .text
+    }
+
+    private func run(_ op: OutlineOp) {
+        guard let editing else { return }
+        editing.apply(op, editing.session, outline.createdAt)
+    }
+
+    private func commit() {
+        editing?.state.commit()
+        field = nil
+    }
+
+    private func cancel() {
+        editing?.state.cancel()
+        field = nil
     }
 
     // MARK: - Suggestions
@@ -177,13 +366,19 @@ struct SessionOutlinePanel: View {
 
 extension SessionOutlinePanel {
     /// The panel for a session page, or `nil` when the session has no outline.
-    init?(detail: SessionDetail, onSeek: @escaping (Int) -> Void, onAcceptTag: @escaping (String) -> Void) {
+    init?(
+        detail: SessionDetail,
+        editing: OutlinePanelEditing?,
+        onSeek: @escaping (Int) -> Void,
+        onAcceptTag: @escaping (String) -> Void,
+    ) {
         guard let loaded = detail.outline else { return nil }
         self.init(
             loaded: loaded,
             suggestedTags: Self.openSuggestions(loaded.outline, tags: detail.tags),
             onSeek: onSeek,
             onAcceptTag: onAcceptTag,
+            editing: editing,
         )
     }
 
@@ -193,19 +388,66 @@ extension SessionOutlinePanel {
     }
 }
 
+// MARK: - Menu
+
+/// The "…" menu of the header: add items, make a new outline, restore the
+/// outline that the last new one replaced.
+private struct OutlineMenu: View {
+    let outline: SessionOutline
+    let editing: OutlinePanelEditing
+    let isStale: Bool
+    let add: (SessionOutline.ItemKind) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach([SessionOutline.ItemKind.actionItem, .decision, .topic], id: \.self) { kind in
+                Button("Add \(kind.title)") { add(kind) }
+                    .disabled(!outline.canAdd(kind))
+            }
+            if editing.makeNewOutline != nil || editing.restorePrevious != nil {
+                Divider()
+            }
+            if let make = editing.makeNewOutline, outline.isEdited || isStale {
+                Button("Make a New Outline…", action: make)
+            }
+            if let restore = editing.restorePrevious {
+                Button("Restore Previous Outline", action: restore)
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Add to the outline")
+        .accessibilityLabel("Outline actions")
+    }
+}
+
 // MARK: - Text
 
 /// Strings of the outline panel, kept apart so tests can check them.
 enum SessionOutlineText {
-    /// "6 topics · 2 action items".
+    /// "6 topics · 3 action items, 1 done · 1 decision"; "No items" for an
+    /// outline the user emptied.
     static func counts(_ outline: SessionOutline) -> String {
         var parts: [String] = []
         if !outline.topics.isEmpty { parts.append(count(outline.topics.count, "topic", "topics")) }
         if !outline.actionItems.isEmpty {
-            parts.append(count(outline.actionItems.count, "action item", "action items"))
+            var items = count(outline.actionItems.count, "action item", "action items")
+            if outline.doneCount > 0 { items += ", \(outline.doneCount) done" }
+            parts.append(items)
         }
         if !outline.decisions.isEmpty { parts.append(count(outline.decisions.count, "decision", "decisions")) }
-        return parts.joined(separator: " · ")
+        return parts.isEmpty ? "No items" : parts.joined(separator: " · ")
+    }
+
+    static func sectionTitle(_ kind: SessionOutline.ItemKind) -> String {
+        switch kind {
+        case .topic: "Topics"
+        case .actionItem: "Action items"
+        case .decision: "Decisions"
+        }
     }
 
     /// "Alex Kim · before Friday", or `nil` with neither.
@@ -218,75 +460,15 @@ enum SessionOutlineText {
         TranscriptParser.formatTimestamp(Double(seconds))
     }
 
+    /// What VoiceOver reads for an item: text, owner and due, time.
+    static func accessibilityLabel(text: String, detail: String?, seconds: Int?) -> String {
+        var parts = [text]
+        if let detail { parts.append(detail) }
+        if let seconds { parts.append("at \(time(seconds))") }
+        return parts.joined(separator: ", ")
+    }
+
     private static func count(_ value: Int, _ one: String, _ many: String) -> String {
         "\(value) \(value == 1 ? one : many)"
-    }
-}
-
-// MARK: - Rows
-
-/// A topic: its time and title. The summary shows as the help text.
-private struct TopicChip: View {
-    let topic: SessionOutline.Topic
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(SessionOutlineText.time(topic.startSeconds))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(Color.accentColor)
-                    .environment(\.layoutDirection, .leftToRight)
-                DirectionalText(topic.title)
-                    .font(.system(size: 12))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .help(topic.summary ?? topic.title)
-        .accessibilityLabel("\(topic.title), at \(SessionOutlineText.time(topic.startSeconds))")
-        .accessibilityHint("Opens the transcript at this time")
-    }
-}
-
-/// An action item or a decision: an icon, the text, the owner and due
-/// date, and the time as a link.
-private struct OutlineItemRow: View {
-    let systemImage: String
-    let text: String
-    let detail: String?
-    let seconds: Int
-    let action: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: systemImage)
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                DirectionalText(text)
-                    .font(.system(size: 12.5))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let detail {
-                    DirectionalText(detail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 8)
-            Button(SessionOutlineText.time(seconds), action: action)
-                .buttonStyle(.link)
-                .font(.system(size: 11).monospacedDigit())
-                .environment(\.layoutDirection, .leftToRight)
-                .help("Open the transcript at this time")
-                .accessibilityLabel("Go to \(SessionOutlineText.time(seconds))")
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Go to time", action)
     }
 }

@@ -18,6 +18,21 @@ extension PipelineRunner {
         }
     }
 
+    /// Queue "Make a New Outline…" for one session from its page.
+    /// `replacesEdit`: the user confirmed that it replaces their edited
+    /// outline. Returns `false` when an outline job for it already waits.
+    @discardableResult
+    func enqueueNewOutline(_ session: URL, config: AppConfig, replacesEdit: Bool) -> Bool {
+        var item = QueuedSession(session: session, config: config, job: .outline)
+        item.replacesEditedOutline = replacesEdit
+        return enqueueProcessing(item)
+    }
+
+    /// True while an outline job for `session` waits or runs.
+    func hasOutlineJob(_ session: URL) -> Bool {
+        jobs.contains { $0.item.job.kind == .outline && Self.samePath($0.session, session) }
+    }
+
     /// Outline jobs queued or running.
     var outlineJobCount: Int {
         jobs.count { $0.item.job.kind == .outline }
@@ -30,6 +45,8 @@ extension PipelineRunner {
             cancel(job)
         }
     }
+
+    static let outlineEditedError = "You edited the outline while a new one was made, so your outline stays."
 
     /// Body of a queued outline job. The AI gets the transcript with the
     /// speaker names; the outline keeps the hash of `transcript.txt`.
@@ -56,7 +73,18 @@ extension PipelineRunner {
             // Counted also when it is not saved: the call is paid.
             recordUsage(result.usage, stage: .outline, isNewMeeting: false, config: config)
             try Task.checkCancellation()
-            guard try SessionManager.saveOutline(result, in: session, summaryCompletedAt: nil).outline else {
+            let replacesEdit = job.item.replacesEditedOutline
+            let saved = try SessionManager.saveOutline(
+                result,
+                in: session,
+                summaryCompletedAt: nil,
+                replacesEditedOutline: replacesEdit,
+            )
+            guard saved.outline else {
+                if !replacesEdit, SessionManager.hasEditedOutline(session) {
+                    appendSessionLog(session, "outline not saved: the user edited the outline")
+                    return CLIResult(ok: false, error: Self.outlineEditedError)
+                }
                 appendSessionLog(session, "outline not saved: the transcript changed")
                 return CLIResult(ok: false, error: "The transcript changed while the outline was made.")
             }

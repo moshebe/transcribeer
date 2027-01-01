@@ -10,9 +10,10 @@ import Foundation
 /// Fields of a line, in this order (unknown values are left out):
 /// `v`, `id`, `start`, `duration_seconds`, `title`, `tags`, `people`,
 /// `language`, `description`, `topics`, `keywords`, `action_items`,
-/// `has_transcript`, `has_summary`, `outline`. `topics` (titles), `keywords`
-/// and `action_items` (a count) come from `outline.json` and are left out
-/// without one; `outline` is `fresh`, `stale` or `missing`.
+/// `action_items_open`, `has_transcript`, `has_summary`, `outline`. `topics`
+/// (titles), `keywords`, `action_items` (a count) and `action_items_open`
+/// (the count the user has not checked off) come from `outline.json` and are
+/// left out without one; `outline` is `fresh`, `stale` or `missing`.
 public enum SessionIndex {
     public static let fileName = "index.jsonl"
     /// `v` of every line. A reader ignores a line with a higher value.
@@ -77,6 +78,7 @@ public enum SessionIndex {
             fields.append(("topics", outline.topics.map(\.title)))
             fields.append(("keywords", outline.keywords))
             fields.append(("action_items", outline.actionItems.count))
+            fields.append(("action_items_open", outline.actionItems.count - outline.doneCount))
         }
         fields.append(("has_transcript", record.hasTranscript))
         fields.append(("has_summary", record.hasSummary))

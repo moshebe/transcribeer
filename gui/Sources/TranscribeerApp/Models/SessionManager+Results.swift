@@ -201,12 +201,12 @@ extension SessionManager {
     /// second restore undoes the first. All or nothing, like `commitResult`.
     ///
     /// The outline belongs to the transcript: a summary restore keeps an
-    /// `outline.json` that matches `transcript.txt`, with its `outline_meta`,
-    /// and the previous version keeps its own.
+    /// `outline.json` that matches `transcript.txt` or that the user edited,
+    /// with its `outline_meta`, and the previous version keeps its own.
     static func restorePrevious(_ stage: PipelineStage, in dir: URL, fileOps: SessionFileOps = .live) throws {
         guard hasPrevious(stage, in: dir) else { throw SessionResultError.noPreviousVersion }
         try requireMetaSafeToWrite(dir)
-        let keepsOutline = stage == .summarization && freshOutlineText(dir) != nil
+        let keepsOutline = stage == .summarization && keptOutlineText(dir) != nil
         let files = stage.files.filter { !keepsOutline || $0 != SessionOutline.fileName }
         let metaKeys = stage.metaKeys.filter { !keepsOutline || $0 != outlineUsageKey }
         let previous = previousDir(dir)

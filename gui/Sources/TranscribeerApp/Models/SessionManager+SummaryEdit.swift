@@ -97,14 +97,14 @@ extension SessionManager {
     /// The user's text replaces the summary on disk as a new version: the
     /// summary on disk, with its description, goes to the previous version.
     /// The text has no `summarization_meta`: no AI wrote it. An outline that
-    /// matches the transcript stays, as with a new summary.
+    /// matches the transcript or that the user edited stays, as with a new summary.
     static func commitEditedSummary(_ text: String, in dir: URL, at date: Date = Date()) throws {
         var files = [PipelineStage.summarization.resultFile: text]
         var meta: [String: Any?] = [
             "summarization_meta": nil,
             summaryEditedKey: isoFormatter.string(from: date),
         ]
-        if let outline = freshOutlineText(dir) {
+        if let outline = keptOutlineText(dir) {
             files[SessionOutline.fileName] = outline
         } else {
             meta.updateValue(nil, forKey: outlineUsageKey)

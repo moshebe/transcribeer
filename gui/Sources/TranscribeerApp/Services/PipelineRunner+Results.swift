@@ -231,15 +231,18 @@ extension PipelineRunner {
         job: ProcessingJob,
         complete: SessionOutlineWriter.Complete? = nil,
     ) async {
-        if config.outlineEnabled {
+        // The user's outline stays: no call for an outline that would not be saved.
+        let makesOutline = config.outlineEnabled && !SessionManager.hasEditedOutline(session)
+        if config.outlineEnabled, !makesOutline { appendSessionLog(session, "outline kept: the user edited it") }
+        if makesOutline {
             job.stage = .outline
             job.stageStartedAt = Date()
         }
-        job.isOutlining = true
+        job.isOutlining = makesOutline
         defer { job.isOutlining = false }
         do {
             var result: SessionOutlineWriter.Result?
-            if config.outlineEnabled {
+            if makesOutline {
                 try await checkUsageLimit(.outline, backend: config.llmBackend, config: config, session: session)
                 result = try await SessionOutlineWriter.generate(session: session, config: config, complete: complete)
                 // Counted also when it is not saved: the call is paid.
@@ -288,7 +291,7 @@ extension PipelineRunner {
     /// summary: it describes that summary. The outline belongs to the
     /// transcript, so one that matches `transcript.txt` stays until the new
     /// one comes (with its `outline_meta`); a stale one goes to the previous
-    /// version.
+    /// version. An outline the user edited always stays (`keptOutlineText`).
     ///
     /// The planned summary (`PendingSpeakerSeparation`) is removed in the same
     /// step: a quit before it is summarized again at the next start, a quit
@@ -298,7 +301,7 @@ extension PipelineRunner {
         var files = ["summary.md": summary]
         // A new summary is not the user's edit.
         var meta: [String: Any?] = ["summarization_meta": usage.dict(), SessionManager.summaryEditedKey: nil]
-        if let outline = SessionManager.freshOutlineText(session) {
+        if let outline = SessionManager.keptOutlineText(session) {
             files[SessionOutline.fileName] = outline
         } else {
             meta.updateValue(nil, forKey: SessionManager.outlineUsageKey)
