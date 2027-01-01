@@ -6,10 +6,7 @@ import Testing
 @MainActor
 struct SettingsRouterTests {
     private func makeDefaults() throws -> UserDefaults {
-        let suite = "settings-router-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        try MemoryDefaults.make()
     }
 
     @Test("Each link names its page", arguments: [

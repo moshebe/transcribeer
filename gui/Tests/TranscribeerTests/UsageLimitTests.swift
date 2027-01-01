@@ -50,7 +50,7 @@ struct UsageLimitTests {
     // MARK: - Gate
 
     private func gate(spent: Double, answer: Bool, asked: @escaping () -> Void) throws -> UsageLimitGate {
-        let defaults = try #require(UserDefaults(suiteName: "usage-limit-\(UUID().uuidString)"))
+        let defaults = try MemoryDefaults.make()
         let gate = UsageLimitGate(defaults: defaults)
         gate.spentThisMonth = { _ in spent }
         gate.now = { UsageReportTests.date("2027-01-15T12:00:00Z") }

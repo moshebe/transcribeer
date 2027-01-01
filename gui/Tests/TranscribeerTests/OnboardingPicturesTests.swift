@@ -63,10 +63,7 @@ struct OnboardingPicturesTests {
     }
 
     private func draw(_ scene: Scene, appearance: NSAppearance.Name, file: URL) async throws {
-        let suite = "onboarding-pictures-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        let state = OnboardingState(defaults: defaults)
+        let state = OnboardingState(defaults: try MemoryDefaults.make())
         state.step = scene.step
         state.selectedLanguages = scene.languages
 
@@ -104,7 +101,6 @@ struct OnboardingPicturesTests {
         )
         .environment(\.layoutDirection, scene.rightToLeft ? .rightToLeft : .leftToRight)
         try await render(root, appearance: appearance, file: file)
-        defaults.removePersistentDomain(forName: suite)
     }
 
     private func render(_ root: some View, appearance: NSAppearance.Name, file: URL) async throws {

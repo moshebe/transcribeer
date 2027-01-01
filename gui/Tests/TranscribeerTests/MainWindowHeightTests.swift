@@ -24,7 +24,7 @@ struct MainWindowHeightTests {
     func sessionPageWithAllPanels(size: CGSize) async throws {
         let sample = try TallSessionSample()
         defer { sample.remove() }
-        let defaults = try #require(UserDefaults(suiteName: "window-height-\(UUID().uuidString)"))
+        let defaults = try MemoryDefaults.make()
         defaults.set(true, forKey: "sessionOutlineOpen")
         defaults.set(true, forKey: "sessionMeetingContextOpen")
         let frames = try await layout(size: size) {

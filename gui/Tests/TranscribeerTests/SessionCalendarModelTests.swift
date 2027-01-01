@@ -52,8 +52,7 @@ struct SessionCalendarModelTests {
     }
 
     private static func defaults() -> UserDefaults {
-        let name = "calendar-model-tests-\(UUID().uuidString)"
-        return UserDefaults(suiteName: name) ?? .standard
+        (try? MemoryDefaults.make()) ?? .standard
     }
 
     private static let events = [

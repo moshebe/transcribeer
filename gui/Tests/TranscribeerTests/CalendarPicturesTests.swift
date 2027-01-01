@@ -134,7 +134,7 @@ private final class PictureSample {
 
     /// After a pick on a session the user named: the name offer and the automatic-match offer.
     func pickedPanel(showList: Bool = false) async -> AnyView {
-        let defaults = UserDefaults(suiteName: "pictures-\(UUID().uuidString)") ?? .standard
+        let defaults = (try? MemoryDefaults.make()) ?? UserDefaults.standard
         let folder = session(name: isHebrew ? "הערות שלי" : "My notes")
         let model = SessionCalendarModel(folder: folder, hooks: hooks(.authorized), defaults: defaults)
         await model.open()
