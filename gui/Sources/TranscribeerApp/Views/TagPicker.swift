@@ -32,7 +32,7 @@ struct TagPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(tagLists.count > 1 ? "Tags of \(tagLists.count) sessions" : "Tags")
+            Text(tagLists.count > 1 ? "Tags of \(tagLists.count) meetings" : "Tags")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             FlowLayout(spacing: 6, lineSpacing: 6) {

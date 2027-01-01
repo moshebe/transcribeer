@@ -34,7 +34,7 @@ enum SessionSplitter {
             let unchanged = "The meeting was not changed."
             return switch self {
             case .noAudio:
-                "Session has no audio to split."
+                "The meeting has no audio to split."
             case let .invalidTime(time, duration):
                 "Split time \(Int(time))s is outside the recording (0…\(Int(duration))s)."
             case .audioDurationUnknown:

@@ -127,7 +127,7 @@ enum SessionDetailLogic {
         case .removeFromQueue, .wait, .none:
             return Message(
                 title: isSummary ? "No summary" : "No transcript",
-                detail: "This session has no audio to transcribe.",
+                detail: "This meeting has no audio to transcribe.",
                 action: .none,
             )
         }

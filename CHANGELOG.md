@@ -36,6 +36,14 @@ Fixed:
 - "Re-transcribe" during the summary of a recording says that the meeting is still being processed, not "Already queued".
 - Opening a Settings page no longer writes the API key to the Keychain again.
 - The message at the end of a job names its meeting when another meeting is open. Before, "Summary done." could look like it was about the open one. "Queued…" no longer stays on the page of another meeting.
+- The Record button stays in the toolbar while a meeting is transcribed or summarized, so you can start the next recording.
+- The editor of a summary opens at the top. Before, the first lines were out of view.
+- A Hebrew name first in the list of people no longer moves the count to the other side.
+- Tables in a summary have lines between the rows. Before, a Hebrew table missed the line of its first column.
+- "No meeting matches" no longer covers the Queue row, and a search result starts at a full word.
+- The Window menu no longer opens an empty "Recording Action" window.
+- A plan tool that starts slowly on a busy Mac is no longer reported as "not signed in".
+- The app says "meeting" everywhere. Before, some texts said "session". AI services have their real names in Settings.
 - The preview line in the sidebar shows plain text without Markdown marks.
 - A damaged `timing.json` no longer stops a transcription.
 - Hebrew titles, tags and notes have the correct direction.

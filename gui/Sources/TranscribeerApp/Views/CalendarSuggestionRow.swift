@@ -51,7 +51,7 @@ struct CalendarSuggestionRow: View {
         )
         .opacity(suggestion.group == .declined || suggestion.group == .allDay ? 0.7 : 1)
         .accessibilityElement(children: .combine)
-        .accessibilityHint(isChosen ? "The chosen event" : "Picks this event for the session")
+        .accessibilityHint(isChosen ? "The chosen event" : "Picks this event for the meeting")
     }
 
     @ViewBuilder

@@ -182,6 +182,19 @@ struct HistorySearchServiceTests {
         }
     }
 
+    @Test("A snippet that is cut starts at a word")
+    func cutSnippetStartsAtAWord() async throws {
+        try await withSandbox { sandbox in
+            let line = "The whole team decided to wait with the new office"
+            let target = try sandbox.session("a", notes: line)
+            let hits = try await HistorySearchService().search(query: "office", in: [target])
+            let prefix = try #require(hits[target.id]?.snippet.prefix)
+            let words = prefix.dropFirst().split(separator: " ")
+            #expect(prefix.hasPrefix("\u{2026}"))
+            #expect(words.allSatisfy { line.split(separator: " ").contains($0) })
+        }
+    }
+
     // MARK: - Cache
 
     @Test

@@ -19,7 +19,7 @@ struct SessionHeaderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("Session name", text: $name)
+            TextField("Meeting title", text: $name)
                 .textFieldStyle(.plain)
                 .font(.title.weight(.semibold))
                 .onSubmit(onSubmitName)

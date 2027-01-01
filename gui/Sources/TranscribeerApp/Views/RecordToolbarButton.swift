@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The main toolbar button of the History window: Record, Stop, Cancel, or
-/// Show Queue while several meetings process.
+/// The main toolbar button of the History window: Record or Stop. While a
+/// meeting processes, Cancel (or Show Queue for several) is next to Record:
+/// the next meeting can start before the last one is ready.
 struct RecordToolbarButton: View {
     let runner: PipelineRunner
     let config: AppConfig
@@ -13,15 +14,7 @@ struct RecordToolbarButton: View {
     var body: some View {
         switch runner.state {
         case .idle, .done, .error:
-            Button {
-                runner.startRecording(config: config)
-            } label: {
-                Label("Record", systemImage: "record.circle.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .keyboardShortcut("r", modifiers: .command)
-            .help("Start recording (⌘R)")
+            recordButton
         case .recording:
             Button {
                 runner.stopRecording()
@@ -36,6 +29,7 @@ struct RecordToolbarButton: View {
                 Label("Show Queue", systemImage: "list.bullet.rectangle")
             }
             .help("Several meetings are processing. Stop one in the queue.")
+            recordButton
         case .transcribing, .summarizing:
             let title = ProcessingCancel.title(for: runner.state) ?? "Cancel"
             Button {
@@ -46,8 +40,20 @@ struct RecordToolbarButton: View {
             .buttonStyle(.bordered)
             .keyboardShortcut(".", modifiers: .command)
             .help("\(title) (⌘.)")
+            recordButton
         case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
             EmptyView()
         }
+    }
+    private var recordButton: some View {
+        Button {
+            runner.startRecording(config: config)
+        } label: {
+            Label("Record", systemImage: "record.circle.fill")
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.red)
+        .keyboardShortcut("r", modifiers: .command)
+        .help("Start recording (⌘R)")
     }
 }

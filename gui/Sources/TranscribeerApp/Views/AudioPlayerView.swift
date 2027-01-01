@@ -234,7 +234,7 @@ struct AudioPlayerView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Everything after \(formatTime(vm.currentTime)) is moved to a new session. The original keeps the first \(formatTime(vm.currentTime)). You cannot undo a split.")
+            Text("Everything after \(formatTime(vm.currentTime)) is moved to a new meeting. The original keeps the first \(formatTime(vm.currentTime)). You cannot undo a split.")
         }
     }
 

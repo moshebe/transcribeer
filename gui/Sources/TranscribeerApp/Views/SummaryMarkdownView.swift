@@ -69,6 +69,9 @@ struct SummaryMarkdownView: View {
             .markdownBlockStyle(\.listItem) { configuration in
                 configuration.label.markdownMargin(top: .em(0.6))
             }
+            // Lines between the rows only: the vertical lines of MarkdownUI are
+            // in the wrong place in a right-to-left table.
+            .markdownTableBorderStyle(.init(.horizontalBorders, color: .secondary.opacity(0.35)))
             .markdownBlockStyle(\.numberedListMarker) { configuration in
                 Text(ParagraphDirectionMarks.listNumber(configuration.itemNumber, direction: block.direction))
                     .monospacedDigit()

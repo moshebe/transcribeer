@@ -21,12 +21,13 @@ struct SessionParticipantsRow: View {
     }
 
     /// Inline comma-separated summary. "(me)" is appended to the user's own
-    /// row so they can quickly orient themselves in larger lists.
+    /// row so they can quickly orient themselves in larger lists. The marks keep
+    /// the count first and the names in order when a name is in Hebrew.
     static func summary(_ participants: [SessionParticipant]) -> String {
         let names = participants.map { participant in
-            participant.isMe ? "\(participant.name) (me)" : participant.name
+            "\u{2068}\(participant.name)\u{2069}" + (participant.isMe ? " (me)" : "")
         }
-        return "\(participants.count): " + names.joined(separator: ", ")
+        return "\u{200E}\(participants.count): " + names.joined(separator: ", ")
     }
 
     /// Multi-line tooltip with every role flag spelled out. One bullet per

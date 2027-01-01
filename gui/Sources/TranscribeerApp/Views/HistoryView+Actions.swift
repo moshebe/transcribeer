@@ -146,7 +146,7 @@ extension HistoryView {
                 reloadRows([session.path, new])
                 selectedSessionIDs = [new.path]
                 loadDetail(sessionID: new.path)
-                statusText = "Split into a new session."
+                statusText = "Split into a new meeting."
             } catch {
                 statusText = "Split failed: \(error.localizedDescription)"
             }
@@ -221,7 +221,7 @@ extension HistoryView {
             statusText = blocked
             return
         }
-        statusText = runner.isProcessingActive ? StatusToastPolicy.queued : StatusToastPolicy.summarizing
+        statusText = runner.isProcessingActive ? StatusToastPolicy.queued : ""
         let target = session.path
         let overrides = PipelineRunner.SummarizeOverrides(
             backend: request.backend,

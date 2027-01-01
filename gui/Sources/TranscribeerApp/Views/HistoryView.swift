@@ -276,6 +276,10 @@ struct HistoryView: View {
         return List(selection: $selectedSessionIDs) {
             QueueSidebarRow(jobCount: runner.jobs.count)
                 .tag(QueueView.selectionTag)
+            if lists.showsNoMatch {
+                HistoryNoMatchView(query: searchText, filterIsActive: filter.isActive) { filter.clear() }
+                    .selectionDisabled()
+            }
             ForEach(lists.groups, id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.sessions) { session in
@@ -300,12 +304,7 @@ struct HistoryView: View {
             )
             .background(.bar)
         }
-        .overlay {
-            if lists.showsNoMatch {
-                HistoryNoMatchView(query: searchText, filterIsActive: filter.isActive) { filter.clear() }
-            }
-        }
-        .searchable(text: $searchText, placement: .sidebar, prompt: "Search title, notes, summary, transcript…")
+        .searchable(text: $searchText, placement: .sidebar, prompt: "Search meetings")
         // `.task(id:)` cancels the previous search when the query changes.
         .task(id: SearchTrigger(query: searchText, revision: rows.revision)) {
             await runContentSearch()
@@ -409,7 +408,7 @@ struct HistoryView: View {
 
     private func deleteMenuTitle(for clicked: Session) -> String {
         let count = deletionTargets(for: clicked).count
-        return count > 1 ? "Delete \(count) Sessions…" : "Delete…"
+        return count > 1 ? "Delete \(count) Meetings…" : "Delete…"
     }
 
     // MARK: - Detail
@@ -529,15 +528,15 @@ struct HistoryView: View {
             )
         } else if rows.loaded, sessions.isEmpty {
             ContentUnavailableView(
-                "No Sessions Yet",
+                "No Meetings Yet",
                 systemImage: "mic",
-                description: Text("Press Record to start your first session.")
+                description: Text("Press Record to record your first meeting.")
             )
         } else {
             ContentUnavailableView(
-                "No Session Selected",
+                "No Meeting Selected",
                 systemImage: "waveform",
-                description: Text("Choose a session from the sidebar, or press Record to start a new one.")
+                description: Text("Choose a meeting from the sidebar, or press Record to start a new one.")
             )
         }
     }

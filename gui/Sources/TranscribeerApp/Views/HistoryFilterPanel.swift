@@ -113,7 +113,8 @@ struct HistoryFilterPanel: View {
     }
 }
 
-/// What the sidebar shows when the search and the filter list no meeting.
+/// What the sidebar shows when the search and the filter list no meeting: a
+/// row of the list, so it never covers the Queue row.
 struct HistoryNoMatchView: View {
     let query: String
     let filterIsActive: Bool
@@ -137,8 +138,8 @@ struct HistoryNoMatchView: View {
                     .controlSize(.small)
             }
         }
-        .padding(PageStyle.gutter)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, PageStyle.gutter)
+        .frame(maxWidth: .infinity)
     }
 
     private var detail: String {

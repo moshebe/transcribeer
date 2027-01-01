@@ -137,6 +137,8 @@ struct TranscribeerApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+        // The app opens it when it has a question; from the Window menu it was empty.
+        .commandsRemoved()
     }
 
     // MARK: - Menu
@@ -206,7 +208,7 @@ struct TranscribeerApp: App {
 
         case .done(let path, _):
             statusLine
-            Button("Open Session") {
+            Button("Open Meeting") {
                 performCompletion(.primary(sessionPath: path))
             }
             Button(FinderReveal.label) {

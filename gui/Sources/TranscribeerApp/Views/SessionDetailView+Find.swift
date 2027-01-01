@@ -176,7 +176,7 @@ extension SessionDetailView {
                 Button("Export Transcript as PDF…", action: exportTranscriptPDF)
                     .disabled(detail.transcript.isEmpty)
                 Divider()
-                Button("Delete Session…", role: .destructive) {
+                Button("Delete Meeting…", role: .destructive) {
                     showDeleteConfirm = true
                 }
                 .keyboardShortcut(.delete, modifiers: .command)

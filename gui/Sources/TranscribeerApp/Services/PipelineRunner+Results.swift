@@ -379,7 +379,7 @@ extension PipelineRunner {
     /// Swap the current result of `stage` with the previous version.
     func restorePrevious(_ stage: PipelineStage, session: URL, config: AppConfig) -> CLIResult {
         guard !isProcessing(session) else {
-            return CLIResult(ok: false, error: "Wait until the current run of this session ends.")
+            return CLIResult(ok: false, error: "Wait until the current run of this meeting ends.")
         }
         do {
             try SessionManager.restorePrevious(stage, in: session)

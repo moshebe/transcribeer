@@ -136,7 +136,7 @@ struct CalendarSuggestionsPanel: View {
     private var noEvents: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(noEventsTitle).font(.headline)
-            Text("Search a wider time, or another day if the session date is not the meeting date.")
+            Text("Search a wider time, or another day if the recording date is not the meeting date.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             if !model.hasGoogleAccount {
@@ -204,7 +204,7 @@ private struct CalendarChoiceBar: View {
     }
 
     private func nameOffer(_ title: String) -> some View {
-        OfferBox(text: "Use the event title “\(title)” as the session name? Your name stays until you say so.") {
+        OfferBox(text: "Use the event title “\(title)” as the meeting title? Your name stays until you say so.") {
             Button("Keep My Name") { model.dismissNameOffer() }
             Button("Use Title") { model.acceptNameOffer() }.buttonStyle(.borderedProminent)
         }
