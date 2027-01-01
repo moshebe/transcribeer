@@ -48,8 +48,16 @@ public final class DualAudioRecorder: @unchecked Sendable {
         self.sysActivity = sysActivity
         self.writeHealth = writeHealth
         stateLock = OSAllocatedUnfairLock(uncheckedState: State(
-            mic: SourceTrackWriter(url: sessionDir.appendingPathComponent("audio.mic.caf"), health: writeHealth),
-            sys: SourceTrackWriter(url: sessionDir.appendingPathComponent("audio.sys.caf"), health: writeHealth)
+            mic: SourceTrackWriter(
+                url: sessionDir.appendingPathComponent("audio.mic.caf"),
+                health: writeHealth,
+                source: WriteHealthMonitor.micSource
+            ),
+            sys: SourceTrackWriter(
+                url: sessionDir.appendingPathComponent("audio.sys.caf"),
+                health: writeHealth,
+                source: WriteHealthMonitor.systemSource
+            )
         ))
     }
 
@@ -104,6 +112,7 @@ public final class DualAudioRecorder: @unchecked Sendable {
     public func stop() async -> TimingMetadata {
         micActivity.disarm()
         sysActivity.disarm()
+        writeHealth.disarm()
         micCapture.finishStream()
         sysCapture.finishStream()
 

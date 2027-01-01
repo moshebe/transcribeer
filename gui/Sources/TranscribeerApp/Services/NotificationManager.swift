@@ -1,3 +1,4 @@
+import CaptureCore
 import TranscribeerCore
 import UserNotifications
 
@@ -280,7 +281,24 @@ enum NotificationManager {
         content.title = "Recording stopped: audio could not be saved"
         content.body = "Transcribeer could not save audio to the sessions folder for "
             + "\(Int(WriteFailureGuard.stopAfterSeconds)) seconds. The drive may be removed or full. "
-            + "Audio saved before that is kept."
+            + "Audio saved before that is on the drive. If you removed it, connect it and open "
+            + "Transcribeer again to recover the recording."
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        return UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+    }
+
+    static func notifyUnconvertibleSource(_ source: String) {
+        guard canUseNotificationCenter else { return }
+        UNUserNotificationCenter.current().add(unconvertibleSourceRequest(source))
+    }
+
+    static func unconvertibleSourceRequest(_ source: String) -> UNNotificationRequest {
+        let name = source == WriteHealthMonitor.micSource ? "microphone" : "meeting audio"
+        let content = UNMutableNotificationContent()
+        content.title = "The \(name) is not being saved"
+        content.body = "Transcribeer cannot use the new format of the \(name) after a device change. "
+            + "The recording continues with the other audio. To try again, stop and start the recording."
         content.sound = .default
         content.interruptionLevel = .timeSensitive
         return UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)

@@ -4,14 +4,17 @@ import os
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "write-failure")
 
-/// Posts the "recording stopped" notification. A seam so tests do not touch
+/// Posts the write failure notifications. A seam so tests do not touch
 /// `UNUserNotificationCenter`.
 protocol WriteFailureNotifying {
     func stopped()
+    /// One source's audio cannot be converted; the other keeps saving.
+    func unconvertible(source: String)
 }
 
 struct WriteFailureNotifier: WriteFailureNotifying {
     func stopped() { NotificationManager.notifyWriteFailureStopped() }
+    func unconvertible(source: String) { NotificationManager.notifyUnconvertibleSource(source) }
 }
 
 /// Stops the recording when the capture files cannot be written, e.g. the
@@ -19,25 +22,35 @@ struct WriteFailureNotifier: WriteFailureNotifying {
 /// write and the audio is lost with no warning.
 ///
 /// Reads the capture's `WriteHealth` once per second, like
-/// `SilentAudioWatcher`. It stops only after `stopAfterSeconds` of failures
-/// with no good write, so one slow or failed write does not end a meeting.
-/// It stops the way `LowDiskGuard` does: `onStop` asks the normal pipeline
-/// to end, which keeps what was already saved.
+/// `SilentAudioWatcher`. It stops only while failures go on: the run started
+/// `stopAfterSeconds` ago, the last failure is recent, and there were
+/// enough of them. One failed write followed by a source that sends nothing
+/// (a Bluetooth mic restarting) is not a lost drive. It stops the way
+/// `LowDiskGuard` does: `onStop` asks the normal pipeline to end, which
+/// keeps what was already saved.
+///
+/// Audio of one source that cannot be converted only warns: the other
+/// source still saves, so stopping would lose more.
 @MainActor
 final class WriteFailureGuard {
-    /// Receives one line when it stops, for the session run log. A removed
-    /// drive can lose this line too; it is written where possible.
+    /// Receives one line per stop or warning, for the session run log. A
+    /// removed drive can lose this line too; it is written where possible.
     var log: @MainActor (String) -> Void = { _ in }
     /// Stops the recording. Set by the app layer.
     var onStop: @MainActor () -> Void = {}
 
     nonisolated static let stopAfterSeconds: TimeInterval = 5
+    /// A run whose last failure is older than this has paused, not gone on.
+    static let recentSeconds: TimeInterval = 2
+    /// Buffers come about 10 times a second, so 5 s of failures is many more.
+    static let minimumFailures = 10
     static let pollInterval: Duration = .seconds(1)
 
     private let notifier: WriteFailureNotifying
     private let now: () -> TimeInterval
     private var readHealth: (() -> WriteHealth)?
     private var stopped = false
+    private var warnedSources: Set<String> = []
     private var pollTask: Task<Void, Never>?
 
     init(
@@ -71,22 +84,37 @@ final class WriteFailureGuard {
         pollTask = nil
         readHealth = nil
         stopped = false
+        warnedSources = []
     }
 
     func tick() {
-        guard let health = readHealth?(),
-              let since = health.failingSince,
-              now() - since >= Self.stopAfterSeconds
-        else { return }
+        guard let health = readHealth?() else { return }
+        warnUnconvertible(health.unconvertible)
+        let now = now()
+        guard let run = health.failures.values.first(where: { Self.isOngoing($0, now: now) }) else { return }
         if !stopped {
             stopped = true
-            let cause = health.lastError ?? "unknown error"
             logger.error("capture writes failing for \(Self.stopAfterSeconds, privacy: .public)s; stopping")
-            log("capture writes failed for \(Int(Self.stopAfterSeconds))s, stopping recording: \(cause)")
+            log("capture writes failed for \(Int(Self.stopAfterSeconds))s, stopping recording: \(run.lastError)")
             notifier.stopped()
         }
         // Ask again on each check: a stop sent while the capture is still
         // starting can be lost, as in `LowDiskGuard`.
         onStop()
+    }
+
+    static func isOngoing(_ run: WriteFailureRun, now: TimeInterval) -> Bool {
+        now - run.firstAt >= stopAfterSeconds
+            && now - run.lastAt < recentSeconds
+            && run.count >= minimumFailures
+    }
+
+    private func warnUnconvertible(_ unconvertible: [String: String]) {
+        for (source, reason) in unconvertible.sorted(by: { $0.key < $1.key }) where !warnedSources.contains(source) {
+            warnedSources.insert(source)
+            logger.warning("audio cannot be converted source=\(source, privacy: .public)")
+            log("audio cannot be saved source=\(source): \(reason); recording continues")
+            notifier.unconvertible(source: source)
+        }
     }
 }
