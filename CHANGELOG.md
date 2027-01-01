@@ -51,6 +51,8 @@ Fixed:
   - With "Run diarization on mic when multiple speakers share it" on, the voices on the microphone are separated on this Mac as "Speaker 0", "Speaker 1", and so on. In a call with only you at the microphone, your lines stay "You". Before, only the WhisperKit backend used this setting. The separation runs on this Mac one meeting at a time and waits while you record, as other work on this Mac does. The progress row shows when it waits for the recording.
   - If the separation fails, the transcript is kept with the labels above. Before, the WhisperKit backend lost the transcript.
   - Existing transcripts keep their labels. To correct one, transcribe it again.
+- A title or a note typed just before you open another meeting, close the window or quit is no longer lost.
+- The preview line in the sidebar shows plain text, without marks such as "##" and "**", and skips a heading such as "Summary".
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.
 - A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost. A `meta.json` that cannot be read or copied is not written over.
 - Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.

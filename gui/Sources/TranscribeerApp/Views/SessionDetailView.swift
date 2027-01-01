@@ -58,8 +58,10 @@ struct SessionDetailView: View {
     @State private var ollamaModels: [String] = []
     @State private var selectedLanguage: TranscriptionLanguage = .auto
     @State private var summaryLanguage: TranscriptionLanguage = .auto
-    @State private var notesSaveTask: Task<Void, Never>?
-    @State private var nameSaveTask: Task<Void, Never>?
+    @State private var notesEdit = PendingEdit()
+    @State private var nameEdit = PendingEdit()
+    /// The notes on disk, so showing another session does not save its notes again.
+    @State private var savedNotes: String = ""
     @State private var progressStartedAt: Date?
     @State private var etaEstimator = ETAEstimator()
     @State private var showDeleteConfirm = false
@@ -93,7 +95,7 @@ struct SessionDetailView: View {
                     calendarHooks: calendarHooksWithSummary,
                     name: $name,
                     onSubmitName: {
-                        nameSaveTask?.cancel()
+                        nameEdit.cancel()
                         onRename(name)
                     },
                     onTranscribe: onTranscribe,
@@ -150,24 +152,18 @@ struct SessionDetailView: View {
             Text(SessionDeletionFilter.confirmMessage(count: 1))
         }
         .onAppear { syncFields() }
+        .onDisappear(perform: saveEdits)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            saveEdits()
+        }
         // `.task(id:)` runs on first appear *and* whenever the host changes,
         // so there's no need for a separate plain `.task`.
         .task(id: config.ollamaHost) { await refreshSummaryModels() }
         .onChange(of: session.id) { _, _ in
-            // Cancel any pending debounced rename — it would fire with the
-            // outgoing session's local `name` value but the `onRename` closure
-            // already captures the *incoming* session (closures are rebuilt by
-            // the parent on every render). Calling it would write the wrong
-            // name to the wrong session, which is the root cause of the
-            // sidebar/detail desync bug (commit 5a64318).
-            //
-            // The 400 ms debounce means any edit that the user committed
-            // (stopped typing for ≥ 400 ms) is already on disk before they
-            // could switch sessions. Sub-400 ms tail-edits are dropped on
-            // session switch — the same trade-off every debounced macOS text
-            // field makes.
-            nameSaveTask?.cancel()
-            nameSaveTask = nil
+            // Save what was typed just before the switch. Each edit keeps the
+            // session it was typed in, so it never goes to the incoming one
+            // (the cause of the sidebar/detail desync bug, commit 5a64318).
+            saveEdits()
             syncFields()
         }
         // Work around the state-sync race where this view is rendered with a
@@ -181,12 +177,15 @@ struct SessionDetailView: View {
             // edit (i.e. local still matches the previous detail value). This
             // prevents the parent's late update from overwriting an in-flight edit.
             if name == oldValue {
-                nameSaveTask?.cancel()
+                nameEdit.cancel()
                 name = newValue
             }
         }
         .onChange(of: detail.notes) { oldValue, newValue in
-            if notes == oldValue { notes = newValue }
+            if notes == oldValue {
+                savedNotes = newValue
+                notes = newValue
+            }
         }
         .onChange(of: detail.language) { _, _ in syncLanguage() }
         .onChange(of: showProgressRow) { _, isVisible in
@@ -209,6 +208,7 @@ struct SessionDetailView: View {
     private func syncFields() {
         defer { applyFindRequest() }
         name = detail.name
+        savedNotes = detail.notes
         notes = detail.notes
         summaryFocus = ""
         summaryOptionsOpen = false
@@ -256,12 +256,13 @@ struct SessionDetailView: View {
     private func scheduleRename(_ newName: String) {
         // Ignore model-driven updates (detail.name sync) — only save user edits.
         guard newName != detail.name else { return }
-        nameSaveTask?.cancel()
-        nameSaveTask = Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            await MainActor.run { onRename(newName) }
-        }
+        nameEdit.schedule(after: .milliseconds(400)) { onRename(newName) }
+    }
+
+    /// Save a title and notes that still wait for a pause in typing.
+    private func saveEdits() {
+        nameEdit.flush()
+        notesEdit.flush()
     }
 
     // MARK: - Tab bar
@@ -433,11 +434,13 @@ struct SessionDetailView: View {
         )
             .pageColumn()
             .onChange(of: notes) { _, newValue in
-                notesSaveTask?.cancel()
-                notesSaveTask = Task {
-                    try? await Task.sleep(for: .milliseconds(500))
-                    guard !Task.isCancelled else { return }
+                guard newValue != savedNotes else {
+                    notesEdit.cancel()
+                    return
+                }
+                notesEdit.schedule(after: .milliseconds(500)) {
                     onSaveNotes(newValue)
+                    savedNotes = newValue
                 }
             }
     }
