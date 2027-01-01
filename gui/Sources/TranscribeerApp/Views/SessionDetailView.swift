@@ -26,6 +26,7 @@ struct SessionDetailView: View {
     /// Swap the current transcript or summary with its previous version.
     let onRestore: (PipelineStage) -> Void
     let onDismissFailure: () -> Void
+    var calendarHooks = SessionCalendarHooks()
     /// The session's tags and the button that edits them, under the header.
     var tagsRow: SessionTagsRow?
 
@@ -88,6 +89,8 @@ struct SessionDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 SessionHeaderView(
                     detail: detail,
+                    folder: session.path,
+                    calendarHooks: calendarHooksWithSummary,
                     name: $name,
                     onSubmitName: {
                         nameSaveTask?.cancel()
@@ -193,6 +196,12 @@ struct SessionDetailView: View {
         .onChange(of: isSummarizingThisSession) { _, isActive in
             summaryStartedAt = isActive ? (summaryStartedAt ?? Date()) : nil
         }
+    }
+
+    private var calendarHooksWithSummary: SessionCalendarHooks {
+        var hooks = calendarHooks
+        hooks.summarizeAgain = { onSummarize(SummaryRequest()) }
+        return hooks
     }
 
     /// Reset per-session editable state. Called on first load and whenever

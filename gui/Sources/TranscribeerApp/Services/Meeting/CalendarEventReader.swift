@@ -20,6 +20,23 @@ actor CalendarEventReader {
         [.denied, .restricted, .writeOnly].contains(EKEventStore.authorizationStatus(for: .event))
     }
 
+    nonisolated static var accessState: CalendarAccessState {
+        switch EKEventStore.authorizationStatus(for: .event) {
+        case .fullAccess: .authorized
+        case .notDetermined: .notDetermined
+        default: .denied
+        }
+    }
+
+    /// Whether Calendar has a Google account (System Settings, Internet Accounts).
+    func hasGoogleAccount() -> Bool {
+        guard Self.isAuthorized else { return false }
+        return store.sources.contains { source in
+            let title = source.title.lowercased()
+            return title.contains("google") || title.contains("gmail")
+        }
+    }
+
     /// Ask for full calendar access. Returns the resulting state; macOS shows
     /// the prompt only once, later calls return the stored answer.
     func requestAccess() async -> Bool {
@@ -72,6 +89,9 @@ actor CalendarEventReader {
                         status: status(participant.participantStatus),
                     )
                 },
+            organizerName: event.organizer?.name,
+            location: CalendarAgenda.cleanLocation(event.location),
+            agenda: CalendarAgenda.clean(event.notes),
         )
     }
 

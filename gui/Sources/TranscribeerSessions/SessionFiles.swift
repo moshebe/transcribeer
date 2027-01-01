@@ -50,14 +50,11 @@ public enum SessionFiles {
     }
 
     /// People of a session: participants seen in the call (the user not
-    /// counted), then the calendar invitees (name, else email). Each name
-    /// once, case ignored. The History filter lists these.
+    /// counted), then the invited people with the user's edits (name, else
+    /// email). Each name once, case ignored. The History filter lists these.
     public static func people(from meta: [String: Any]) -> [String] {
         let seen = participants(from: meta).filter { !$0.isMe }.map(\.name)
-        let event = meta["calendar_event"] as? [String: Any]
-        let invited = (event?["attendees"] as? [[String: Any]] ?? []).compactMap { attendee in
-            (attendee["name"] as? String).flatMap(nonBlank) ?? (attendee["email"] as? String).flatMap(nonBlank)
-        }
+        let invited = SessionPeople.people(in: meta).compactMap { nonBlank($0.name) ?? $0.email.flatMap(nonBlank) }
         var keys: Set<String> = []
         return (seen + invited).compactMap(nonBlank).filter { keys.insert($0.lowercased()).inserted }
     }

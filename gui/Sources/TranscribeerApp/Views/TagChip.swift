@@ -89,7 +89,10 @@ struct FlowLayout: Layout {
             var x = bounds.minX
             for index in row.indices {
                 let size = Self.size(of: subviews[index], maxWidth: bounds.width)
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                    proposal: ProposedViewSize(size),
+                )
                 x += size.width + spacing
             }
             y += row.height + lineSpacing

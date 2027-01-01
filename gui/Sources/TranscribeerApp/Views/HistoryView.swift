@@ -111,7 +111,10 @@ struct HistoryView: View {
         .onChange(of: focus.pendingSessionPath) { _, _ in
             applyFocusRequest()
         }
-        .task(id: config.transcriptionBackend) { await refreshTranscriptionAvailability() }
+        .task(id: config.transcriptionBackend) {
+            let resolved = await TranscriptionBackendAvailability.resolveInBackground()
+            if !Task.isCancelled { transcriptionAvailability = resolved }
+        }
         .onDisappear {
             DockVisibility.windowDidDisappear()
         }
@@ -483,6 +486,10 @@ struct HistoryView: View {
                     refresh()
                     loadDetail(sessionID: session.id)
                 },
+                calendarHooks: SessionCalendarHooks(config: $config) {
+                    refresh()
+                    if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
+                },
                 tagsRow: SessionTagsRow(
                     tags: detail.tags,
                     allTags: allTags,
@@ -762,15 +769,6 @@ struct HistoryView: View {
         statusText = result.ok ? "Previous \(what) restored." : "Restore failed: \(result.error)"
         refresh()
         if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
-    }
-
-    @MainActor
-    private func refreshTranscriptionAvailability() async {
-        let resolved = await Task.detached(priority: .utility) {
-            TranscriptionBackendAvailability.resolve()
-        }.value
-        guard !Task.isCancelled else { return }
-        transcriptionAvailability = resolved
     }
 }
 

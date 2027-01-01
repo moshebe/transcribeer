@@ -6,7 +6,7 @@ public struct TagRuleInput: Equatable, Sendable {
     public var eventTitle: String?
     /// People seen in the call, the user not counted.
     public var otherParticipants: Int
-    /// Invitees of the calendar event. The event never lists the user.
+    /// Invited people with the user's edits. The event never lists the user.
     public var otherAttendees: Int
 
     public init(title: String, eventTitle: String? = nil, otherParticipants: Int = 0, otherAttendees: Int = 0) {
@@ -22,7 +22,7 @@ public struct TagRuleInput: Equatable, Sendable {
             title: meta["name"] as? String ?? "",
             eventTitle: event?["title"] as? String,
             otherParticipants: SessionFiles.participants(from: meta).filter { !$0.isMe }.count,
-            otherAttendees: (event?["attendees"] as? [Any])?.count ?? 0,
+            otherAttendees: SessionPeople.people(in: meta).count,
         )
     }
 }

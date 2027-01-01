@@ -137,9 +137,16 @@ struct MeetingTools {
     }
 
     private func calendarEvent(_ record: SessionRecord) -> JSONRPC.Object? {
-        guard record.calendarTitle != nil || !record.calendarAttendees.isEmpty else { return nil }
+        guard record.calendarTitle != nil || !record.calendarAttendees.isEmpty || !record.invited.isEmpty
+        else { return nil }
         var event: JSONRPC.Object = [:]
         event["title"] = record.calendarTitle
+        event["start"] = record.calendarStart.map(timestamp)
+        event["end"] = record.calendarEnd.map(timestamp)
+        event["location"] = record.calendarLocation
+        event["agenda"] = record.calendarAgenda
+        // Names only, with the user's edits. A guest with no name is left out here.
+        event["invited"] = record.invited.compactMap(\.nameWithoutEmail)
         event["organizer"] = record.calendarOrganizer
         event["attendees"] = record.calendarAttendees.map { attendee in
             var item: JSONRPC.Object = [:]

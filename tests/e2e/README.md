@@ -23,6 +23,10 @@ rate unit tests (`TranscribeerE2ETests`). Step 4 is `swift run TranscribeerE2E`.
   source, notes, recording times, language, participants, calendar event,
   transcription and summary usage), `timing.json`, `transcript.txt` with a
   line past 99 minutes, `summary.md` and `description.txt`.
+- `v0.4-calendar-choice/`: only `meta.json`: a calendar event the user picked
+  (`matched_at: user`) with `organizer_name`, `location` and the cleaned
+  `agenda`, the `calendar_in_summary` switch, and `people_edits` (people the
+  user added, removed and renamed). Older builds ignore the new keys.
 - `v0.4-tags/`: tags with their sources and a removed tag (`tags`,
   `tag_sources`, `removed_tags`), one other participant and one invitee,
   so the `1:1` rule gives the pinned rule tag.
