@@ -16,14 +16,18 @@ struct QueuedSession: Identifiable {
         case transcribe(languageOverride: String?, backendOverride: String?)
         /// Re-summarize from history or the nightly batch.
         case summarize(profile: String?, overrides: PipelineRunner.SummarizeOverrides)
+        /// Make `outline.json` for an older session from its transcript
+        /// (Settings → Summarization → Older meetings).
+        case outline
 
-        enum Kind { case recording, transcribe, summarize }
+        enum Kind { case recording, transcribe, summarize, outline }
 
         var kind: Kind {
             switch self {
             case .recording: .recording
             case .transcribe: .transcribe
             case .summarize: .summarize
+            case .outline: .outline
             }
         }
 
@@ -267,6 +271,8 @@ extension PipelineRunner {
             return await runTranscribeJob(job, languageOverride: languageOverride, backendOverride: backendOverride)
         case let .summarize(profile, overrides):
             return await runSummarizeJob(job, profile: profile, overrides: overrides)
+        case .outline:
+            return await runOutlineJob(job)
         }
     }
 

@@ -51,7 +51,8 @@ struct SessionDetailView: View {
 
     @State private var name: String = ""
     @State private var notes: String = ""
-    @State private var activeTab: Tab = .summary
+    // Not private: `SessionDetailView+Outline` changes these.
+    @State var activeTab: Tab = .summary
     @State private var selectedProfile = "default"
     @State private var selectedSummaryModel: SummaryModelOption?
     @State private var summaryFocus: String = ""
@@ -70,7 +71,9 @@ struct SessionDetailView: View {
     @State private var showSummarySource = false
     /// Shared audio player VM. Owned here so the transcript rows can seek
     /// the same player instance the `AudioPlayerView` drives.
-    @State private var playerVM = AudioPlayerVM()
+    @State var playerVM = AudioPlayerVM()
+    /// Where the transcript scrolls after a click on an outline time.
+    @State var transcriptJump: TranscriptJump?
 
     // Find (⌘F) state, shared across the summary / transcript / notes tabs.
     @State private var findVisible = false
@@ -101,6 +104,7 @@ struct SessionDetailView: View {
                     onTranscribe: onTranscribe,
                 )
                 if let tagsRow { tagsRow }
+                outlinePanel
                 failureBanner
                 tabBar
                 if showsSummaryOptions { summaryOptions }
@@ -418,6 +422,7 @@ struct SessionDetailView: View {
                 activeLineIndex: match?.lineIndex,
                 activeOccurrence: match?.occurrence,
                 searchToken: findIndex,
+                jump: transcriptJump,
             )
         }
     }

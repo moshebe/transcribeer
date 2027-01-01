@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// Summarization page: the AI service that writes summaries, its model and
-/// its sign-in.
+/// its sign-in, and the outline of each meeting.
 struct SummarizationSettingsView: View {
     @Binding var config: AppConfig
     let save: () -> Void
+    var runner: PipelineRunner?
 
     @Environment(SettingsRouter.self) private var router
     @State private var apiKey = ""
@@ -44,6 +45,8 @@ struct SummarizationSettingsView: View {
                 Text(authFooter)
                     .foregroundStyle(.secondary)
             }
+
+            OutlineSettingsSection(config: $config, save: save, runner: runner)
 
             Section {
                 LabeledContent("Prompt for new recordings") {

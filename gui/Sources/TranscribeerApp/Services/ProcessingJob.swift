@@ -8,6 +8,8 @@ final class ProcessingJob: Identifiable {
     enum Stage: Equatable {
         case transcription
         case summary
+        /// An outline for an older session. Uses the summary's lane.
+        case outline
     }
 
     enum Phase: Equatable {
@@ -49,7 +51,11 @@ final class ProcessingJob: Identifiable {
     init(item: QueuedSession, order: Int) {
         self.item = item
         self.order = order
-        stage = item.job.kind == .summarize ? .summary : .transcription
+        stage = switch item.job.kind {
+        case .summarize: .summary
+        case .outline: .outline
+        case .recording, .transcribe: .transcription
+        }
     }
 
     var isStarted: Bool { phase != .waiting }
@@ -58,7 +64,7 @@ final class ProcessingJob: Identifiable {
     var lane: ProcessingLane {
         switch stage {
         case .transcription: .transcription(transcriptionBackend)
-        case .summary: .summary(summaryBackend)
+        case .summary, .outline: .summary(summaryBackend)
         }
     }
 
@@ -78,7 +84,7 @@ final class ProcessingJob: Identifiable {
 
     /// The pipeline phase this job shows when it is the only one running.
     var appState: AppState {
-        stage == .summary ? .summarizing : .transcribing
+        stage == .transcription ? .transcribing : .summarizing
     }
 
     /// Give the job a place, or resume it when it waits for its next stage.

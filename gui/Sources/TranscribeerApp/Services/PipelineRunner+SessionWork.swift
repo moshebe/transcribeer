@@ -37,6 +37,9 @@ extension PipelineRunner {
                 guard isSummary else { return .none }
                 return job.phase == .betweenStages ? .waitingForPlace : .running
             case .transcription: return isSummary ? .transcriptFirst : .running
+            // An outline job changes neither tab: the summary and the
+            // transcript stay readable while it runs.
+            case .outline: return .none
             }
         }
 

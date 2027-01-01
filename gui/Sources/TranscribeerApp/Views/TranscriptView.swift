@@ -42,6 +42,10 @@ struct TranscriptView: View {
     /// current match into view.
     var searchToken: Int = 0
 
+    /// Set by a click on an outline time: the view scrolls that line to
+    /// the top. A new `token` scrolls again to the same line.
+    var jump: TranscriptJump?
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -76,8 +80,12 @@ struct TranscriptView: View {
                 // Opened from a History result: the match may be far down, and
                 // `onChange` does not fire for the initial value. Wait one
                 // tick so the lazy stack has laid out its rows.
-                DispatchQueue.main.async { scrollToActiveMatch(proxy) }
+                DispatchQueue.main.async {
+                    scrollToActiveMatch(proxy)
+                    scrollToJump(proxy)
+                }
             }
+            .onChange(of: jump) { _, _ in scrollToJump(proxy) }
             .onChange(of: searchToken) { _, _ in scrollToActiveMatch(proxy) }
             .onChange(of: activeLineIndex) { _, _ in scrollToActiveMatch(proxy) }
         }
@@ -90,6 +98,13 @@ struct TranscriptView: View {
         guard let activeLineIndex, lines.indices.contains(activeLineIndex) else { return }
         withAnimation(.easeInOut(duration: 0.2)) {
             proxy.scrollTo(lines[activeLineIndex].id, anchor: .center)
+        }
+    }
+
+    private func scrollToJump(_ proxy: ScrollViewProxy) {
+        guard let jump else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            proxy.scrollTo(jump.lineID, anchor: .top)
         }
     }
 
@@ -106,6 +121,26 @@ struct TranscriptView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.top, 4)
+    }
+}
+
+/// A line of the transcript to scroll to. `token` changes on each request.
+struct TranscriptJump: Equatable {
+    let lineID: Int
+    let token: Int
+
+    init(lineID: Int, token: Int) {
+        self.lineID = lineID
+        self.token = token
+    }
+
+    /// The line that holds `seconds` (the last one that starts at or
+    /// before it, else the first), with a token after `previous`. `nil`
+    /// for no lines.
+    init?(seconds: Int, in lines: [TranscriptLine], after previous: Self?) {
+        let time = Double(seconds)
+        guard let line = lines.last(where: { $0.start <= time }) ?? lines.first else { return nil }
+        self.init(lineID: line.id, token: (previous?.token ?? 0) + 1)
     }
 }
 

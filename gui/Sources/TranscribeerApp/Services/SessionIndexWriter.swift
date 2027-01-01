@@ -186,7 +186,11 @@ final class SessionIndexWriter: @unchecked Sendable {
     }
 
     private static func entry(for record: SessionRecord, in store: SessionStore) -> SessionIndex.Entry {
-        SessionIndex.Entry(record: record, durationSeconds: store.durationSeconds(of: record))
+        SessionIndex.Entry(
+            record: record,
+            durationSeconds: store.durationSeconds(of: record),
+            outline: store.outline(of: record),
+        )
     }
 
     /// `index.jsonl` when it looks like the app's, and the guides while

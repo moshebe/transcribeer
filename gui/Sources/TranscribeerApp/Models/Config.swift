@@ -26,6 +26,10 @@ struct AppConfig: Equatable {
     var llmBackend: String = "ollama"
     var llmModel: String = "llama3"
     var ollamaHost: String = "http://localhost:11434"
+    /// Make `outline.json` after each summary, in one more AI call with the
+    /// summary's service (`SessionOutlineWriter`). The same call writes the
+    /// sidebar description. `[summarization]` `outline`.
+    var outlineEnabled: Bool = true
     var sessionsDir: String = SessionsLocation.defaultPath
     var pipelineMode: String = "record+transcribe+summarize"
     var meetingAutoRecord: Bool = false
@@ -195,6 +199,7 @@ struct SummarizationSection: Decodable {
     var model: String?
     var ollama_host: String?
     var prompt_on_stop: Bool?
+    var outline: Bool?
 }
 
 struct PathsSection: Decodable {
@@ -375,6 +380,7 @@ enum ConfigManager {
         cfg.llmModel = s.model ?? cfg.llmModel
         cfg.ollamaHost = s.ollama_host ?? cfg.ollamaHost
         cfg.promptOnStop = s.prompt_on_stop ?? cfg.promptOnStop
+        cfg.outlineEnabled = s.outline ?? cfg.outlineEnabled
     }
 
     private static func applyPaths(_ s: PathsSection, to cfg: inout AppConfig) {
@@ -433,6 +439,18 @@ enum ConfigManager {
         }
     }
 
+    /// The `[summarization]` table.
+    private static func summarizationTOML(_ cfg: AppConfig) -> String {
+        """
+        [summarization]
+        backend = \(tomlString(cfg.llmBackend))
+        model = \(tomlString(cfg.llmModel))
+        ollama_host = \(tomlString(cfg.ollamaHost))
+        prompt_on_stop = \(cfg.promptOnStop)
+        outline = \(cfg.outlineEnabled)
+        """
+    }
+
     static func save(_ cfg: AppConfig, to path: URL = configPath) {
         let dir = path.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -479,11 +497,7 @@ enum ConfigManager {
         english_model = \(tomlString(cfg.englishWhisperModel))
         english_model_repo = \(tomlString(cfg.englishWhisperModelRepo))
 
-        [summarization]
-        backend = \(tomlString(cfg.llmBackend))
-        model = \(tomlString(cfg.llmModel))
-        ollama_host = \(tomlString(cfg.ollamaHost))
-        prompt_on_stop = \(cfg.promptOnStop)
+        \(summarizationTOML(cfg))
 
         [paths]
         sessions_dir = \(tomlString(cfg.sessionsDir))

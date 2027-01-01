@@ -198,11 +198,12 @@ extension PipelineE2ETests {
     @Test("Cancel during the description call keeps the old summary and description together")
     func regenerateCancelDuringDescriptionKeepsResult() async throws {
         let gate = RequestGate()
-        let mock = try await MockCloud(description: {
+        var mock = try await MockCloud(description: {
             gate.hold()
             return .chatStream(Canned.description)
         })
         defer { mock.stop() }
+        mock.config.outlineEnabled = false
         let session = try Self.makeSeededSession()
         defer { Self.remove(session) }
 
@@ -212,10 +213,45 @@ extension PipelineE2ETests {
         try Self.expectOldSummary(session)
     }
 
+    @Test("Cancel during the outline call keeps the old summary and description, and writes no outline")
+    func regenerateCancelDuringOutlineKeepsResult() async throws {
+        let gate = RequestGate()
+        let mock = try await MockCloud(outline: {
+            gate.hold()
+            return .chatStream(Canned.outline)
+        })
+        defer { mock.stop() }
+        let session = try Self.makeSeededSession()
+        defer { Self.remove(session) }
+
+        let result = try await Self.cancelSummary(session, config: mock.config, at: gate)
+
+        #expect(result.error == PipelineRunner.cancelledError)
+        try Self.expectOldSummary(session)
+        #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("outline.json").path))
+    }
+
+    @Test("A failed outline never fails the summary: the description call runs and no outline is written")
+    func failedOutlineKeepsSummary() async throws {
+        let mock = try await MockCloud(outline: { .error(500) })
+        defer { mock.stop() }
+        let session = try Self.makeSeededSession()
+        defer { Self.remove(session) }
+
+        let result = await PipelineRunner().summarizeSession(session, config: mock.config, profile: nil)
+
+        #expect(result.ok)
+        #expect(try Self.read(session, "summary.md") == Self.summary)
+        #expect(try Self.read(session, "description.txt") == Canned.description)
+        #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("outline.json").path))
+        #expect(SessionManager.lastFailure(session) == nil)
+    }
+
     @Test("A failed description never leaves the old description next to a new summary")
     func regenerateWithoutDescriptionDropsTheOldOne() async throws {
-        let mock = try await MockCloud(description: { .error(500) })
+        var mock = try await MockCloud(description: { .error(500) })
         defer { mock.stop() }
+        mock.config.outlineEnabled = false
         let session = try Self.makeSeededSession()
         defer { Self.remove(session) }
 

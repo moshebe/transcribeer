@@ -2,6 +2,15 @@
 
 All notable changes are documented here.
 
+## Unreleased
+
+New:
+- An outline for each meeting: after the summary, one more AI call with the same service writes `outline.json` with the topics and their times, the decisions, the action items (owner and due date only when they were said), keywords and suggested tags. The same call gives the sidebar description. On by default; turn it off in Settings → Summarization → "Make an outline for each meeting". It about doubles the input tokens of a summary. A failed outline never fails the summary.
+- The session page shows the outline under the tags: a click on a topic, an action item or a decision opens the transcript at that time and moves the player there. Suggested tags show as chips; a click adds one. The AI never adds a tag by itself. Hebrew outlines read right to left.
+- An outline moves to the previous version with its summary. When the transcript changes, the outline is marked as made from an older transcript.
+- Outlines for older meetings: Settings → Summarization → "Make Outlines…" shows the number of meetings and the estimated tokens and cost first (for a subscription: that it uses the plan's limit, with no price). The jobs go through the queue, and Stop ends them. Nothing starts by itself.
+- `transcribeer-mcp`: `get_meeting` returns the outline, `list_meetings` returns the outline status and topics and its `query` also finds topics and keywords, and the new `list_action_items` lists action items over meetings with `from`, `to`, `owner`, `people`, `tags` and `limit`. `index.jsonl` gets `topics`, `keywords`, `action_items` and `outline` (`fresh`, `stale` or `missing`).
+
 ## 0.6.0 - 2027-01-01
 
 New:

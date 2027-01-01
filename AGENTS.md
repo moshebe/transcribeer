@@ -7,11 +7,12 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
 - `gui/` — SwiftUI menubar app (SPM, `TranscribeerApp` target). **Primary code surface.**
   Other `gui/` targets:
   - `TranscribeerCore` — transcription, diarization, audio processing (links WhisperKit)
-  - `TranscribeerSessions` — reads session folders (`meta.json`, transcript, summary, participants) and parses
-    `transcript.txt`. Foundation, AVFoundation and TOMLDecoder only: no SwiftUI, AppKit or WhisperKit. The app
+  - `TranscribeerSessions` — reads session folders (`meta.json`, transcript, summary, participants, `outline.json`)
+    and parses `transcript.txt`. `SessionOutline` holds the outline format and the checks on an AI reply.
+    Foundation, AVFoundation, CryptoKit and TOMLDecoder only: no SwiftUI, AppKit or WhisperKit. The app
     (`SessionManager`) and the MCP server both use it, so read a session field here, not in a second parser.
   - `TranscribeerMCP` — executable `transcribeer-mcp`: read-only MCP server over stdio (tools `list_meetings`,
-    `get_meeting`, `search_meetings`). Hand-written JSON-RPC, no MCP SDK. Word search (`match: all`/`any`) is
+    `get_meeting`, `search_meetings`, `list_action_items`). Hand-written JSON-RPC, no MCP SDK. Word search (`match: all`/`any`) is
     `WordSearch.swift` in `TranscribeerSessions`; the phrase search stays as it was. Speaks the legacy `initialize`
     handshake (2024-11-05 … 2025-11-25) and the per-request `_meta` era (2026-07-28, `server/discover`).
     stdout is protocol only; log to stderr. Every id and file read is checked to stay inside the sessions folder.
@@ -67,6 +68,10 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   rule. Each chunk runs alone in a new empty folder, the child gets no `GEMINI_`, `GOOGLE_` or `VERTEX` variable, a
   reply with `num_turns` other than 1 is rejected, and the saved agy conversation (it holds the transcript) is deleted.
   A real run of a 10-minute chunk costs a large part of the plan's weekly Gemini limit: do not run live tests in a loop.
+- Outlines (`outline.json`): `SessionOutlineWriter` makes one more call to the summary's service after each summary,
+  with the same no-tools path as the summary. The reply is untrusted: `SessionOutline.draft` keeps known fields only,
+  checks limits and times, and keeps only tags that exist. An AI tag suggestion is never applied without a click.
+  The file is a summarization stage file, so it moves to `previous/` with the summary.
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions

@@ -37,7 +37,8 @@ struct StorageSettingsView: View {
             } header: {
                 Text("Old recordings")
             } footer: {
-                Text("Files go to the Trash. Summaries and notes always stay. Audio goes only after it has "
+                Text("Files go to the Trash. Summaries, outlines and notes always stay. An outline can name people and "
+                    + "decisions. Audio goes only after it has "
                     + "a transcript or a summary, and a transcript only after it has a summary. "
                     + "For a copy first, see Integrations, Notes folder and backup.")
                     .foregroundStyle(.secondary)

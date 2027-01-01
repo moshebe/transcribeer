@@ -89,9 +89,9 @@ struct TranscribeerApp: App {
         Window("Settings", id: SettingsWindow.id) {
             SettingsView(
                 config: $config,
-                transcriptionService: runner.transcriptionService,
                 onboardingState: onboardingState,
-                applyHotkey: { [appDelegate] cfg in appDelegate.applyHotkey(from: cfg) }
+                applyHotkey: { [appDelegate] cfg in appDelegate.applyHotkey(from: cfg) },
+                runner: runner,
             )
             .environment(resourceGovernor)
             .onChange(of: config.scheduledTranscriptionEnabled) { _, _ in

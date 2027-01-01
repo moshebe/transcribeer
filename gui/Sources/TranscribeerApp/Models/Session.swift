@@ -74,6 +74,8 @@ struct SessionDetail {
     var restorableStages: Set<PipelineStage> = []
     /// Tags from `meta.json`, with where each came from.
     var tags = SessionTags()
+    /// `outline.json` with its status; `nil` when the session has none.
+    var outline: SessionOutline.Loaded?
 }
 
 // MARK: - Session Manager
@@ -186,6 +188,7 @@ enum SessionManager {
             lastFailure: failure(in: meta),
             restorableStages: Set(PipelineStage.allCases.filter { hasPrevious($0, in: dir) }),
             tags: SessionTags(meta: meta),
+            outline: SessionOutline.load(folder: dir),
         )
     }
 

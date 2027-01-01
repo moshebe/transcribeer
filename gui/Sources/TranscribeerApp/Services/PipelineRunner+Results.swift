@@ -1,5 +1,6 @@
 import Foundation
 import TranscribeerCore
+import TranscribeerSessions
 
 /// A run that finished without a usable result. The previous result stays.
 enum PipelineResultError: LocalizedError {
@@ -127,18 +128,76 @@ extension PipelineRunner {
             usage: tokenUsage,
             duration: Date().timeIntervalSince(startedAt),
         )
-        let description = try await SessionDescriptionWriter.generate(summary: accumulated, config: config)
-        try commitSummary(accumulated, description: description, usage: usage, session: session)
+        let extras = try await summaryExtras(
+            summary: accumulated,
+            transcript: transcript,
+            session: session,
+            config: config,
+        )
+        try commitSummary(
+            accumulated,
+            description: extras.description,
+            outline: extras.outline,
+            usage: usage,
+            session: session,
+        )
         return accumulated
     }
 
-    /// Commit `summary.md`, `description.txt` and `summarization_meta`
-    /// together. Checks for cancellation first, like `commitTranscript`.
-    func commitSummary(_ summary: String, description: String?, usage: PipelineUsage, session: URL) throws {
+    /// The sidebar description and, when the setting is on, the outline.
+    /// With an outline, its reply holds the description too; without one
+    /// (setting off, or the outline failed) the description call runs as
+    /// before. Neither failure fails the summary.
+    func summaryExtras(
+        summary: String,
+        transcript: String,
+        session: URL,
+        config: AppConfig,
+        complete: SessionOutlineWriter.Complete? = nil,
+    ) async throws -> (description: String?, outline: SessionOutline?) {
+        var outline: SessionOutline?
+        if config.outlineEnabled {
+            let result = try await SessionOutlineWriter.generate(
+                transcript: transcript,
+                context: SessionOutlineWriter.context(for: session, config: config),
+                config: config,
+                complete: complete,
+            )
+            appendSessionLog(session, result == nil ? "outline not made" : "outline made")
+            if let result {
+                outline = result.outline
+                if let description = result.description { return (description, outline) }
+            }
+        }
+        let description = try await SessionDescriptionWriter.generate(summary: summary, config: config)
+        return (description, outline)
+    }
+
+    /// Commit `summary.md`, `description.txt`, `outline.json` and
+    /// `summarization_meta` together. Checks for cancellation first, like
+    /// `commitTranscript`.
+    ///
+    /// With no new outline, the current `outline.json` stays: it belongs to
+    /// the transcript, not to the summary, and its hash tells whether it
+    /// still matches. It also goes to the previous version, with the old
+    /// summary.
+    func commitSummary(
+        _ summary: String,
+        description: String?,
+        outline: SessionOutline? = nil,
+        usage: PipelineUsage,
+        session: URL,
+    ) throws {
         try Task.checkCancellation()
         var files = ["summary.md": summary]
         if let description {
             files["description.txt"] = description
+        }
+        let outlineURL = session.appendingPathComponent(SessionOutline.fileName)
+        if let outline, let data = try? outline.jsonData(), let text = String(data: data, encoding: .utf8) {
+            files[SessionOutline.fileName] = text
+        } else if let current = try? String(contentsOf: outlineURL, encoding: .utf8) {
+            files[SessionOutline.fileName] = current
         }
         try SessionManager.commitResult(
             .summarization,

@@ -22,7 +22,7 @@ enum PipelineStage: String, CaseIterable, Sendable {
     var files: [String] {
         switch self {
         case .transcription: [resultFile]
-        case .summarization: [resultFile, "description.txt"]
+        case .summarization: [resultFile, "description.txt", "outline.json"]
         }
     }
 
