@@ -91,8 +91,11 @@ final class MockSignalSource: AudioSignalSource, CameraSignalSource, @unchecked 
 
 @MainActor
 struct MeetingDetectorTests {
+    /// Returns as soon as detection starts. The limit is wide because the
+    /// detector waits 5 s by design, and its tasks share the main actor with
+    /// all other tests: on a busy CI runner, 10 s was not enough.
     private func waitForDetection(_ detector: MeetingDetector) async {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
         while !detector.inMeeting, ContinuousClock.now < deadline {
             do {
                 try await Task.sleep(for: .milliseconds(10))

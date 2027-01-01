@@ -210,6 +210,7 @@ define PLIST_CONTENT
   <key>ProgramArguments</key>
   <array>
     <string>$(APP_MACOS)/TranscribeerApp</string>
+    <string>--background</string>
   </array>
   <key>WorkingDirectory</key>
   <string>$(PROJECT_DIR)</string>
