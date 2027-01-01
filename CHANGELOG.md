@@ -4,6 +4,9 @@ All notable changes are documented here.
 
 ## Unreleased
 
+Fixed:
+- The app no longer crashes when a Bluetooth headset changes its audio format while the microphone starts. The microphone tries again instead.
+
 ## 0.5.0 - 2027-01-01
 
 New:
