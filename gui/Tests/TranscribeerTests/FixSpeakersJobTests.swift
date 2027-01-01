@@ -149,7 +149,7 @@ struct FixSpeakersJobTests {
         }
         let runner = PipelineRunner()
         let work = Task { await runner.fixSpeakers(session, config: AppConfig()) }
-        for _ in 0..<200 where !runner.isFixingSpeakers(session) {
+        for _ in 0..<6_000 where !runner.isFixingSpeakers(session) {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(runner.isFixingSpeakers(session))

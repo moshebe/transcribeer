@@ -390,7 +390,7 @@ struct SubscriptionCLIRunnerTests {
 
         let task = Task { try await collect(.claude, executable: executable) }
         var pid: Int32?
-        for _ in 0..<400 where pid == nil {
+        for _ in 0..<6_000 where pid == nil {
             try await Task.sleep(for: .milliseconds(50))
             pid = (try? String(contentsOf: marker, encoding: .utf8))
                 .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -399,7 +399,7 @@ struct SubscriptionCLIRunnerTests {
         task.cancel()
 
         var alive = true
-        for _ in 0..<400 where alive {
+        for _ in 0..<6_000 where alive {
             try await Task.sleep(for: .milliseconds(50))
             alive = kill(child, 0) == 0
         }

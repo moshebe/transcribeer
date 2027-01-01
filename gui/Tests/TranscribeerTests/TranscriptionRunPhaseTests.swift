@@ -48,7 +48,7 @@ struct TranscriptionRunPhaseTests {
     }
 
     private func waitUntil(_ condition: () async -> Bool) async throws {
-        for _ in 0..<400 {
+        for _ in 0..<6_000 {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(5))
         }

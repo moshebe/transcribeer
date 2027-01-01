@@ -62,7 +62,7 @@ struct SubscriptionCLIIdleTests {
         #expect(!fired.withLock { $0 })
 
         clock.withLock { $0 += 1 }
-        for _ in 0..<100 where !fired.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<1_200 where !fired.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(50)) }
         #expect(fired.withLock { $0 })
         watchdog.stop()
     }

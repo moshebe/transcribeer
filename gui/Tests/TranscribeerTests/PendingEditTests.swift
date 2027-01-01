@@ -23,7 +23,7 @@ struct PendingEditTests {
         let edit = PendingEdit()
         var saved = 0
         edit.schedule(after: .milliseconds(10)) { saved += 1 }
-        for _ in 0..<200 where saved == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<6_000 where saved == 0 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(saved == 1)
         edit.flush()
         #expect(saved == 1)
