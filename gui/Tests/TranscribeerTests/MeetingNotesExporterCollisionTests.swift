@@ -110,4 +110,30 @@ struct MeetingNotesExporterCollisionTests {
         #expect(try String(contentsOf: foreign, encoding: .utf8) == "my own notes")
         #expect(fm.fileExists(atPath: notes.appendingPathComponent("2026-10-19-standup-0930-summary.md").path))
     }
+
+    @Test("After an old overwrite, the next export of the older session writes its own files again")
+    func repairsOldOverwrite() throws {
+        let (root, notes) = try makeRoot()
+        defer { try? fm.removeItem(at: root) }
+        let morning = try makeSession("2026-10-19-0930", in: root, title: "Standup", summary: "morning")
+        let evening = try makeSession("2026-10-19-1700", in: root, title: "Standup", summary: "evening")
+        // The folder as the old exporter left it: the evening replaced the
+        // morning's files under the shared name.
+        try MeetingNotesExporter.export(session: evening, to: notes, includeAudio: true)
+        let eveningFiles = try fm.contentsOfDirectory(atPath: notes.path).sorted()
+
+        try MeetingNotesExporter.export(session: morning, to: notes, includeAudio: true)
+
+        let summary = try String(
+            contentsOf: notes.appendingPathComponent("2026-10-19-standup-0930-summary.md"), encoding: .utf8
+        )
+        #expect(summary.hasSuffix("morning"))
+        let audio = try Data(contentsOf: notes.appendingPathComponent("2026-10-19-standup-0930-audio.m4a"))
+        #expect(audio == Data("audio 2026-10-19-0930".utf8))
+        let evening2 = try String(
+            contentsOf: notes.appendingPathComponent("2026-10-19-standup-summary.md"), encoding: .utf8
+        )
+        #expect(evening2.hasSuffix("evening"), "the newer session's files stay")
+        #expect(Set(try fm.contentsOfDirectory(atPath: notes.path)).isSuperset(of: eveningFiles))
+    }
 }

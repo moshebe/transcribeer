@@ -8,6 +8,7 @@ Fixed:
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.
 - A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost. A `meta.json` that cannot be read or copied is not written over.
 - Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.
+- If an earlier version let two exports overwrite each other, export the older meeting again (for example, summarize it again). It gets its own files again, with its time in the name.
 - A free-space reading of 0 on a healthy disk no longer stops a recording. The app checks it against the plain free-space value.
 - A recording now stops with a notification when its audio cannot be saved for about 5 seconds, for example when the sessions drive is removed. Before, the audio was lost with no warning. If the drive was removed, connect it and open Transcribeer again: the app recovers the audio saved before the stop.
 - When the microphone or the meeting audio cannot be saved after a device change, a notification says so. The recording continues with the other audio.
