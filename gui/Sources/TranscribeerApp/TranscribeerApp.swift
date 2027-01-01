@@ -330,17 +330,6 @@ struct TranscribeerApp: App {
         arm()
     }
 
-    private func showFirstRunOnboardingIfNeeded() {
-        guard onboardingState.shouldShowOnboarding else { return }
-        openWindow(id: "onboarding")
-    }
-
-    /// Show History, or the setup wizard while setup is not finished.
-    private func showMainWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        openWindow(id: onboardingState.shouldShowOnboarding ? "onboarding" : "history")
-    }
-
     // MARK: - Meeting integration
 
     /// Pure decision for what a meeting state change implies. Extracted so the
@@ -688,9 +677,20 @@ extension TranscribeerApp {
     }
 }
 
-// MARK: - First recording
+// MARK: - Main window and first recording
 
 private extension TranscribeerApp {
+    func showFirstRunOnboardingIfNeeded() {
+        guard onboardingState.shouldShowOnboarding else { return }
+        openWindow(id: "onboarding")
+    }
+
+    /// Show History, or the setup wizard while setup is not finished.
+    func showMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: onboardingState.shouldShowOnboarding ? "onboarding" : "history")
+    }
+
     /// The last step of the setup: record, and show the recording page, so
     /// the user sees that it works.
     func startFirstRecording() {
