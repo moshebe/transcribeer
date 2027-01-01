@@ -7,7 +7,9 @@ private let logger = Logger(subsystem: "com.transcribeer", category: "meeting-no
 /// `YYYY-MM-DD-<name>-summary.md` / `-transcript.md` with YAML frontmatter,
 /// so tools outside the app (an Obsidian vault, a notes repo) can pick them up.
 ///
-/// Each file carries a `transcribeer_session` key. Re-exporting a session
+/// Each file carries a `transcribeer_session` key. A name that belongs to
+/// another session gets the session time added (see `exportBase`).
+/// Re-exporting a session
 /// replaces the files carrying its key, so renames and re-summaries don't
 /// pile up. The audio copy they name is replaced only by a new copy of the
 /// local recording, never just deleted.
@@ -58,12 +60,17 @@ enum MeetingNotesExporter {
         let title = SessionManager.displayName(session)
         let date = sessionDate(sessionID)
         let timePart = sessionID.hasPrefix(date) ? String(sessionID.dropFirst(date.count + 1)) : sessionID
-        let base = "\(date)-\(slug(title, fallback: "meeting-\(timePart)"))"
+        let previous = try previousExports(of: sessionID, in: folder)
+        let base = exportBase(
+            plain: "\(date)-\(slug(title, fallback: "meeting-\(timePart)"))",
+            timePart: timePart,
+            sessionID: sessionID,
+            previous: previous,
+            in: folder,
+        )
         let meta = SessionManager.readMeta(session)
         let language = meta["detected_language"] as? String ?? meta["language"] as? String
         let header = Header(title: title, date: date, language: language, sessionID: sessionID)
-
-        let previous = try previousExports(of: sessionID, in: folder)
 
         let summary = nonEmptyContents(of: session.appendingPathComponent("summary.md"))
         let transcript = nonEmptyContents(of: session.appendingPathComponent("transcript.txt"))
