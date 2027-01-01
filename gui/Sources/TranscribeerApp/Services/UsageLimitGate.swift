@@ -73,7 +73,7 @@ final class UsageLimitGate {
     static let shared = UsageLimitGate()
 
     /// Shows the question. Tests replace it.
-    var ask: (UsageLimitQuestion) async -> Bool = { UsageLimitGate.askWithAlert($0) }
+    var ask: (UsageLimitQuestion) async -> Bool = { await UsageLimitGate.askWithAlert($0) }
     /// This month's estimated cost. Tests replace it.
     var spentThisMonth: (String) async -> Double = { await UsageStore.report(sessionsDir: $0).current.estimatedCost }
     var now: () -> Date = Date.init
@@ -177,7 +177,7 @@ final class UsageLimitGate {
         return approved
     }
 
-    private static func askWithAlert(_ question: UsageLimitQuestion) -> Bool {
+    private static func askWithAlert(_ question: UsageLimitQuestion) async -> Bool {
         let alert = NSAlert()
         alert.messageText = "This month's estimated cost is over your limit"
         alert.informativeText = """
@@ -189,7 +189,6 @@ final class UsageLimitGate {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Continue This Month")
         alert.addButton(withTitle: "Skip This Step")
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
+        return await NonBlockingAlert.show(alert) == 0
     }
 }
