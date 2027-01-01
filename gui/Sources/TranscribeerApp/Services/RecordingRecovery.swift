@@ -86,6 +86,7 @@ enum RecordingRecovery {
         dirs.filter { dir in
             do {
                 try recover(sessionDir: dir)
+                SessionIndexWriter.shared.sessionChanged(dir)
                 logger.info("recovered session=\(dir.lastPathComponent, privacy: .public)")
                 return true
             } catch {

@@ -23,6 +23,7 @@ enum SessionTrash {
             logger.error("move to Trash failed: \(error.localizedDescription, privacy: .private)")
             return nil
         }
+        SessionIndexWriter.shared.sessionRemoved(dir)
         guard let trashed = resulting as URL? else { return nil }
         return TrashedSession(original: dir, trashed: trashed, name: name)
     }
@@ -42,6 +43,7 @@ enum SessionTrash {
             }
             do {
                 try fileManager.moveItem(at: item.trashed, to: item.original)
+                SessionIndexWriter.shared.sessionChanged(item.original)
             } catch {
                 logger.error("restore from Trash failed: \(error.localizedDescription, privacy: .private)")
                 failed.append(item.name)
