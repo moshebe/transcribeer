@@ -124,10 +124,7 @@ struct TranscribeerApp: App {
                 config: $config,
                 services: .live(transcription: runner.transcriptionService),
                 saveConfig: { ConfigManager.save($0) },
-                startRecording: { [runner] in
-                    guard !runner.state.isRecording else { return }
-                    runner.startRecording(config: ConfigManager.load())
-                }
+                startRecording: startFirstRecording
             )
         }
         .windowResizability(.contentSize)
@@ -683,5 +680,17 @@ extension TranscribeerApp {
             }
             try? await Task.sleep(for: Self.retentionInterval)
         }
+    }
+}
+
+// MARK: - First recording
+
+private extension TranscribeerApp {
+    /// The last step of the setup: record, and show the recording page, so
+    /// the user sees that it works.
+    func startFirstRecording() {
+        guard !runner.state.isRecording else { return }
+        runner.startRecording(config: ConfigManager.load())
+        appDelegate.mainWindowRequests.deliver(())
     }
 }

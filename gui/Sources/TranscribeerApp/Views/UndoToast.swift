@@ -41,3 +41,25 @@ struct UndoToast: View {
         }
     }
 }
+
+/// The toasts at the bottom of the History window: Undo after a delete, and
+/// the status of the last action.
+struct HistoryToasts: View {
+    let trashUndo: SessionTrashUndo
+    @Binding var statusText: String
+    let onRestore: ([TrashedSession]) -> Void
+    @Environment(\.undoManager) private var undoManager
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if !trashUndo.lastTrashed.isEmpty {
+                UndoToast(message: SessionTrash.movedMessage(trashUndo.lastTrashed)) {
+                    onRestore(trashUndo.takeForUndo(undoManager: undoManager))
+                } onDismiss: {
+                    withAnimation { trashUndo.dismiss() }
+                }
+            }
+            SessionStatusToast(statusText: $statusText)
+        }
+    }
+}

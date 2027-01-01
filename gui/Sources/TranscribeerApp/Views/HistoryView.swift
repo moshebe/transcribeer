@@ -78,16 +78,7 @@ struct HistoryView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
-                VStack(spacing: 8) {
-                    if !trashUndo.lastTrashed.isEmpty {
-                        UndoToast(message: SessionTrash.movedMessage(trashUndo.lastTrashed)) {
-                            restore(trashUndo.takeForUndo(undoManager: undoManager))
-                        } onDismiss: {
-                            withAnimation { trashUndo.dismiss() }
-                        }
-                    }
-                    SessionStatusToast(statusText: $statusText)
-                }
+                HistoryToasts(trashUndo: trashUndo, statusText: $statusText, onRestore: restore)
             }
         }
         .frame(minWidth: 800, minHeight: 500)
@@ -286,7 +277,7 @@ struct HistoryView: View {
         return List(selection: $selectedSessionIDs) {
             QueueSidebarRow(jobCount: runner.jobs.count)
                 .tag(QueueView.selectionTag)
-            ForEach(groupedSessions, id: \.title) { group in
+            ForEach(SessionGrouper.group(filteredSessions, now: Date()), id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.sessions) { session in
                         SessionRow(
@@ -435,7 +426,10 @@ struct HistoryView: View {
             )
         } else if let recording = recordingPageSession {
             RecordingView(
-                runner: runner, config: config, page: recording, onRenamed: refresh,
+                runner: runner,
+                config: config,
+                page: recording,
+                onRenamed: refresh,
                 onOpenSettings: { SettingsWindow.open($0, with: openWindow) },
             )
             .id(recording.session)
@@ -623,14 +617,6 @@ struct HistoryView: View {
         } catch {
             logger.error("history search failed: \(error.localizedDescription)")
         }
-    }
-
-    /// Sessions bucketed into Apple Notes–style date groups (Today,
-    /// Yesterday, Previous 7 Days, Previous 30 Days, then by year). Empty
-    /// buckets are omitted so the sidebar doesn't show hollow section
-    /// headers.
-    private var groupedSessions: [SessionGroup] {
-        SessionGrouper.group(filteredSessions, now: Date())
     }
 
     private func refresh() {
