@@ -60,7 +60,7 @@ extension PipelineRunner {
         guard let micURL = SessionManager.speakerFixAudio(session) else {
             throw SpeakerFix.Unavailable.noMicAudio
         }
-        let timing = try transcriptionService.readTiming(from: session)
+        let timing = transcriptionService.readTiming(from: session)
         let micOffset = DualSourceTranscriber.streamOffsets(timing).mic
         let options = TranscriptionService.speakerOptions(from: config)
         let diarize = speakerDiarize

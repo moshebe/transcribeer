@@ -1,6 +1,9 @@
 import CaptureCore
 import Foundation
+import os.log
 import TranscribeerCore
+
+private let timingLogger = Logger(subsystem: "com.transcribeer", category: "timing")
 
 // MARK: - Apple SpeechAnalyzer (macOS 26+)
 
@@ -49,18 +52,23 @@ extension TranscriptionService {
         return TranscriptResult(output.segments)
     }
 
-    /// Read `timing.json` if present. Returns nil-anchored timing when the
-    /// file is missing; throws when the file exists but cannot be parsed so
-    /// data corruption is surfaced rather than masked.
-    func readTiming(from session: URL) throws -> DualSourceTranscriber.TimingInfo {
+    /// Read `timing.json`. Without it, or when it is damaged, both sources
+    /// start at the same time: they can then be apart by a part of a second,
+    /// which is far better than no transcript. A damaged file is written to
+    /// the system log and to `run.log`.
+    func readTiming(from session: URL) -> DualSourceTranscriber.TimingInfo {
         let timingURL = session.appendingPathComponent("timing.json")
         guard FileManager.default.fileExists(atPath: timingURL.path) else {
             return .init(micStartEpoch: nil, sysStartEpoch: nil)
         }
-        let metadata = try TimingMetadata.read(from: timingURL)
-        return .init(
-            micStartEpoch: metadata.micStartEpoch,
-            sysStartEpoch: metadata.sysStartEpoch
-        )
+        do {
+            let metadata = try TimingMetadata.read(from: timingURL)
+            return .init(micStartEpoch: metadata.micStartEpoch, sysStartEpoch: metadata.sysStartEpoch)
+        } catch {
+            timingLogger.warning("timing.json is damaged: \(error.localizedDescription, privacy: .private)")
+            SessionLogger(logPath: session.appendingPathComponent("run.log"))
+                .log("timing.json is damaged; both sources are taken to start at the same time")
+            return .init(micStartEpoch: nil, sysStartEpoch: nil)
+        }
     }
 }

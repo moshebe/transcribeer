@@ -253,7 +253,7 @@ final class TranscriptionService {
     func transcribe(session: URL, config: AppConfig, run: TranscriptionRun) async throws -> TranscriptResult {
         var config = config
         config.audio.diarizeMicMultiuser = false
-        let timing = try readTiming(from: session)
+        let timing = readTiming(from: session)
         let backend = TranscriptionBackend.from(config.transcriptionBackend)
         if backend.isLocal {
             localTranscriptions += 1

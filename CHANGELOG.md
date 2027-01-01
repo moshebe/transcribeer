@@ -33,6 +33,7 @@ Fixed:
 - "Re-transcribe" during the summary of a recording says that the meeting is still being processed, not "Already queued".
 - Opening a Settings page no longer writes the API key to the Keychain again.
 - The preview line in the sidebar shows plain text without Markdown marks.
+- A damaged `timing.json` no longer stops a transcription.
 - Hebrew titles, tags and notes have the correct direction.
 
 ## 0.6.0 - 2027-01-01
