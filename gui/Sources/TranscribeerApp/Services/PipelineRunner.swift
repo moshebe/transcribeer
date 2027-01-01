@@ -37,10 +37,28 @@ final class PipelineRunner {
         didSet {
             if !state.isRecording { displaySleepBlocker.release() }
             // Work on this Mac waits for the recording; start it when it ends.
-            if oldValue.isRecording != state.isRecording { requestSchedule() }
+            if oldValue.isRecording != state.isRecording {
+                requestSchedule()
+                tellDiarizationGate(recording: state.isRecording)
+            }
         }
     }
     var currentSession: URL?
+
+    /// Grows with each recording start and end, so the gate ignores a late call.
+    private static var diarizationGateRevision = 0
+
+    /// Told when a recording starts and ends. Only tests change it.
+    var diarizationGate = DiarizationGate.shared
+
+    /// Speaker separation is work on this Mac too: none starts while a
+    /// recording runs, also at the end of a cloud job.
+    private func tellDiarizationGate(recording: Bool) {
+        Self.diarizationGateRevision += 1
+        let revision = Self.diarizationGateRevision
+        let gate = diarizationGate
+        Task { await gate.setRecording(recording, revision: revision) }
+    }
     /// Sessions from Record until the hand-off to the queue (capture, mix,
     /// post-recording prompt). History must not delete them.
     var recordingLaneSessions: Set<URL> = []

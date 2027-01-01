@@ -31,7 +31,7 @@ extension TranscriptionService {
             onSys: { value in
                 Task { @MainActor in self.applySysProgress(value, to: run) }
             },
-            onSeparatingSpeakers: { Task { @MainActor in run.isSeparatingSpeakers = true } }
+            onSeparationStage: { stage in Task { @MainActor in run.speakerStage = stage } }
         )
         let options = TinyASRTranscriber.Options(
             language: config.language,

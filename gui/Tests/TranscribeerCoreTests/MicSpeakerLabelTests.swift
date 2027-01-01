@@ -118,20 +118,21 @@ struct MicSpeakerLabelTests {
         #expect(result.map(\.speaker) == ["Speaker 0", "Speaker 0"])
     }
 
-    @Test("The separation stage is reported once with diarization on, never with it off")
-    func separatingSpeakersCallback() async throws {
+    @Test("The separation stage reaches the caller with diarization on, never with it off")
+    func separationStageCallback() async throws {
         for diarizeMic in [true, false] {
-            let calls = Counter()
+            let stages = StageCount()
             _ = try await DualSourceTranscriber.labelAndMerge(
                 micSegments: Self.micSegments,
                 sysSegments: nil,
                 micURL: Self.micURL,
                 timing: .init(micStartEpoch: 0, sysStartEpoch: nil),
                 options: .init(selfLabel: "You", otherLabel: "Them", diarizeMic: diarizeMic),
-                diarize: { _, _ in [] },
-                onSeparatingSpeakers: { calls.add() }
+                // Like `DiarizationService.diarize`: the work runs inside a gate.
+                diarize: { _, _ in try await DiarizationGate().run { [] } },
+                onSeparationStage: { stages.add($0) }
             )
-            #expect(calls.value == (diarizeMic ? 1 : 0))
+            #expect(stages.all == (diarizeMic ? [.running] : []))
         }
     }
 
@@ -227,9 +228,9 @@ struct MicSpeakerLabelTests {
     }
 }
 
-private final class Counter: @unchecked Sendable {
+private final class StageCount: @unchecked Sendable {
     private let lock = NSLock()
-    private var count = 0
-    var value: Int { lock.withLock { count } }
-    func add() { lock.withLock { count += 1 } }
+    private var stages: [DiarizationGate.Stage] = []
+    var all: [DiarizationGate.Stage] { lock.withLock { stages } }
+    func add(_ stage: DiarizationGate.Stage) { lock.withLock { stages.append(stage) } }
 }

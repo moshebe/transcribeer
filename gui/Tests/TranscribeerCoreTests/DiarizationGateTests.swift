@@ -97,6 +97,97 @@ struct DiarizationGateTests {
         #expect(value == "next")
     }
 
+    // MARK: - Recording
+
+    @Test("No run starts while a recording runs; it starts when the recording ends")
+    func waitsForRecording() async throws {
+        let gate = DiarizationGate()
+        let stages = StageLog()
+        await gate.setRecording(true, revision: 1)
+        let job = Task {
+            try await DiarizationGate.$stageObserver.withValue({ stages.add($0) }) {
+                try await gate.run { "done" }
+            }
+        }
+        try await waitUntil { await gate.waitingCount == 1 }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(stages.all == [.waitingForRecording], "still waiting while the recording runs")
+
+        await gate.setRecording(false, revision: 2)
+        let value = try await job.value
+        #expect(value == "done")
+        #expect(stages.all == [.waitingForRecording, .waitingForTurn, .running])
+    }
+
+    @Test("A run that started before the recording finishes; the next one waits for the recording")
+    func runningJobFinishes() async throws {
+        let gate = DiarizationGate()
+        let holder = Latch()
+        let first = Task { try await gate.run { await holder.wait(); return 1 } }
+        try await waitUntil { await holder.isWaiting }
+        await gate.setRecording(true, revision: 1)
+        let second = Task { try await gate.run { 2 } }
+        try await waitUntil { await gate.waitingCount == 1 }
+
+        await holder.open()
+        let firstValue = try await first.value
+        #expect(firstValue == 1)
+        try await Task.sleep(for: .milliseconds(30))
+        let waiting = await gate.waitingCount
+        #expect(waiting == 1, "the second run waits for the recording, not only for the first run")
+
+        await gate.setRecording(false, revision: 2)
+        let secondValue = try await second.value
+        #expect(secondValue == 2)
+    }
+
+    @Test("A run that waits for the recording stops at once when it is cancelled")
+    func cancelWhileWaitingForRecording() async throws {
+        let gate = DiarizationGate()
+        let ran = OSAllocatedUnfairLock(initialState: false)
+        await gate.setRecording(true, revision: 1)
+        let job = Task { try await gate.run { ran.withLock { $0 = true } } }
+        try await waitUntil { await gate.waitingCount == 1 }
+
+        job.cancel()
+        await #expect(throws: CancellationError.self) { try await job.value }
+        await gate.setRecording(false, revision: 2)
+        let waiting = await gate.waitingCount
+        #expect(waiting == 0)
+        #expect(!ran.withLock { $0 })
+    }
+
+    @Test("A late call with an older revision does not change the recording state")
+    func olderRevisionIgnored() async throws {
+        let gate = DiarizationGate()
+        await gate.setRecording(true, revision: 2)
+        await gate.setRecording(false, revision: 1)
+        let paused = await gate.isPausedForRecording
+        #expect(paused)
+        await gate.setRecording(false, revision: 3)
+        let value = try await gate.run { 5 }
+        #expect(value == 5)
+    }
+
+    @Test("A run that waits for another reports waiting for its turn, then running")
+    func stagesForTurn() async throws {
+        let gate = DiarizationGate()
+        let holder = Latch()
+        let stages = StageLog()
+        let first = Task { try await gate.run { await holder.wait() } }
+        try await waitUntil { await holder.isWaiting }
+        let second = Task {
+            try await DiarizationGate.$stageObserver.withValue({ stages.add($0) }) {
+                try await gate.run { }
+            }
+        }
+        try await waitUntil { await gate.waitingCount == 1 }
+        await holder.open()
+        try await first.value
+        try await second.value
+        #expect(stages.all == [.waitingForTurn, .running])
+    }
+
     // MARK: - Helpers
 
     /// Polls `condition` for up to 2 s.
@@ -126,4 +217,12 @@ private actor Latch {
         waiters.forEach { $0.resume() }
         waiters = []
     }
+}
+
+/// Stages a run reported, in order.
+private final class StageLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stages: [DiarizationGate.Stage] = []
+    var all: [DiarizationGate.Stage] { lock.withLock { stages } }
+    func add(_ stage: DiarizationGate.Stage) { lock.withLock { stages.append(stage) } }
 }
