@@ -368,11 +368,7 @@ struct MeetingTools {
     /// `people` of a meeting: name, `from` (`seen`, `invited`, `added`) and
     /// `me` for the user. An email only for a guest with no name.
     static func people(_ record: SessionRecord) -> [JSONRPC.Object] {
-        record.meetingPeople.map { person in
-            var item: JSONRPC.Object = ["name": person.name, "from": person.source.rawValue]
-            if person.isMe { item["me"] = true }
-            return item
-        }
+        record.meetingPeople.map(\.jsonObject)
     }
 
     /// Rounded seconds, or `nil` for a value that isn't a valid time span.

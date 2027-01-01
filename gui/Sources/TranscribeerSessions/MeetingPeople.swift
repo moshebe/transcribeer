@@ -27,6 +27,13 @@ public struct MeetingPerson: Equatable, Sendable {
         self.isMe = isMe
     }
 
+    /// As JSON: `name`, `from`, and `me: true` for the user only.
+    public var jsonObject: [String: Any] {
+        var item: [String: Any] = ["name": name, "from": source.rawValue]
+        if isMe { item["me"] = true }
+        return item
+    }
+
     /// Whether `query` is part of the name, without case and accents.
     public func matches(_ query: String) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
