@@ -165,7 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return menu
     }
 
+    @MainActor
     func applicationWillTerminate(_ notification: Notification) {
+        // The quit stop saves them too; this covers a quit it did not run.
+        runner?.recordingNotes.flush()
         GlobalHotkeyManager.shared.unregisterAll()
         SubscriptionCLIRunner.stopAll()
         SilentAudioWatcher.removeLeftoverNotifications()

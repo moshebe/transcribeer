@@ -58,6 +58,7 @@ struct HistoryView: View {
     }
 
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationSplitView {
@@ -72,6 +73,8 @@ struct HistoryView: View {
                 )
                 detailPanel
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // After Stop, the recording page fades into the session.
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: recordingPageSession)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
@@ -266,6 +269,10 @@ struct HistoryView: View {
         // produced sessions and artifacts show up immediately.
         refresh()
 
+        // The recording ended: read the session again, with its notes.
+        if old.isRecording, !new.isRecording, let id = selectedSessionID {
+            loadDetail(sessionID: id)
+        }
         if let id = HistorySelection.afterStateChange(from: old, to: new, currentSession: runner.currentSession) {
             selectedSessionIDs = [id]
             loadDetail(sessionID: id)
@@ -426,6 +433,13 @@ struct HistoryView: View {
                     refresh()
                 },
             )
+        } else if let recording = recordingPageSession {
+            RecordingView(
+                runner: runner, config: config, page: recording, onRenamed: refresh,
+                onOpenSettings: { SettingsWindow.open($0, with: openWindow) },
+            )
+            .id(recording.session)
+            .transition(.opacity)
         } else if let detail, selectedSessionID != nil,
                   let session = sessions.first(where: { $0.id == detail.sessionID }) {
             // The session comes from the loaded details, not from the selection: for a moment the
@@ -516,6 +530,12 @@ struct HistoryView: View {
     }
 
     // MARK: - Helpers
+
+    /// The session to show as the recording page: the selected one, while
+    /// it records.
+    private var recordingPageSession: HistorySelection.RecordingPage? {
+        HistorySelection.recordingPage(runner.state, session: runner.currentSession, selected: selectedSessionID)
+    }
 
     private var filteredSessions: [Session] {
         let hits = activeContentHits

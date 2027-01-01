@@ -12,6 +12,7 @@ extension PipelineRunner {
     /// When the mix already runs, return at once and write `endedAt` here.
     /// Returns `false` when `timeout` passed first.
     func stopForTermination(timeout: Duration) async -> Bool {
+        recordingNotes.flush()
         let session = currentSession
         let startedAt: Date? = if case let .recording(startTime) = state { startTime } else { nil }
         return await Self.stopForTermination(

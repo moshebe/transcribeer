@@ -65,6 +65,10 @@ enum SettingsDestination: Equatable {
     case concurrencyLimits
     /// A notice about a transcription model.
     case transcriptionModels
+    /// The warning about a silent microphone on the recording page.
+    case microphone
+    /// "Change" on the recording page: what runs after Stop.
+    case afterRecording
 
     var page: SettingsPage? {
         switch self {
@@ -72,6 +76,8 @@ enum SettingsDestination: Equatable {
         case .editProfiles: .prompts
         case .concurrencyLimits: .pipeline
         case .transcriptionModels: .transcription
+        case .microphone: .audio
+        case .afterRecording: .pipeline
         }
     }
 
