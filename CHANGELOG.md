@@ -5,6 +5,10 @@ All notable changes are documented here.
 ## Unreleased
 
 New:
+- Tags on meetings: `1:1`, `Interview`, `Directors`, `Customer`, `Team sync`, and your own tags. Add and remove them on the session page, or for several selected sessions in the History list (also from the right-click menu). Local rules add tags with no AI: `1:1` when one other person was in the meeting, the others when a word from the tag's list is in the title or the calendar event title. Edit the word lists with "Edit Rules…". A tag you remove is never added again by a rule. Tags are saved in `meta.json` as `tags`, `tag_sources` and `removed_tags`.
+- The History sidebar has a Filter: tags, people and status (Complete, Not complete, Failed). Pick several values; the Filter button shows how many are on, and Clear turns them off. It works together with the search, and the search also finds a meeting by its tag.
+- Undo after Delete in the History list: the toast has an Undo button, and Edit → Undo works too. The session comes back from the Trash.
+- Hebrew titles read right to left in the History list, in the session header and in tags.
 - Opening the app from Spotlight, Finder or the Dock shows the main window, also when the app already runs. The "open app" hotkey does the same. A start at login stays in the menu bar.
 - A new session page: a comfortable text width, larger text, and the player with its waveform at the bottom.
 - Hebrew and English in one summary: each paragraph and list reads from its own side.

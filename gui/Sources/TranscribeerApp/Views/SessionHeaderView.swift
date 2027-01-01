@@ -19,6 +19,8 @@ struct SessionHeaderView: View {
                 .textFieldStyle(.plain)
                 .font(.title.weight(.semibold))
                 .onSubmit(onSubmitName)
+                // A Hebrew title reads and aligns right to left.
+                .environment(\.layoutDirection, TextDirection.paragraphDirection(name))
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) { facts(separator: true) }

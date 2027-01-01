@@ -68,13 +68,15 @@ extension CompletionAction {
 
 /// The History sidebar search, as pure functions.
 enum SessionSearch {
-    /// A row is listed when the query is empty, the title matches, or the
-    /// session content matched (`hasContentHit`). The title rule is the
-    /// History search rule: ignores case and diacritics.
-    static func matches(name: String, query: String, hasContentHit: Bool = false) -> Bool {
+    /// A row is listed when the query is empty, the title or a tag matches,
+    /// or the session content matched (`hasContentHit`). The title rule is
+    /// the History search rule: ignores case and diacritics. A tag match
+    /// lets the user search by type of meeting ("interview").
+    static func matches(name: String, query: String, tags: [String] = [], hasContentHit: Bool = false) -> Bool {
         HistorySearchFolding.normalizedQuery(query) == nil
             || hasContentHit
             || HistorySearchService.matchesTitle(name, query: query)
+            || tags.contains { HistorySearchService.matchesTitle($0, query: query) }
     }
 
     /// The search text to use when the app jumps to the session called `name`.

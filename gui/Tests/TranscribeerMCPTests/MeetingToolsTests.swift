@@ -9,10 +9,10 @@ struct MeetingToolsTests {
 
     // MARK: - list_meetings
 
-    @Test("list_meetings returns both pinned sessions with their fields")
+    @Test("list_meetings returns every pinned session with its fields")
     func listPinned() throws {
         let json = try harness.toolJSON("list_meetings")
-        #expect(json["total"] as? Int == 2)
+        #expect(json["total"] as? Int == 3)
         #expect(json["nextCursor"] == nil)
         let meetings = try #require(json["meetings"] as? [[String: Any]])
         let budget = try #require(meetings.first { $0["id"] as? String == "v0.3-two-source" })

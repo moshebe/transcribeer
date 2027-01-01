@@ -49,6 +49,24 @@ public enum SessionFiles {
         return array.compactMap(SessionParticipant.init(dict:))
     }
 
+    /// People of a session: participants seen in the call (the user not
+    /// counted), then the calendar invitees (name, else email). Each name
+    /// once, case ignored. The History filter lists these.
+    public static func people(from meta: [String: Any]) -> [String] {
+        let seen = participants(from: meta).filter { !$0.isMe }.map(\.name)
+        let event = meta["calendar_event"] as? [String: Any]
+        let invited = (event?["attendees"] as? [[String: Any]] ?? []).compactMap { attendee in
+            (attendee["name"] as? String).flatMap(nonBlank) ?? (attendee["email"] as? String).flatMap(nonBlank)
+        }
+        var keys: Set<String> = []
+        return (seen + invited).compactMap(nonBlank).filter { keys.insert($0.lowercased()).inserted }
+    }
+
+    private static func nonBlank(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     public static func creationDate(of dir: URL) -> Date {
         (try? dir.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
     }

@@ -23,6 +23,9 @@ rate unit tests (`TranscribeerE2ETests`). Step 4 is `swift run TranscribeerE2E`.
   source, notes, recording times, language, participants, calendar event,
   transcription and summary usage), `timing.json`, `transcript.txt` with a
   line past 99 minutes, `summary.md` and `description.txt`.
+- `v0.4-tags/`: tags with their sources and a removed tag (`tags`,
+  `tag_sources`, `removed_tags`), one other participant and one invitee,
+  so the `1:1` rule gives the pinned rule tag.
 - `v0.1-python/`: a session from the Python version: `meta.json` with only
   `name`, `tags` and `notes`; `Speaker 1` / `???` labels; Whisper special
   tokens and a wrapped line in the transcript; no `timing.json`.

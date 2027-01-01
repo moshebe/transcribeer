@@ -1,0 +1,56 @@
+{
+  "calendar_event": {
+    "attendees": [
+      {
+        "email": "noa@example.com",
+        "name": "Noa Peretz",
+        "status": "accepted"
+      }
+    ],
+    "calendar": "Work",
+    "end": "2026-12-14T15:30:00.000Z",
+    "external_id": "evt-456",
+    "matched_at": "start",
+    "organizer": "noa@example.com",
+    "self_status": "accepted",
+    "start": "2026-12-14T15:00:00.000Z",
+    "title": "Noa / Alex weekly"
+  },
+  "endedAt": "2026-12-14T15:29:10.000Z",
+  "language": "en",
+  "name": "Noa / Alex weekly",
+  "name_source": "calendar",
+  "notes": "",
+  "participants": [
+    {
+      "firstSeenAt": "2026-12-14T15:00:40.000Z",
+      "isCoHost": false,
+      "isGuest": false,
+      "isHost": true,
+      "isMe": false,
+      "lastSeenAt": "2026-12-14T15:29:00.000Z",
+      "name": "Noa Peretz"
+    },
+    {
+      "firstSeenAt": "2026-12-14T15:00:20.000Z",
+      "isCoHost": false,
+      "isGuest": false,
+      "isHost": false,
+      "isMe": true,
+      "lastSeenAt": "2026-12-14T15:29:05.000Z",
+      "name": "Alex Kim"
+    }
+  ],
+  "removed_tags": [
+    "Team sync"
+  ],
+  "startedAt": "2026-12-14T15:00:05.000Z",
+  "tag_sources": {
+    "1:1": "rule",
+    "hiring": "user"
+  },
+  "tags": [
+    "1:1",
+    "hiring"
+  ]
+}

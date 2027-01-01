@@ -26,6 +26,8 @@ struct SessionDetailView: View {
     /// Swap the current transcript or summary with its previous version.
     let onRestore: (PipelineStage) -> Void
     let onDismissFailure: () -> Void
+    /// The session's tags and the button that edits them, under the header.
+    var tagsRow: SessionTagsRow?
 
     /// Everything the detail view wants to override for a single regenerate:
     /// prompt profile, model, and one-shot "focus on X" instructions. A nil
@@ -93,6 +95,7 @@ struct SessionDetailView: View {
                     },
                     onTranscribe: onTranscribe,
                 )
+                if let tagsRow { tagsRow }
                 failureBanner
                 tabBar
                 if showsSummaryOptions { summaryOptions }
