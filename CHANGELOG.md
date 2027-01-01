@@ -2,7 +2,7 @@
 
 All notable changes are documented here.
 
-## Unreleased
+## 0.7.0 - 2027-01-01
 
 New:
 - **Calendar:** "Find calendar event" on every meeting, old ones too. It suggests the event at the time of the recording and says why. The page shows the invited people, their answers, the location and the agenda, and the next summary can use them. Email addresses, join links and passcodes are never sent.
@@ -27,22 +27,19 @@ Changed:
 - Speaker separation on the microphone runs on this Mac for every transcription service, one meeting at a time, and waits while you record.
 
 Fixed:
-- The history window no longer moves its list and page up under the toolbar after you choose a calendar event or open the outline, tags or summary options. The top of the page scrolls when it is tall, the Summary, Transcript and Notes tabs always stay in sight, and the tab actions become icons or a menu when the window is narrow.
-- The meeting context card is one closed line, like the outline, and opens after you choose an event. It shows 12 invited people and "Show all" for the rest.
+- The page of a meeting never grows past the window. Its top part scrolls when it is tall, the Summary, Transcript and Notes tabs always stay in sight, and the tab actions become icons or a menu when the window is narrow.
 - On macOS 26 the DEV badge and the status text in the main window toolbar ("Recording saved", "Transcribing…", an error) no longer fill a rounded glass frame to its edge. A long error is cut and no longer pushes the Record button into the overflow menu.
 - Not every voice at the microphone is "You" any more. In a meeting in a room, lines are labelled "Speaker 0", "Speaker 1" with the separation on, and "Speaker" with it off. In a call with one person at the microphone, "You" and "Them" stay.
 - Split cuts the microphone and system recordings too. Before, a re-transcribe of one half brought back the part that was cut off. The second half keeps the tags, people, calendar event and language, and a split waits until a running job ends.
 - A summary after a recording uses your edited "default" prompt. Before, it used the built-in one.
 - A quit or a crash after the transcript is saved no longer forgets the planned summary, also with voice separation off. A quit while the outline is made no longer pays for the summary again. The next start never replaces a summary that exists or that you edited.
 - Text typed in the summary editor when a queued summary starts is saved first and becomes the previous version. If the summary changes while you edit, your text is not saved over it: copy it, use it as the summary, or discard it.
-- Restore Previous of a summary keeps an outline that matches the transcript.
 - A title or a note typed just before you open another meeting, close the window or quit is no longer lost.
 - A cloud transcription that ends no longer unloads the model that a transcription on this Mac still uses.
 - "Re-transcribe" during the summary of a recording says that the meeting is still being processed, not "Already queued".
 - Opening a Settings page no longer writes the API key to the Keychain again.
 - The message at the end of a job names its meeting when another meeting is open. Before, "Summary done." could look like it was about the open one. "Queued…" no longer stays on the page of another meeting.
 - The Record button stays in the toolbar while a meeting is transcribed or summarized, so you can start the next recording.
-- The editor of a summary opens at the top. Before, the first lines were out of view.
 - A Hebrew name first in the list of people no longer moves the count to the other side.
 - Tables in a summary have lines between the rows. Before, a Hebrew table missed the line of its first column.
 - "No meeting matches" no longer covers the Queue row, and a search result starts at a full word.
