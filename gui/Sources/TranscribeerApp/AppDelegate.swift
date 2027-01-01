@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if MainWindowPolicy.opensAtLaunch(
             arguments: CommandLine.arguments,
             isLoginItem: Self.launchedAsLoginItem,
-            isDefaultLaunch: notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool,
+            isDefaultLaunch: notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true,
         ) {
             mainWindowRequests.deliver(())
         }

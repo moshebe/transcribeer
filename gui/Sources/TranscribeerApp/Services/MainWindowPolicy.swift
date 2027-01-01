@@ -8,7 +8,7 @@ enum MainWindowPolicy {
     /// Open the window when the user starts the app. Stay in the menu bar when
     /// the app starts at login, or when macOS starts it for another reason,
     /// such as a click on a notification (`isDefaultLaunch` is `false`).
-    static func opensAtLaunch(arguments: [String], isLoginItem: Bool, isDefaultLaunch: Bool?) -> Bool {
-        !arguments.contains(backgroundArgument) && !isLoginItem && isDefaultLaunch != false
+    static func opensAtLaunch(arguments: [String], isLoginItem: Bool, isDefaultLaunch: Bool) -> Bool {
+        !arguments.contains(backgroundArgument) && !isLoginItem && isDefaultLaunch
     }
 }

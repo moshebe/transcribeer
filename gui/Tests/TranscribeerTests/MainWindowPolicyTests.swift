@@ -3,10 +3,10 @@ import Testing
 @testable import TranscribeerApp
 
 struct MainWindowPolicyTests {
-    @Test("A start by the user opens the main window", arguments: [true, nil] as [Bool?])
-    func userLaunch(isDefaultLaunch: Bool?) {
+    @Test("A start by the user opens the main window")
+    func userLaunch() {
         #expect(MainWindowPolicy.opensAtLaunch(
-            arguments: ["TranscribeerApp"], isLoginItem: false, isDefaultLaunch: isDefaultLaunch,
+            arguments: ["TranscribeerApp"], isLoginItem: false, isDefaultLaunch: true,
         ))
     }
 
