@@ -26,6 +26,14 @@ struct SummaryBlocksTests {
         #expect(summary("# Notes\n\nDana and דנה met.\n\nAll good.").map { $0.prefix(1) } == ["L", "L", "L"])
     }
 
+    @Test("The address of a link does not change the direction", arguments: [
+        "- הצוות סיים.\n- [Design doc](https://example.com/a/long/address/of/a/page) נמצא בתיקייה.",
+        "- הצוות סיים.\n- המסמך: https://example.com/a/long/address/of/a/page",
+    ])
+    func linkAddress(markdown: String) {
+        #expect(SummaryBlocks.split(markdown).map(\.direction) == [.rightToLeft])
+    }
+
     @Test("A list splits only where the direction changes, and keeps its nested lines")
     func lists() {
         let text = "- Alex: send the file\n  - to Acme\n- Yossi: close the bug\n- דנה: לעדכן את השקופית"
