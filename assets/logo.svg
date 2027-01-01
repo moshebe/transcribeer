@@ -1,15 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <!-- Beer mug body -->
-  <rect x="15" y="30" width="55" height="55" rx="6" ry="6" fill="#F4A927" stroke="#C07B00" stroke-width="3"/>
-  <!-- Beer foam -->
-  <ellipse cx="42" cy="30" rx="28" ry="12" fill="#FFF9E6" stroke="#C07B00" stroke-width="2"/>
-  <ellipse cx="30" cy="26" rx="10" ry="8" fill="#FFFDF5"/>
-  <ellipse cx="50" cy="24" rx="12" ry="9" fill="#FFFDF5"/>
-  <ellipse cx="58" cy="27" rx="8" ry="7" fill="#FFFDF5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Transcribeer">
+  <!-- Source of logo.png and logo-readme.png. The tile is 824 px in a 1024 px canvas, with a soft shadow, like other macOS icons. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F7A93"/><stop offset="1" stop-color="#0A2A40"/></linearGradient>
+    <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFC54F"/><stop offset="1" stop-color="#F0921E"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".3"/></filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)" filter="url(#shadow)"/>
   <!-- Handle -->
-  <path d="M70 42 Q90 42 90 57 Q90 72 70 72" fill="none" stroke="#C07B00" stroke-width="7" stroke-linecap="round"/>
-  <!-- Bubble highlights -->
-  <circle cx="30" cy="55" r="4" fill="#FFE066" opacity="0.6"/>
-  <circle cx="45" cy="65" r="3" fill="#FFE066" opacity="0.5"/>
-  <circle cx="55" cy="50" r="3" fill="#FFE066" opacity="0.5"/>
+  <path d="M650 470h40a76 76 0 0 1 76 76v76a76 76 0 0 1-76 76h-40" fill="none" stroke="#FFF6E0" stroke-width="50" stroke-linecap="round"/>
+  <!-- Beer -->
+  <path d="M270 390h384v354a66 66 0 0 1-66 66H336a66 66 0 0 1-66-66z" fill="url(#beer)"/>
+  <!-- Foam -->
+  <path d="M246 376a72 72 0 0 1 72-72 92 92 0 0 1 164-46 82 82 0 0 1 112 46 72 72 0 0 1 84 72 64 64 0 0 1-64 64H352v62a37 37 0 0 1-74 0v-72a70 70 0 0 1-32-54z" fill="#FFF6E0"/>
+  <!-- Voice -->
+  <g fill="#0A2A40">
+    <rect x="322" y="594" width="36" height="76" rx="18"/>
+    <rect x="383" y="552" width="36" height="160" rx="18"/>
+    <rect x="444" y="514" width="36" height="236" rx="18"/>
+    <rect x="505" y="562" width="36" height="140" rx="18"/>
+    <rect x="566" y="600" width="36" height="64" rx="18"/>
+  </g>
 </svg>
