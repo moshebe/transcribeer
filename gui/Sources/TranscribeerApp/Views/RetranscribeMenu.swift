@@ -19,29 +19,37 @@ struct RetranscribeMenu: View {
     /// Why "Fix Speakers…" is off, or `nil` when it can run.
     var fixSpeakersUnavailable: String? = SpeakerFixText.noTranscript
     var onFixSpeakers: () -> Void = {}
+    /// Narrow page: the language is a submenu of the menu, not a picker beside it.
+    var compact = false
+    /// Narrow page: "Restore Previous" as a menu item, when a previous transcript exists.
+    var onRestorePrevious: (() -> Void)?
 
     @State private var availability = TranscriptionBackendAvailability.localOnly
 
     var body: some View {
         HStack(spacing: 8) {
-            languagePicker
+            if !compact { languagePicker }
             backendMenu
         }
         .task(id: config.transcriptionBackend) { await refreshAvailability() }
     }
 
     private var languagePicker: some View {
+        languageChoices
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .controlSize(.small)
+            .disabled(!canTranscribe)
+            .help("Spoken language for the next transcript. Click \(title) to apply.")
+    }
+
+    private var languageChoices: some View {
         Picker("Transcript language", selection: $language) {
             ForEach(TranscriptionLanguage.allCases) { option in
                 Text(option == .auto ? "Use Settings" : option.displayName).tag(option)
             }
         }
-        .pickerStyle(.menu)
-        .labelsHidden()
-        .fixedSize()
-        .controlSize(.small)
-        .disabled(!canTranscribe)
-        .help("Spoken language for the next transcript. Click \(title) to apply.")
     }
 
     private var backendMenu: some View {
@@ -65,6 +73,19 @@ struct RetranscribeMenu: View {
             }
             .disabled(fixSpeakersUnavailable != nil)
             .help(fixSpeakersUnavailable ?? SpeakerFixText.menuSubtitle)
+            if compact {
+                Divider()
+                languageChoices
+                    .pickerStyle(.menu)
+                    .disabled(!canTranscribe)
+                if let onRestorePrevious {
+                    Button(
+                        "Restore Previous Transcript",
+                        systemImage: "arrow.uturn.backward",
+                        action: onRestorePrevious,
+                    )
+                }
+            }
         } label: {
             Label(title, systemImage: "waveform.badge.magnifyingglass")
         } primaryAction: {

@@ -64,7 +64,7 @@ struct SessionHeaderView: View {
         }
         if let calendar {
             if separator { dot }
-            SessionCalendarButton(model: calendar)
+            SessionCalendarButton(model: calendar, isStacked: !separator)
         }
     }
 
