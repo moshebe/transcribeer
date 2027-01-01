@@ -27,6 +27,7 @@ New:
 - A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
 - A subscription tool that prints nothing for 5 minutes (Codex: 15) is stopped, and the summary fails with an error that says so.
 - AI assistants can look up meetings with less reading. `search_meetings` in `transcribeer-mcp` finds meetings with all or any of several words (`match: all` or `any`), also in Hebrew with prefix letters. `get_meeting` returns only the transcript lines in a time range (`transcript_from`, `transcript_to`), for example around a search snippet. Calls without the new arguments return what they returned before.
+- `list_meetings` and `search_meetings` in `transcribeer-mcp` filter by `people` and `tags` (every entry must match; a person by part of the name, without case and accents). Their results have `tags` and `people`, and each person says `seen` (in the call), `invited` (calendar only) or `added` (by you), with your edits. `get_meeting` no longer returns the email of a guest who has a name, and gives the organizer by name when it is known.
 
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.

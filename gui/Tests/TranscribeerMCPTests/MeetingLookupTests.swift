@@ -9,14 +9,14 @@ struct MeetingLookupTests {
 
     // MARK: - Today's calls
 
-    @Test("A search without match returns the same keys and values as match: phrase, and no new keys")
+    @Test("A search without match returns the same keys and values as match: phrase")
     func phraseUnchanged() throws {
         let plain = try harness.toolJSON("search_meetings", ["query": "budget"])
         let phrase = try harness.toolJSON("search_meetings", ["query": "budget", "match": "phrase"])
         #expect(Set(plain.keys) == ["query", "meetings", "total_meetings", "truncated"])
         #expect(NSDictionary(dictionary: plain) == NSDictionary(dictionary: phrase))
         let meeting = try #require((plain["meetings"] as? [[String: Any]])?.first)
-        #expect(Set(meeting.keys) == ["id", "title", "start", "match_count", "snippets"])
+        #expect(Set(meeting.keys) == ["id", "title", "start", "tags", "people", "match_count", "snippets"])
     }
 
     @Test("A phrase search still needs the words next to each other")
