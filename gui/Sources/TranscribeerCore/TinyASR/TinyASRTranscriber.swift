@@ -96,7 +96,13 @@ public enum TinyASRTranscriber {
             )
             // Same label as the WhisperKit path gives a mixed file without diarization.
             let labeled = result.map { segment in
-                LabeledSegment(start: segment.start, end: segment.end, speaker: "Speaker", text: segment.text)
+                LabeledSegment(
+                    start: segment.start,
+                    end: segment.end,
+                    speaker: "Speaker",
+                    text: segment.text,
+                    source: .mixed
+                )
             }
             return .init(segments: labeled, detectedLanguage: languages.detected)
         }

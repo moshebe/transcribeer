@@ -16,6 +16,7 @@ New:
 - The menu bar, the toolbar and the Dock menu show one line while several meetings process, for example "Processing 3 meetings".
 - A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
 - A subscription tool that prints nothing for 5 minutes (Codex: 15) is stopped, and the summary fails with an error that says so.
+- Each new transcript saves its segments in `segments.json` next to `transcript.txt`: the source (microphone or meeting audio), start, end and text of each segment, before the speakers are labelled and the lines joined. The file has a `version` field. It moves with the transcript into the previous version, is split with a session, and is deleted with the transcript by the clean-up of old sessions. Tools that do not know the file ignore it.
 
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.

@@ -11,7 +11,7 @@ extension TranscriptionService {
         config: AppConfig,
         timing: DualSourceTranscriber.TimingInfo,
         run: TranscriptionRun,
-    ) async throws -> String {
+    ) async throws -> TranscriptResult {
         guard #available(macOS 26.0, *) else {
             throw SpeechAnalyzerError.unsupportedOS
         }
@@ -46,7 +46,7 @@ extension TranscriptionService {
         }
 
         run.liveSegments = output.segments.map(Self.toLiveSegment)
-        return TranscriptFormatter.formatDual(output.segments)
+        return TranscriptResult(output.segments)
     }
 
     /// Read `timing.json` if present. Returns nil-anchored timing when the

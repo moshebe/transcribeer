@@ -10,7 +10,7 @@ extension TranscriptionService {
         config: AppConfig,
         timing: DualSourceTranscriber.TimingInfo,
         run: TranscriptionRun,
-    ) async throws -> String {
+    ) async throws -> TranscriptResult {
         disarmIdleTimer()
         run.begin()
 
@@ -50,7 +50,7 @@ extension TranscriptionService {
             run.detectedLanguage = detected
         }
         run.liveSegments = output.segments.map(Self.toLiveSegment)
-        return TranscriptFormatter.formatDual(output.segments)
+        return TranscriptResult(output.segments)
     }
 
     /// The meeting title and the participant names make the recognizer prefer

@@ -281,13 +281,14 @@ public enum DualSourceTranscriber {
         let labeled: [LabeledSegment]
         if cfg.diarization == "off" || cfg.diarization == "none" {
             labeled = segments.map { seg in
-                LabeledSegment(start: seg.start, end: seg.end, speaker: "Speaker", text: seg.text)
+                LabeledSegment(start: seg.start, end: seg.end, speaker: "Speaker", text: seg.text, source: .mixed)
             }
         } else {
             let diarSegments = try await diarizeFunc(mixed, cfg.numSpeakers > 0 ? cfg.numSpeakers : nil)
             labeled = TranscriptFormatter.assignSpeakers(
                 whisperSegments: segments,
-                diarSegments: diarSegments
+                diarSegments: diarSegments,
+                source: .mixed
             )
         }
 

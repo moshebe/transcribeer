@@ -487,7 +487,8 @@ final class PipelineRunner {
                 run: job.transcription,
             )
             try commitTranscript(
-                result,
+                result.text,
+                segments: result.segments,
                 session: session,
                 config: config,
                 startedAt: startedAt,

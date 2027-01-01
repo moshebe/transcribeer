@@ -1,0 +1,3 @@
+[00:00 -> 00:04] Speaker 0: Let's look at the plan for the new office.
+[00:04 -> 00:09] Speaker 1: I have the floor plans here.
+[00:09 -> 00:12] Speaker 0: Great, show us the second floor.

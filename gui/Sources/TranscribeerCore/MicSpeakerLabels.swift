@@ -1,5 +1,6 @@
 import Foundation
 import os
+import TranscribeerSessions
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "MicSpeakerLabels")
 
@@ -72,30 +73,53 @@ extension DualSourceTranscriber {
         onSeparationStage: (@Sendable (DiarizationGate.Stage) -> Void)? = nil
     ) async throws -> [LabeledSegment] {
         let (micOffset, sysOffset) = streamOffsets(timing)
-        let sysHasSpeech = !(sysSegments ?? []).isEmpty
-        let mic = try await labelMic(
-            micSegments ?? [],
+        let mic = (micSegments ?? []).map { timelineSegment($0, source: .mic, offset: micOffset) }
+        let sys = (sysSegments ?? []).map { timelineSegment($0, source: .sys, offset: sysOffset) }
+        return try await label(
+            mic + sys,
             micURL: micURL,
+            micOffset: micOffset,
+            options: options,
+            diarize: diarize,
+            onSeparationStage: onSeparationStage
+        )
+    }
+
+    /// Label segments that are already on the session timeline and
+    /// interleave them by start time. `labelAndMerge` and "Fix Speakers"
+    /// (from `segments.json`) both end here, so both give the same labels.
+    ///
+    /// - Parameter micOffset: start of the microphone file on the timeline;
+    ///   the diarizer's times are relative to that file.
+    public static func label(
+        _ segments: [SessionSegments.Segment],
+        micURL: URL?,
+        micOffset: Double,
+        options: SpeakerOptions,
+        diarize: Diarizer? = nil,
+        onSeparationStage: (@Sendable (DiarizationGate.Stage) -> Void)? = nil
+    ) async throws -> [LabeledSegment] {
+        let sysHasSpeech = segments.contains { $0.source == .sys }
+        let mic = try await labelMic(
+            segments.filter { $0.source == .mic },
+            micURL: micURL,
+            micOffset: micOffset,
             sysHasSpeech: sysHasSpeech,
             options: options,
             diarize: diarize,
             onSeparationStage: onSeparationStage
         )
-        let micShifted = mic.map { seg in
-            LabeledSegment(start: seg.start + micOffset, end: seg.end + micOffset, speaker: seg.speaker, text: seg.text)
-        }
-        let sys = (sysSegments ?? []).map { seg in
-            LabeledSegment(
-                start: seg.start + sysOffset,
-                end: seg.end + sysOffset,
-                speaker: options.otherLabel,
-                text: seg.text
-            )
+        let others = segments.compactMap { seg -> LabeledSegment? in
+            switch seg.source {
+            case .mic: nil
+            case .sys: labeled(seg, options.otherLabel)
+            case .mixed: labeled(seg, neutralLabel)
+            }
         }
         // Stable interleave: earlier start wins; on ties, the microphone comes first.
-        return (micShifted + sys).sorted { a, b in
+        return (mic + others).sorted { a, b in
             if a.start != b.start { return a.start < b.start }
-            return a.speaker != options.otherLabel && b.speaker == options.otherLabel
+            return a.source == .mic && b.source != .mic
         }
     }
 
@@ -107,13 +131,15 @@ extension DualSourceTranscriber {
     /// 1 minute in each 10 minutes of speech counts as a real voice.
     static let singleVoiceMaxRestShare = 0.10
 
-    /// Microphone segments with their speaker label, times not shifted.
+    /// Microphone segments with their speaker label. Times are on the
+    /// timeline; the diarizer's times are moved there with `micOffset`.
     static func labelMic(
-        _ segments: [TranscriptSegment],
+        _ segments: [SessionSegments.Segment],
         micURL: URL?,
+        micOffset: Double,
         sysHasSpeech: Bool,
         options: SpeakerOptions,
-        diarize: Diarizer?,
+        diarize: Diarizer? = nil,
         onSeparationStage: (@Sendable (DiarizationGate.Stage) -> Void)? = nil
     ) async throws -> [LabeledSegment] {
         guard !segments.isEmpty else { return [] }
@@ -124,12 +150,28 @@ extension DualSourceTranscriber {
             }
             // In a call, one voice at the microphone is the user.
             if let diarSegments, !(sysHasSpeech && isSingleVoice(diarSegments)) {
-                return TranscriptFormatter.assignSpeakers(whisperSegments: segments, diarSegments: diarSegments)
+                return TranscriptFormatter.assignSpeakers(
+                    whisperSegments: segments.map { TranscriptSegment(start: $0.start, end: $0.end, text: $0.text) },
+                    diarSegments: diarSegments.map { shifted($0, by: micOffset) },
+                    source: .mic
+                )
             }
         }
 
         let label = sysHasSpeech ? options.selfLabel : neutralLabel
         return segments.map { labeled($0, label) }
+    }
+
+    private static func timelineSegment(
+        _ seg: TranscriptSegment,
+        source: SessionSegments.Source,
+        offset: Double
+    ) -> SessionSegments.Segment {
+        SessionSegments.Segment(source: source, start: seg.start + offset, end: seg.end + offset, text: seg.text)
+    }
+
+    static func shifted(_ seg: DiarSegment, by offset: Double) -> DiarSegment {
+        DiarSegment(start: seg.start + offset, end: seg.end + offset, speaker: seg.speaker)
     }
 
     /// `true` when one voice holds all but `singleVoiceMaxRestShare` of the speech time.
@@ -174,7 +216,7 @@ extension DualSourceTranscriber {
         return diarSegments
     }
 
-    private static func labeled(_ seg: TranscriptSegment, _ speaker: String) -> LabeledSegment {
-        LabeledSegment(start: seg.start, end: seg.end, speaker: speaker, text: seg.text)
+    private static func labeled(_ seg: SessionSegments.Segment, _ speaker: String) -> LabeledSegment {
+        LabeledSegment(start: seg.start, end: seg.end, speaker: speaker, text: seg.text, source: seg.source)
     }
 }

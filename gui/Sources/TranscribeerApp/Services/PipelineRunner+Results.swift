@@ -1,5 +1,6 @@
 import Foundation
 import TranscribeerCore
+import TranscribeerSessions
 
 /// A run that finished without a usable result. The previous result stays.
 enum PipelineResultError: LocalizedError {
@@ -19,14 +20,16 @@ enum PipelineResultError: LocalizedError {
 /// `SessionManager.commitResult`. A failed, cancelled or empty run commits
 /// nothing, so the previous result stays on disk.
 extension PipelineRunner {
-    /// Commit a finished transcription: `transcript.txt`, the language
-    /// fields and `transcription_meta`.
+    /// Commit a finished transcription: `transcript.txt`, `segments.json`
+    /// (when given), the language fields and `transcription_meta`. An older
+    /// `segments.json` never stays next to a transcript it does not belong to.
     ///
     /// Checks for cancellation first: the transcriber can return a result
     /// after the user pressed Stop, and that result must not replace anything.
     /// `detectedLanguage` comes from the job's own run, never from another job.
     func commitTranscript(
         _ text: String,
+        segments: SessionSegments? = nil,
         session: URL,
         config: AppConfig,
         startedAt: Date,
@@ -50,7 +53,11 @@ extension PipelineRunner {
             // doesn't show a stale value.
             meta.updateValue(nil, forKey: "detected_language")
         }
-        try SessionManager.commitResult(.transcription, in: session, files: ["transcript.txt": text], meta: meta)
+        var files = [SessionFiles.transcriptFile: text]
+        if let segments {
+            files[SessionSegments.fileName] = try segments.encoded()
+        }
+        try SessionManager.commitResult(.transcription, in: session, files: files, meta: meta)
         for line in SubtitleExporter.export(
             transcript: text,
             to: session,

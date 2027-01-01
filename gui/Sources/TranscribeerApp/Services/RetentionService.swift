@@ -1,4 +1,5 @@
 import Foundation
+import TranscribeerSessions
 import os.log
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "retention")
@@ -73,6 +74,11 @@ enum RetentionService {
         if settings.deleteTranscript, hasSummary {
             if FileManager.default.fileExists(atPath: transcript.path) {
                 files.append(transcript)
+            }
+            // The segments hold the same words as the transcript.
+            let segments = session.appendingPathComponent(SessionSegments.fileName)
+            if FileManager.default.fileExists(atPath: segments.path) {
+                files.append(segments)
             }
             // The kept previous version is a transcript too. Checked on its
             // own, so a sweep that removed only the current one retries it.
