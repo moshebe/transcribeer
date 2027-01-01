@@ -16,19 +16,23 @@ struct QueuedSession: Identifiable {
         case transcribe(languageOverride: String?, backendOverride: String?)
         /// Re-summarize from history or the nightly batch.
         case summarize(profile: String?, overrides: PipelineRunner.SummarizeOverrides)
+        /// Make `outline.json` for an older session from its transcript
+        /// (Settings → Summarization → Older meetings).
+        case outline
         /// Label the speakers of the transcript again on this Mac ("Fix Speakers").
         case fixSpeakers
         /// Separation left from before a quit (`PendingSpeakerSeparation`),
         /// then the planned summary when `summarize`.
         case separateSpeakers(summarize: Bool)
 
-        enum Kind { case recording, transcribe, summarize, fixSpeakers, separateSpeakers }
+        enum Kind { case recording, transcribe, summarize, outline, fixSpeakers, separateSpeakers }
 
         var kind: Kind {
             switch self {
             case .recording: .recording
             case .transcribe: .transcribe
             case .summarize: .summarize
+            case .outline: .outline
             case .fixSpeakers: .fixSpeakers
             case .separateSpeakers: .separateSpeakers
             }
@@ -93,7 +97,11 @@ extension PipelineRunner {
     func duplicateJob(of item: QueuedSession) -> ProcessingJob? {
         let kind = item.job.duplicateKind
         return jobs.first { other in
-            Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
+            // A summary job that only makes the outline now has its summary
+            // saved: a new request for the session waits for it, it does not
+            // repeat it.
+            guard other.stage != .outline || other.item.job.kind == .outline else { return false }
+            return Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
         }
     }
 
@@ -275,6 +283,8 @@ extension PipelineRunner {
             return await runTranscribeJob(job, languageOverride: languageOverride, backendOverride: backendOverride)
         case let .summarize(profile, overrides):
             return await runSummarizeJob(job, profile: profile, overrides: overrides)
+        case .outline:
+            return await runOutlineJob(job)
         case .fixSpeakers:
             return await runFixSpeakersJob(job)
         case .separateSpeakers(let summarize):

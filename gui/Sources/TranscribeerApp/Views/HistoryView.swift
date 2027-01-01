@@ -16,18 +16,18 @@ struct HistoryView: View {
 
     /// Sidebar rows (`HistoryRows`). `rows.revision` re-runs an open search
     /// when files change and makes the sidebar lists again.
-    @State private var rows = HistoryRows()
-    @State private var selectedSessionIDs: Set<String> = []
-    @State private var detail: SessionDetail?
-    @State private var summaryEditGate = SummaryEditGate()
-    @State private var searchText = ""
+    @State var rows = HistoryRows()
+    @State var selectedSessionIDs: Set<String> = []
+    @State var detail: SessionDetail?
+    @State var summaryEditGate = SummaryEditGate()
+    @State var searchText = ""
     /// Content matches for `contentHitsQuery`. Title matches need no search
     /// and show at once; these arrive after the debounce and the index scan.
-    @State private var contentHits: [String: HistorySearchHit] = [:]
-    @State private var contentHitsQuery = ""
-    @State private var searchService = HistorySearchService()
+    @State var contentHits: [String: HistorySearchHit] = [:]
+    @State var contentHitsQuery = ""
+    @State var searchService = HistorySearchService()
     @State private var profiles: [String] = ["default"]
-    @State private var statusText = ""
+    @State var statusText = ""
     /// One line per file that failed to import. Drives an alert: a toast
     /// hides after a few seconds, too soon to read a list.
     @State private var importFailures: [String] = []
@@ -39,7 +39,7 @@ struct HistoryView: View {
     /// Tracks the last session whose detail was actually read from disk so
     /// the `selectedSessionIDs` observer can skip reloads when the effective
     /// single-selection hasn't changed.
-    @State private var lastLoadedDetailID: String?
+    @State var lastLoadedDetailID: String?
     /// Cached availability for transcription backends. Drives the disabled
     /// state of cloud backends in the sidebar's right-click Transcribe
     /// submenu so users see *why* OpenAI/Gemini are greyed out (no API key)
@@ -48,19 +48,19 @@ struct HistoryView: View {
     @State private var transcriptionAvailability = TranscriptionBackendAvailability.localOnly
     @State private var filter = HistoryFilter()
     @State private var filterExpanded = false
-    @State private var tagRules = TagRulesStore.load()
-    @State private var trashUndo = SessionTrashUndo()
+    @State var tagRules = TagRulesStore.load()
+    @State var trashUndo = SessionTrashUndo()
     /// Bumped when `contentHits` is set.
-    @State private var hitsRevision = 0
+    @State var hitsRevision = 0
     @State private var sidebarMemo = HistorySidebarMemo()
-    @Environment(\.undoManager) private var undoManager
+    @Environment(\.undoManager) var undoManager
 
-    private var sessions: [Session] { rows.sessions }
+    var sessions: [Session] { rows.sessions }
 
     /// Single selection helper — `nil` when zero or multiple rows are selected.
     /// Used to decide whether to render the detail pane or a multi-select
     /// placeholder.
-    private var selectedSessionID: String? {
+    var selectedSessionID: String? {
         selectedSessionIDs.count == 1 ? selectedSessionIDs.first : nil
     }
 
@@ -133,6 +133,11 @@ struct HistoryView: View {
         // A transcript saved before its speakers are separated shows at once.
         .onChange(of: runner.savedTranscript) { _, saved in
             reloadOnPipelineFinish([saved.path])
+        }
+        // The outline and the description come after the summary is saved.
+        .onChange(of: runner.outliningSessionPaths) { old, new in
+            let finished = old.subtracting(new)
+            if !finished.isEmpty { reloadOnPipelineFinish(finished) }
         }
         .onChange(of: selectedSessionIDs) { _, _ in
             reloadForSelectionChange()
@@ -561,252 +566,6 @@ struct HistoryView: View {
             sessions: sessions,
             contentHits: activeContentHits,
         )
-    }
-
-    private func addTag(_ tag: String, to targets: [Session]) {
-        SessionManager.addTag(tag, to: targets.map(\.path))
-        refreshAfterTagChange(targets)
-    }
-
-    private func removeTag(_ tag: String, from targets: [Session]) {
-        SessionManager.removeTag(tag, from: targets.map(\.path))
-        refreshAfterTagChange(targets)
-    }
-
-    private func refreshAfterTagChange(_ targets: [Session]) {
-        reloadRows(targets.map(\.path))
-        if let id = selectedSessionID { loadDetail(sessionID: id) }
-    }
-
-    private struct SearchTrigger: Equatable {
-        let query: String
-        let revision: Int
-    }
-
-    /// Content hits for the query the user sees now. Hits of an older query
-    /// are ignored so a slow search never shows stale rows.
-    private var activeContentHits: [String: HistorySearchHit] {
-        contentHitsQuery == searchText ? contentHits : [:]
-    }
-
-    /// Find-bar request for the selected session: the query and the tab where
-    /// the match is. `nil` when the row matched by title only.
-    private func findRequest(for session: Session) -> SessionDetailView.FindRequest? {
-        guard let hit = activeContentHits[session.id], let query = HistorySearchFolding.normalizedQuery(searchText)
-        else { return nil }
-        switch hit.field {
-        case .summary: return .init(query: query, tab: .summary)
-        case .transcript: return .init(query: query, tab: .transcript)
-        case .notes: return .init(query: query, tab: .notes)
-        case .title, .participants: return nil
-        }
-    }
-
-    private func runContentSearch() async {
-        let query = searchText
-        guard HistorySearchFolding.normalizedQuery(query) != nil else {
-            contentHits = [:]
-            contentHitsQuery = ""
-            hitsRevision += 1
-            return
-        }
-        // Debounce: a newer keystroke cancels this task during the sleep.
-        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-        let targets = sessions.map { HistorySearchTarget(id: $0.id, path: $0.path) }
-        do {
-            let hits = try await searchService.search(query: query, in: targets)
-            contentHits = hits
-            contentHitsQuery = query
-            hitsRevision += 1
-        } catch is CancellationError {
-            return
-        } catch {
-            logger.error("history search failed: \(error.localizedDescription)")
-        }
-    }
-
-    /// Read the whole list again, off the main thread. Rows of folders that
-    /// did not change come from `SessionListCache`. Use it when folders may
-    /// have come or gone; for an edit of known sessions use `reloadRows`.
-    private func refresh() {
-        let token = rows.startRead()
-        let sessionsDir = config.expandedSessionsDir
-        let rules = tagRules
-        Task {
-            let listing = await Task.detached(priority: .userInitiated) {
-                SessionListCache.shared.load(sessionsDir: sessionsDir, rules: rules)
-            }.value
-            switch rows.outcome(of: token) {
-            case .drop: return
-            case .readAgain: refresh()
-            case .apply:
-                rows.apply(listing.sessions)
-                pruneSelection()
-                // Tag rules write `meta.json` on the main thread like every other
-                // edit, in short steps. A session the pipeline still writes waits.
-                let tags = await TagRuleBackfill.run(listing.needTagRules, rules: tagRules) { dir in
-                    runner.isSessionInUse(dir)
-                }
-                if !tags.changed.isEmpty { refresh() }
-            }
-        }
-    }
-
-    /// Read only the rows of `dirs` again, at once. Tag rules run on them
-    /// first, as in a full read.
-    private func reloadRows(_ dirs: [URL]) {
-        for dir in dirs where !runner.isSessionInUse(dir) {
-            SessionManager.applyTagRules(dir, rules: tagRules)
-        }
-        rows.replaceRows(dirs)
-        pruneSelection()
-    }
-
-    /// Drop selections for sessions that no longer exist (e.g. deleted
-    /// from disk) so the detail pane doesn't show stale rows.
-    private func pruneSelection() {
-        let existing = Set(sessions.map(\.id)).union([QueueView.selectionTag])
-        let pruned = selectedSessionIDs.intersection(existing)
-        if pruned != selectedSessionIDs { selectedSessionIDs = pruned }
-    }
-
-    private func loadDetail(sessionID: String?) {
-        lastLoadedDetailID = sessionID
-        guard let sessionID, sessionID != QueueView.selectionTag else {
-            detail = nil
-            return
-        }
-        detail = SessionManager.sessionDetail(URL(fileURLWithPath: sessionID), selfLabel: config.audio.selfLabel)
-    }
-
-    /// Run `SessionSplitter` on `session` and, when it succeeds, refresh the
-    /// sidebar and jump to the freshly created tail session so the user can
-    /// immediately see what was moved out.
-    private func splitSession(_ session: Session, at splitTime: TimeInterval) {
-        statusText = "Splitting recording\u{2026}"
-        Task { @MainActor in
-            do {
-                let new = try await SessionSplitter.split(
-                    session: session.path,
-                    at: splitTime,
-                    sessionsDir: config.expandedSessionsDir,
-                    exportFormats: config.integrations.exportFormats,
-                    isInUse: { runner.isSessionInUse(session.path) },
-                )
-                reloadRows([session.path, new])
-                selectedSessionIDs = [new.path]
-                loadDetail(sessionID: new.path)
-                statusText = "Split into a new session."
-            } catch {
-                statusText = "Split failed: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    /// Skips sessions the pipeline still uses: trashing a folder that is
-    /// recording or processing loses the meeting.
-    private func deleteSessions(_ targets: [Session]) {
-        let (deletable, inUse) = SessionDeletionFilter.split(targets) { runner.isSessionInUse($0.path) }
-        var trashed: [TrashedSession] = []
-        var failed: [String] = []
-        for session in deletable {
-            if let item = SessionTrash.moveToTrash(session.path, name: session.name) {
-                trashed.append(item)
-                selectedSessionIDs.remove(session.id)
-            } else {
-                failed.append(session.name)
-            }
-        }
-        let deleted = trashed.count
-        withAnimation {
-            trashUndo.offer(trashed, undoManager: undoManager) { restore($0) }
-        }
-        if deleted > 0, detail != nil, selectedSessionID == nil {
-            detail = nil
-        }
-        let skipped = SessionDeletionFilter.skippedMessage(count: inUse.count) ?? ""
-        // The Undo toast says what moved; the status toast only what failed.
-        let deletedText = failed.isEmpty ? "" : SessionDeletionFilter.deletedMessage(deleted: deleted, failed: failed)
-        statusText = [deletedText, skipped]
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        reloadRows(deletable.map(\.path))
-    }
-
-    /// Put sessions back from the Trash and select a single one.
-    private func restore(_ items: [TrashedSession]) {
-        guard !items.isEmpty else { return }
-        statusText = withAnimation { trashUndo.restore(items) }
-        reloadRows(items.map(\.original))
-        if items.count == 1, let item = items.first, sessions.contains(where: { $0.id == item.original.path }) {
-            selectedSessionIDs = [item.original.path]
-            loadDetail(sessionID: item.original.path)
-        }
-    }
-
-    // MARK: - Pipeline actions
-
-    // Shared pipeline entry points for the detail-pane buttons and the
-    // sidebar right-click submenus. Status text + post-run detail reload
-    // mirror the original closure wiring; the `selectedSessionID` check is
-    // a backstop — the primary refresh is `onChange(of: runner.…Session)`.
-    private func transcribe(session: Session, request: SessionDetailView.TranscribeRequest) {
-        statusText = runner.isProcessingActive ? "Queued…" : ""
-        let target = session.path
-        Task {
-            let result = await runner.transcribeSession(
-                target,
-                config: config,
-                languageOverride: request.language,
-                backendOverride: request.backend
-            )
-            statusText = StatusToastPolicy.text(for: result, stage: .transcription)
-            reloadRows([target])
-            if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
-        }
-    }
-
-    private func summarize(session: Session, request: SessionDetailView.SummaryRequest, replacesEdit: Bool = false) {
-        if let blocked = summaryEditGate.block(session, request, replacesEdit: replacesEdit) {
-            statusText = blocked
-            return
-        }
-        statusText = runner.isProcessingActive ? "Queued…" : "Summarizing…"
-        let target = session.path
-        let overrides = PipelineRunner.SummarizeOverrides(
-            backend: request.backend,
-            model: request.model,
-            focus: request.focus,
-            language: request.language
-        )
-        Task {
-            let result = await runner.summarizeSession(
-                target,
-                config: config,
-                profile: request.profile,
-                overrides: overrides
-            )
-            statusText = SummaryEditGate.statusText(for: result, replacesEdit: replacesEdit)
-            reloadRows([target])
-            if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
-        }
-    }
-
-    /// Run the failed stage of `session` again with the current settings.
-    private func tryAgain(_ session: Session) {
-        if session.lastFailure?.stage == .summarization {
-            summarize(session: session, request: .init())
-        } else {
-            transcribe(session: session, request: .init())
-        }
-    }
-
-    private func restorePrevious(_ stage: PipelineStage, session: Session) {
-        let result = runner.restorePrevious(stage, session: session.path, config: config)
-        let what = stage == .transcription ? "transcript" : "summary"
-        statusText = result.ok ? "Previous \(what) restored." : "Restore failed: \(result.error)"
-        reloadRows([session.path])
-        if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
     }
 }
 

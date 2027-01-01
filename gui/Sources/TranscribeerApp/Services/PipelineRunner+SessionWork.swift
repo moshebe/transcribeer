@@ -36,9 +36,13 @@ extension PipelineRunner {
         if let job = runningJob(for: session) {
             switch job.stage {
             case .summary:
-                guard isSummary else { return .none }
+                // The summary is saved and only the description is made.
+                guard isSummary, !job.isOutlining else { return .none }
                 return job.phase == .betweenStages ? .waitingForPlace : .running
             case .transcription: return isSummary ? .transcriptFirst : .running
+            // An outline job changes neither tab: the summary and the
+            // transcript stay readable while it runs.
+            case .outline: return .none
             case .speakers: return isSummary ? .none : .running
             case .separation:
                 guard isSummary else { return .running }

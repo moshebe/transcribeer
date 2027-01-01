@@ -1,6 +1,6 @@
 # Agent access: outline, index and lookup
 
-Status: decided, 2027-01-01. Steps 1 to 4 are built (see "Order of work"); steps 5 to 7 are not.
+Status: decided, 2027-01-01. Steps 1 to 7 are built (see "Order of work").
 
 ## Goal
 
@@ -90,7 +90,7 @@ Example for `tests/e2e/sessions/v0.3-two-source`, written by hand from its trans
 | Field | Rule |
 |---|---|
 | `version` | Integer. A reader ignores a file with a higher version. |
-| `transcript_sha256` | Hash of `transcript.txt` when the outline was made. A different hash means the outline is stale. |
+| `transcript_sha256` | SHA-256 of the bytes of `transcript.txt` on disk when the outline was made (labels, not speaker names). A different hash means the outline is stale; a speaker rename alone does not change it. |
 | `topics[]` | In time order, at most 20. `summary` is one sentence. |
 | `decisions[]` | `text`, `start_seconds`. Empty when nothing was decided. |
 | `action_items[]` | `text`, `start_seconds`; `owner` and `due` only when the transcript states them. `due` is the spoken text, not a computed date. |
@@ -230,9 +230,37 @@ Each step is one small PR and is useful by itself.
    `"outline":"missing"` and no `topics`, `keywords` or `action_items`. Measured on 500 invented sessions (debug
    build, Apple Silicon): a full rebuild takes about 0.5 to 0.8 seconds, one change about 5 ms, and the index is about
    250 KB (500 bytes a line).
-5. **`outline.json`**: format, checks and the call after the summary. Setting to turn it off.
-6. **Outline in MCP and index**, and `list_action_items`.
-7. **Outlines for old sessions**: the button with the estimate.
+5. **`outline.json`**: format, checks and the call after the summary. Setting to turn it off. *Done:*
+   `SessionOutline` and its checks in `TranscribeerSessions`, `SessionOutlineWriter` in the app, the switch and its
+   help text in **Settings → Summarization**, and the pinned session `tests/e2e/sessions/v0.5-outline`. The reply
+   also gives the description; when the outline fails or the switch is off, the description call runs as before.
+   Decisions made while building it:
+   - Unknown fields in the reply are dropped, not a reason to reject the whole reply. The file has known fields only.
+   - A reply with no valid topic is no outline. Code fences around the JSON are allowed; other text is not.
+   - `summary.md` is saved as soon as the summary stream ends. The outline and the description come in a second
+     step of the same job; the queue and the page say "Making the outline…". A Stop, a quit or a failure there keeps
+     the summary, and the run counts as done. The second step writes only when `summarization_meta.completed_at`
+     still matches (an edit keeps it, a new summary or a restore does not) and `transcript.txt` still has the hash.
+   - A new summary moves the old description to `previous/`. It keeps an `outline.json` that matches the transcript
+     (with its `outline_meta`) until the new one comes; a stale one goes to `previous/`.
+   - The AI gets the transcript with the speaker names, so owners are names; the hash is of the file on disk.
+   - The outline call's usage is saved as `outline_meta` in `meta.json`, with the fields of `summarization_meta`
+     (`backend`, `model`, `input_tokens`, `output_tokens`, `cost_usd`, `duration_seconds`, `completed_at`). It is
+     a summarization stage key, so it moves to `previous/` and back with the outline.
+   - With no transcript (the clean-up removed it), an outline counts as `fresh`.
+   - The session page shows the topics, action items and decisions in a panel under the tags (closed by default),
+     and the suggested tags as chips. `get_meeting` leaves out the suggestions: they are for the user.
+6. **Outline in MCP and index**, and `list_action_items`. *Done:* `get_meeting` returns `outline` (or `null`),
+   `list_meetings` returns `outline` and `topics` and its `query` also looks in topics and keywords,
+   `list_action_items` (with `meetings_without_outline`), and `topics`, `keywords`, `action_items` and `outline` in
+   each index line.
+7. **Outlines for old sessions**: the button with the estimate. *Done:* "Make Outlines…" in **Settings →
+   Summarization** lists sessions with a transcript and a missing or stale outline, and shows the count, the
+   estimated tokens (about 4 characters a token for English, 2 for Hebrew, plus about 600 for the prompt and 800
+   output tokens for each outline) and the cost from the price list. A subscription shows that it uses the plan's
+   limit and no price; Ollama shows no cost. The jobs go through the queue as `outline` jobs in the summary's lane,
+   and write only `outline.json` (and `description.txt` when there is none). The token numbers in "Token cost"
+   are still estimates: no local model was running to measure them without a paid call.
 
 Tests: format contract tests for every new field, a rule table for tags, an outline with bad times and unknown fields, an
 index rebuilt after a change by hand, and MCP process tests for each new argument.

@@ -90,6 +90,7 @@ struct UsageStoreTests {
             "name": "Sample",
             "transcription_meta": Self.usage("openai", "2027-01-10T10:00:00.000Z", seconds: 600, cost: 0.06),
             "summarization_meta": Self.usage("ollama", "2027-01-10T10:05:00.000Z", cost: 0),
+            "outline_meta": Self.usage("openai", "2027-01-10T10:06:00.000Z", cost: 0.02),
         ], to: dir.appendingPathComponent("meta.json"))
         try writeJSON(
             ["transcription_meta": Self.usage("whisperkit", "2026-12-30T10:00:00.000Z", seconds: 600, cost: 0)],
@@ -101,7 +102,10 @@ struct UsageStoreTests {
             to: dir.appendingPathComponent("previous/summarization.json"),
         )
         let records = SessionUsageScanner.read(dir, calendar: UsageReportTests.utc)
-        #expect(records.count == 3)
+        #expect(records.count == 4)
+        let outline = try #require(records.first { $0.record.stage == .outline })
+        #expect(outline.record.billing == .apiKey)
+        #expect(outline.record.costUSD == 0.02)
         let meetings = records.filter(\.record.isNewMeeting)
         #expect(meetings.map(\.record.backend) == ["whisperkit"])
         #expect(meetings.first?.record.month == UsageMonth(year: 2026, month: 12))

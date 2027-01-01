@@ -68,12 +68,16 @@ struct SessionDetail {
     let transcriptionUsage: PipelineUsage?
     /// Token/cost record for the last summarization, or `nil` if not tracked.
     let summarizationUsage: PipelineUsage?
+    /// Token/cost record of the outline call (`outline_meta`), or `nil`.
+    var outlineUsage: PipelineUsage?
     /// The last failed pipeline run, until dismissed or a later run succeeds.
     var lastFailure: SessionFailure?
     /// Stages with a previous result the user can restore.
     var restorableStages: Set<PipelineStage> = []
     /// Tags from `meta.json`, with where each came from.
     var tags = SessionTags()
+    /// `outline.json` with its status; `nil` when the session has none.
+    var outline: SessionOutline.Loaded?
     /// Names the user gave to the speaker labels (`speaker_names`).
     var speakerNames = SpeakerNames()
     /// People of the session to pick a speaker name from.
@@ -192,9 +196,11 @@ enum SessionManager {
                 .flatMap(PipelineUsage.init(dict:)),
             summarizationUsage: (meta["summarization_meta"] as? [String: Any])
                 .flatMap(PipelineUsage.init(dict:)),
+            outlineUsage: (meta[outlineUsageKey] as? [String: Any]).flatMap(PipelineUsage.init(dict:)),
             lastFailure: failure(in: meta),
             restorableStages: Set(PipelineStage.allCases.filter { hasPrevious($0, in: dir) }),
             tags: SessionTags(meta: meta),
+            outline: SessionOutline.load(folder: dir),
             speakerNames: SpeakerNames(meta: meta),
             people: people(in: meta),
             speakerFixUnavailable: speakerFixPlan(dir, selfLabel: selfLabel).failureValue,

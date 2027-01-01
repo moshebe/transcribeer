@@ -212,7 +212,7 @@ struct SessionResultHistoryTests {
             case .transcription:
                 try runner.commitTranscript("new", session: session, config: AppConfig(), startedAt: Date())
             case .summarization:
-                try runner.commitSummary("new", description: "d", usage: usage, session: session)
+                try runner.commitSummary("new", usage: usage, session: session)
             }
         }
         commit.cancel()

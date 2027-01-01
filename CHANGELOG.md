@@ -5,6 +5,15 @@ All notable changes are documented here.
 ## Unreleased
 
 New:
+- An outline for each meeting: after the summary, one more AI call with the same service writes `outline.json` with the topics and their times, the decisions, the action items (owner and due date only when they were said), keywords and suggested tags. The same call gives the sidebar description. On by default; turn it off in Settings → Summarization → "Make an outline for each meeting". It about doubles the input tokens of a summary. A failed outline never fails the summary.
+- The summary is saved as soon as it is written. The outline and the sidebar description come after it, and the page and the queue say "Making the outline…". You can read, copy and edit the summary meanwhile. A Stop, a quit or a failure in that step keeps the summary, and an edit made meanwhile stays. An outline is never written next to a newer summary or transcript.
+- The outline call gets the transcript with the speaker names, so action items name real people, also for older meetings. Renaming a speaker does not mark the outline as old.
+- The tokens, cost, service and model of the outline call are saved in `meta.json` as `outline_meta` and show in the usage details of the session header.
+- The session page shows the outline under the tags: a click on a topic, an action item or a decision opens the transcript at that time and moves the player there. Suggested tags show as chips; a click adds one. The AI never adds a tag by itself. Hebrew outlines read right to left.
+- An outline moves to the previous version with its summary. When the transcript changes, the outline is marked as made from an older transcript.
+- Outlines for older meetings: Settings → Summarization → "Make Outlines…" shows the number of meetings and the estimated tokens and cost first (for a subscription: that it uses the plan's limit, with no price). The jobs go through the queue, and Stop ends them. Nothing starts by itself.
+- `transcribeer-mcp`: `get_meeting` returns the outline, `list_meetings` returns the outline status and topics and its `query` also finds topics and keywords, and the new `list_action_items` lists action items over meetings with `from`, `to`, `owner`, `people`, `tags` and `limit`. `index.jsonl` gets `topics`, `keywords`, `action_items` and `outline` (`fresh`, `stale` or `missing`).
+
 - Copy on the Summary tab puts the summary on the clipboard formatted: headings, lists, check boxes, tables, links and bold paste correctly into mail, document and chat apps. Apps that read only plain text get clean text with • bullets, numbers and ☐ ☑, without `##` or `**`. Hebrew paragraphs, lists and tables keep their right-to-left direction.
 - The arrow next to Copy has "Copy as Markdown" and "Copy for Slack" (`*bold*`, `_italic_`, • bullets, links as "text (address)").
 - A Share button on the Summary and Transcript tabs opens the macOS share menu (Mail, Messages, Notes, AirDrop and more).

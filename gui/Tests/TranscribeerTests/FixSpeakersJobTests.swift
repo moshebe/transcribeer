@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import struct TranscribeerCore.DiarSegment
 import enum TranscribeerCore.SpeakerFix
@@ -181,21 +182,20 @@ struct FixSpeakersJobTests {
         let transcript = "[00:00 -> 00:02] You: one two three\n[00:02 -> 00:04] You: four five six\n"
         try transcript.write(to: session.appendingPathComponent("transcript.txt"), atomically: true, encoding: .utf8)
         try Data().write(to: session.appendingPathComponent("run.log"))
-        let original = PipelineRunner.speakerFixDiarize
-        defer { PipelineRunner.speakerFixDiarize = original }
-        var separated: URL?
-        PipelineRunner.speakerFixDiarize = { url, _ in
-            separated = url
+        let runner = PipelineRunner()
+        let separated = OSAllocatedUnfairLock<URL?>(initialState: nil)
+        runner.speakerDiarize = { url, _ in
+            separated.withLock { $0 = url }
             return [
                 DiarSegment(start: 0, end: 2, speaker: "Speaker 0"),
                 DiarSegment(start: 2, end: 4, speaker: "Speaker 1"),
             ]
         }
 
-        let result = await PipelineRunner().fixSpeakers(session, config: AppConfig())
+        let result = await runner.fixSpeakers(session, config: AppConfig())
 
         #expect(result.ok, "\(result.error)")
-        #expect(separated?.lastPathComponent == "audio.m4a")
+        #expect(separated.withLock { $0 }?.lastPathComponent == "audio.m4a")
         let log = try String(contentsOf: session.appendingPathComponent("run.log"), encoding: .utf8)
         #expect(log.contains("longer than audio.m4a"))
         #expect(FileManager.default.fileExists(atPath: session.appendingPathComponent("audio.mic.m4a").path))

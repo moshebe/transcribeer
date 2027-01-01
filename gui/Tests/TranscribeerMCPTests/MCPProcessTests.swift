@@ -60,6 +60,7 @@ struct MCPProcessTests {
         let ids = (structured["meetings"] as? [[String: Any]])?.compactMap { $0["id"] as? String }
         #expect(Set(ids ?? []) == [
             "v0.3-two-source", "v0.1-python", "v0.4-tags", "v0.4-speakers", PinnedSessions.calendarChoice,
+            PinnedSessions.outline,
         ])
 
         #expect((String(bytes: errors, encoding: .utf8) ?? "").contains("transcribeer-mcp:"), "logs go to stderr")

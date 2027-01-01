@@ -8,6 +8,9 @@ struct SettingsView: View {
     var transcriptionService: TranscriptionService?
     var onboardingState: OnboardingState?
     var applyHotkey: ((AppConfig) -> Void)?
+    /// Queues the outlines for older meetings (Summarization page), and
+    /// gives the transcription service when none is passed.
+    var runner: PipelineRunner?
 
     @State private var router = SettingsRouter.shared
 
@@ -39,9 +42,13 @@ struct SettingsView: View {
         case .audio:
             AudioSettingsView(config: $config)
         case .transcription:
-            TranscriptionSettingsView(config: $config, save: save, transcriptionService: transcriptionService)
+            TranscriptionSettingsView(
+                config: $config,
+                save: save,
+                transcriptionService: transcriptionService ?? runner?.transcriptionService,
+            )
         case .summarization:
-            SummarizationSettingsView(config: $config, save: save)
+            SummarizationSettingsView(config: $config, save: save, runner: runner)
         case .prompts:
             PromptsSettingsView()
         case .hotkeys:

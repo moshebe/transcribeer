@@ -81,7 +81,7 @@ struct UsageServiceRow: View {
 
     private var detail: String {
         var parts = [
-            total.stage == .transcription ? "Transcription" : "Summary",
+            stageName,
             total.runs == 1 ? "1 run" : "\(UsageFormat.count(total.runs, locale: locale)) runs",
         ]
         if total.stage == .transcription {
@@ -90,6 +90,14 @@ struct UsageServiceRow: View {
             parts.append("\(UsageFormat.count(total.inputTokens + total.outputTokens, locale: locale)) tokens")
         }
         return parts.joined(separator: " · ")
+    }
+
+    private var stageName: String {
+        switch total.stage {
+        case .transcription: "Transcription"
+        case .summary: "Summary"
+        case .outline: "Outline"
+        }
     }
 
     private var price: String {

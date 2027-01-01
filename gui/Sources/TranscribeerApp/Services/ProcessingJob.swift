@@ -8,6 +8,8 @@ final class ProcessingJob: Identifiable {
     enum Stage: Equatable {
         case transcription
         case summary
+        /// An outline for an older session. Uses the summary's lane.
+        case outline
         /// "Fix Speakers": speaker separation on this Mac.
         case speakers
         /// Speaker separation after a transcript was saved, on this Mac.
@@ -42,6 +44,9 @@ final class ProcessingJob: Identifiable {
     var isTranscribing = false
     /// True while the summary streams for this job.
     var isSummarizing = false
+    /// True while this job makes the outline and the description, after the
+    /// summary is saved, or makes an outline for an older meeting.
+    var isOutlining = false
     /// True while this job labels the speakers again ("Fix Speakers"), or
     /// separates them after the transcript was saved.
     var isFixingSpeakers = false
@@ -60,6 +65,7 @@ final class ProcessingJob: Identifiable {
         self.order = order
         stage = switch item.job.kind {
         case .summarize: .summary
+        case .outline: .outline
         case .fixSpeakers: .speakers
         case .separateSpeakers: .separation
         case .recording, .transcribe: .transcription
@@ -72,7 +78,7 @@ final class ProcessingJob: Identifiable {
     var lane: ProcessingLane {
         switch stage {
         case .transcription: .transcription(transcriptionBackend)
-        case .summary: .summary(summaryBackend)
+        case .summary, .outline: .summary(summaryBackend)
         case .speakers, .separation: .local
         }
     }
@@ -81,7 +87,7 @@ final class ProcessingJob: Identifiable {
     var plansSummary: Bool {
         switch item.job {
         case let .recording(summarize), let .separateSpeakers(summarize): summarize
-        case .transcribe, .summarize, .fixSpeakers: false
+        case .transcribe, .summarize, .outline, .fixSpeakers: false
         }
     }
 
@@ -108,7 +114,10 @@ final class ProcessingJob: Identifiable {
 
     /// The pipeline phase this job shows when it is the only one running.
     var appState: AppState {
-        stage == .summary ? .summarizing : .transcribing
+        switch stage {
+        case .transcription, .speakers, .separation: .transcribing
+        case .summary, .outline: .summarizing
+        }
     }
 
     /// Give the job a place, or resume it when it waits for its next stage.

@@ -58,7 +58,9 @@ struct MCPProtocolTests {
         #expect((ping["result"] as? [String: Any])?.isEmpty == true)
         let list = try harness.request("tools/list", id: 2)
         let tools = try #require((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        #expect(tools.compactMap { $0["name"] as? String } == ["list_meetings", "get_meeting", "search_meetings"])
+        #expect(tools.compactMap { $0["name"] as? String } == [
+            "list_meetings", "get_meeting", "search_meetings", "list_action_items",
+        ])
     }
 
     @Test("Every tool has a description, an object input schema and read-only annotations")
@@ -83,7 +85,7 @@ struct MCPProtocolTests {
 
         _ = try harness.request("initialize", params: ["protocolVersion": "2025-06-18", "capabilities": [:]])
         let new = try harness.callTool("list_meetings")
-        #expect((new["structuredContent"] as? [String: Any])?["total"] as? Int == 5)
+        #expect((new["structuredContent"] as? [String: Any])?["total"] as? Int == 6)
     }
 
     // MARK: - Modern (per-request _meta) era
@@ -112,7 +114,7 @@ struct MCPProtocolTests {
         let result = try harness.callTool("list_meetings", meta: ServerHarness.modernMeta)
         #expect(result["resultType"] as? String == "complete")
         #expect(result["isError"] as? Bool == false)
-        #expect((result["structuredContent"] as? [String: Any])?["total"] as? Int == 5)
+        #expect((result["structuredContent"] as? [String: Any])?["total"] as? Int == 6)
         #expect((result["_meta"] as? [String: Any])?["io.modelcontextprotocol/serverInfo"] != nil)
 
         let list = try harness.request("tools/list", params: ["_meta": ServerHarness.modernMeta])

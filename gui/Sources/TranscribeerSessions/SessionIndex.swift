@@ -9,8 +9,10 @@ import Foundation
 ///
 /// Fields of a line, in this order (unknown values are left out):
 /// `v`, `id`, `start`, `duration_seconds`, `title`, `tags`, `people`,
-/// `language`, `description`, `has_transcript`, `has_summary`, `outline`.
-/// `outline` is `missing` until sessions have an outline.
+/// `language`, `description`, `topics`, `keywords`, `action_items`,
+/// `has_transcript`, `has_summary`, `outline`. `topics` (titles), `keywords`
+/// and `action_items` (a count) come from `outline.json` and are left out
+/// without one; `outline` is `fresh`, `stale` or `missing`.
 public enum SessionIndex {
     public static let fileName = "index.jsonl"
     /// `v` of every line. A reader ignores a line with a higher value.
@@ -23,10 +25,10 @@ public enum SessionIndex {
         /// The JSON object, with no line break.
         public let line: String
 
-        public init(record: SessionRecord, durationSeconds: Double?) {
+        public init(record: SessionRecord, durationSeconds: Double?, outline: SessionOutline.Loaded? = nil) {
             id = record.id
             start = record.start
-            line = SessionIndex.line(for: record, durationSeconds: durationSeconds)
+            line = SessionIndex.line(for: record, durationSeconds: durationSeconds, outline: outline)
         }
 
         /// Newest first, then id descending, as `SessionStore.list()` sorts.
@@ -49,7 +51,11 @@ public enum SessionIndex {
     }
 
     /// The JSON line for one session.
-    public static func line(for record: SessionRecord, durationSeconds: Double?) -> String {
+    public static func line(
+        for record: SessionRecord,
+        durationSeconds: Double?,
+        outline loaded: SessionOutline.Loaded? = nil,
+    ) -> String {
         var fields: [(String, Any)] = [
             ("v", version),
             ("id", record.id),
@@ -67,9 +73,14 @@ public enum SessionIndex {
         if let description = record.description {
             fields.append(("description", description))
         }
+        if let outline = loaded?.outline {
+            fields.append(("topics", outline.topics.map(\.title)))
+            fields.append(("keywords", outline.keywords))
+            fields.append(("action_items", outline.actionItems.count))
+        }
         fields.append(("has_transcript", record.hasTranscript))
         fields.append(("has_summary", record.hasSummary))
-        fields.append(("outline", "missing"))
+        fields.append(("outline", (loaded?.status ?? .missing).rawValue))
         return "{" + fields.map { key, value in "\(json(key)):\(json(value))" }.joined(separator: ",") + "}"
     }
 

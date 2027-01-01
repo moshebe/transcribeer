@@ -95,16 +95,19 @@ extension PipelineRunner {
     }
 
     /// Stream summary deltas from the LLM, mirroring them into the job's
-    /// `liveSummary` for the detail view. When the stream ends with text, generate the
-    /// sidebar description and commit `summary.md`, `description.txt` and
-    /// `summarization_meta` together. Throws `PipelineResultError.emptySummary`
-    /// for an empty reply.
+    /// `liveSummary` for the detail view. When the stream ends with text,
+    /// commit `summary.md` and `summarization_meta` at once, so a Stop, a quit
+    /// or a crash in the next step never loses the summary. Then make the
+    /// outline and the sidebar description (`finishSummaryExtras`); a cancel
+    /// or a failure there keeps the summary and the run counts as done.
+    /// Throws `PipelineResultError.emptySummary` for an empty reply.
     func streamSummary(
         session: URL,
         transcript: String,
         config: AppConfig,
         prompt: String?,
         job: ProcessingJob,
+        extras complete: SessionOutlineWriter.Complete? = nil,
     ) async throws -> String {
         try Task.checkCancellation()
         try await checkUsageLimit(.summary, backend: config.llmBackend, config: config, session: session)
@@ -163,27 +166,105 @@ extension PipelineRunner {
             usage: tokenUsage,
             duration: Date().timeIntervalSince(startedAt),
         )
-        let description = try await SessionDescriptionWriter.generate(summary: accumulated, config: config)
-        try commitSummary(accumulated, description: description, usage: usage, session: session)
+        try commitSummary(accumulated, usage: usage, session: session)
         recordUsage(usage, stage: .summary, isNewMeeting: false, config: config)
+        // The summary is saved: the page shows it as done from here on.
+        job.isSummarizing = false
+        job.liveSummary = ""
+        await finishSummaryExtras(
+            summary: accumulated,
+            summaryCompletedAt: usage.completedAt,
+            session: session,
+            config: config,
+            job: job,
+            complete: complete,
+        )
         return accumulated
     }
 
-    /// Commit `summary.md`, `description.txt` and `summarization_meta`
-    /// together. Checks for cancellation first, like `commitTranscript`.
-    func commitSummary(_ summary: String, description: String?, usage: PipelineUsage, session: URL) throws {
+    /// The second step after a saved summary: the outline (when the setting
+    /// is on) and the sidebar description. The outline reply holds the
+    /// description; without an outline the description call runs alone.
+    /// Never throws: a cancel or a failure here keeps the summary.
+    /// `SessionManager.saveOutline` writes nothing when the summary or the
+    /// transcript changed meanwhile.
+    func finishSummaryExtras(
+        summary: String,
+        summaryCompletedAt: Date,
+        session: URL,
+        config: AppConfig,
+        job: ProcessingJob,
+        complete: SessionOutlineWriter.Complete? = nil,
+    ) async {
+        if config.outlineEnabled {
+            job.stage = .outline
+            job.stageStartedAt = Date()
+        }
+        job.isOutlining = true
+        defer { job.isOutlining = false }
+        do {
+            var result: SessionOutlineWriter.Result?
+            if config.outlineEnabled {
+                try await checkUsageLimit(.outline, backend: config.llmBackend, config: config, session: session)
+                result = try await SessionOutlineWriter.generate(session: session, config: config, complete: complete)
+                // Counted also when it is not saved: the call is paid.
+                if let result { recordUsage(result.usage, stage: .outline, isNewMeeting: false, config: config) }
+                appendSessionLog(session, result == nil ? "outline not made" : "outline made")
+            }
+            var description = result?.description
+            if description == nil {
+                description = try await SessionDescriptionWriter.generate(summary: summary, config: config)
+            }
+            try Task.checkCancellation()
+            let extras = result.map { made in
+                SessionOutlineWriter.Result(outline: made.outline, description: description, usage: made.usage)
+            }
+            try saveSummaryExtras(extras, description: description, session: session, stamp: summaryCompletedAt)
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                appendSessionLog(session, "outline cancelled; the summary is saved")
+            } else {
+                appendSessionLog(session, "outline not saved: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Write the outline and the description of the summary saved at
+    /// `stamp`. A description without an outline goes through the same
+    /// check of the summary.
+    private func saveSummaryExtras(
+        _ result: SessionOutlineWriter.Result?,
+        description: String?,
+        session: URL,
+        stamp: Date,
+    ) throws {
+        if let result {
+            let saved = try SessionManager.saveOutline(result, in: session, summaryCompletedAt: stamp)
+            if !saved.outline { appendSessionLog(session, "outline not saved: the transcript or summary changed") }
+        } else if let description {
+            try SessionManager.saveDescription(description, in: session, summaryCompletedAt: stamp)
+        }
+    }
+
+    /// Commit `summary.md` and `summarization_meta`. Checks for cancellation
+    /// first, like `commitTranscript`.
+    ///
+    /// The old description goes to the previous version with the old
+    /// summary: it describes that summary. The outline belongs to the
+    /// transcript, so one that matches `transcript.txt` stays until the new
+    /// one comes (with its `outline_meta`); a stale one goes to the previous
+    /// version.
+    func commitSummary(_ summary: String, usage: PipelineUsage, session: URL) throws {
         try Task.checkCancellation()
         var files = ["summary.md": summary]
-        if let description {
-            files["description.txt"] = description
+        // A new summary is not the user's edit.
+        var meta: [String: Any?] = ["summarization_meta": usage.dict(), SessionManager.summaryEditedKey: nil]
+        if let outline = SessionManager.freshOutlineText(session) {
+            files[SessionOutline.fileName] = outline
+        } else {
+            meta.updateValue(nil, forKey: SessionManager.outlineUsageKey)
         }
-        try SessionManager.commitResult(
-            .summarization,
-            in: session,
-            files: files,
-            // A new summary is not the user's edit.
-            meta: ["summarization_meta": usage.dict(), SessionManager.summaryEditedKey: nil],
-        )
+        try SessionManager.commitResult(.summarization, in: session, files: files, meta: meta)
         // A new summary uses the fixed speakers: no need to offer another.
         dismissSummaryOutdated(session)
     }
@@ -207,6 +288,18 @@ extension PipelineRunner {
     /// True while a job summarizes `session`.
     func isSummarizing(_ session: URL) -> Bool {
         runningJob(for: session)?.isSummarizing ?? false
+    }
+
+    /// True while a job makes the outline of `session`: after its summary
+    /// is saved, or for an older meeting.
+    func isOutlining(_ session: URL) -> Bool {
+        runningJob(for: session)?.isOutlining ?? false
+    }
+
+    /// Paths of sessions whose outline is being made. A path that leaves the
+    /// set marks a new outline on disk.
+    var outliningSessionPaths: Set<String> {
+        Set(jobs.filter(\.isOutlining).map { Self.pathKey($0.session) })
     }
 
     /// Summary text streamed so far for `session`.

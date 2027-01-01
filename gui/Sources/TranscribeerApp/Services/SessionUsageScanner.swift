@@ -62,6 +62,7 @@ final class SessionUsageScanner: @unchecked Sendable {
         for (stage, key, previous) in [
             (UsageRecord.Stage.transcription, "transcription_meta", PipelineStage.transcription),
             (.summary, "summarization_meta", .summarization),
+            (.outline, SessionManager.outlineUsageKey, .summarization),
         ] {
             let stored = SessionManager.readStageMeta(previous, in: dir)
             for source in [meta[key], stored[key]] {

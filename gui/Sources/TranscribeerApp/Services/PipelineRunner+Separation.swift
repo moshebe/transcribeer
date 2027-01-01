@@ -81,7 +81,7 @@ extension PipelineRunner {
         appendSessionLog(session, "speaker separation start")
         do {
             try Task.checkCancellation()
-            let plan = try SessionManager.speakerFixPlan(session, otherLabel: config.audio.otherLabel).get()
+            let plan = try SessionManager.speakerFixPlan(session, selfLabel: config.audio.selfLabel).get()
             guard case .segments = plan else { throw SpeakerFix.Unavailable.notMappable }
             let fixed = try await fixedTranscript(plan: plan, session: session, config: config, run: job.transcription)
             try Task.checkCancellation()

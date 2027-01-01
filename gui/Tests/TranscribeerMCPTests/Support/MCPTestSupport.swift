@@ -14,6 +14,7 @@ enum PinnedSessions {
     static let current = "v0.3-two-source"
     static let python = "v0.1-python"
     static let calendarChoice = "v0.4-calendar-choice"
+    static let outline = "v0.5-outline"
 }
 
 /// A sessions folder in the temporary directory, removed by `remove()`.

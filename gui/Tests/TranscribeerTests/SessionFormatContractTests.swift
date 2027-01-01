@@ -20,6 +20,7 @@ import TranscribeerSessions
 struct SessionFormatContractTests {
     static let current = "v0.3-two-source"
     static let python = "v0.1-python"
+    static let outline = "v0.5-outline"
     /// A room meeting with `segments.json` and `speaker_names`.
     static let speakers = "v0.4-speakers"
 
@@ -138,7 +139,7 @@ struct SessionFormatContractTests {
 
     @Test(
         "The MCP server's reader (SessionStore) reads a pinned session as the app does",
-        arguments: [current, python, speakers],
+        arguments: [current, python, speakers, outline],
     )
     func sessionStoreMatchesApp(name: String) throws {
         let session = try Self.copySession(name)
@@ -160,6 +161,7 @@ struct SessionFormatContractTests {
         #expect(store.summary(of: record) == detail.summary)
         // The MCP server applies the speaker names, as the page does.
         #expect(store.transcript(of: record) == detail.namedTranscript)
+        #expect(store.outline(of: record) == detail.outline)
         #expect(store.list().map(\.id) == [name])
     }
 
