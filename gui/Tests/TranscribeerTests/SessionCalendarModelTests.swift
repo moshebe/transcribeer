@@ -222,6 +222,31 @@ struct SessionCalendarModelTests {
         #expect(model.event?.title == "Launch planning")
     }
 
+    @Test("Undo Match keeps a person and a title that the user typed after the match")
+    func undoKeepsLaterEdits() async throws {
+        let dir = try Self.session()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = SessionCalendarModel(
+            folder: dir,
+            hooks: .init(
+                provider: FakeCalendarProvider(state: .authorized, events: Self.events),
+                autoMatchEnabled: true,
+            ),
+            defaults: Self.defaults(),
+        )
+        await model.open()
+        try model.pick(#require(model.suggestions.first))
+        model.addPerson("Omer Tal")
+        SessionManager.setName(dir, "My better title")
+        model.undoLast()
+
+        let meta = SessionManager.readMeta(dir)
+        #expect(model.event == nil)
+        #expect(meta["name"] as? String == "My better title")
+        #expect(meta["name_source"] as? String == SessionNameSource.user.rawValue)
+        #expect(model.people.map(\.name).contains("Omer Tal"))
+    }
+
     @Test("After a change on a session with a summary, Summarize Again is offered, never started")
     func summarizeOffer() async throws {
         let dir = try Self.session()

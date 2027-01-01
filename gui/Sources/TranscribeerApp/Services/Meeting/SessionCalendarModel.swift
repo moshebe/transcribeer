@@ -48,6 +48,8 @@ final class SessionCalendarModel {
     struct Undo {
         let label: String
         let snapshot: SessionManager.CalendarChoiceSnapshot
+        /// The session name right after the choice.
+        let nameAfter: String?
     }
 
     let folder: URL
@@ -160,7 +162,7 @@ final class SessionCalendarModel {
         let decision = SessionManager.chooseCalendarEvent(folder, suggestion.event)
         nameOffer = decision == .offer ? suggestion.event.title : nil
         showsEventList = false
-        undo = Undo(label: hadEvent ? "Undo Change" : "Undo Match", snapshot: snapshot)
+        undo = Undo(label: hadEvent ? "Undo Change" : "Undo Match", snapshot: snapshot, nameAfter: sessionName)
         if suggestion.group == .overlapping, !hooks.autoMatchEnabled, !defaults.bool(forKey: Self.autoMatchOfferedKey) {
             offerAutoMatch = true
         }
@@ -171,14 +173,18 @@ final class SessionCalendarModel {
         let snapshot = SessionManager.calendarChoiceSnapshot(folder)
         SessionManager.removeCalendarMatchByUser(folder)
         nameOffer = nil
-        undo = Undo(label: "Undo Remove", snapshot: snapshot)
+        undo = Undo(label: "Undo Remove", snapshot: snapshot, nameAfter: sessionName)
         changed()
         showsEventList = true
     }
 
+    private var sessionName: String? {
+        SessionManager.readMeta(folder)["name"] as? String
+    }
+
     func undoLast() {
         guard let undo else { return }
-        SessionManager.restoreCalendarChoice(folder, undo.snapshot)
+        SessionManager.restoreCalendarChoice(folder, undo.snapshot, nameAfter: undo.nameAfter)
         self.undo = nil
         nameOffer = nil
         changed()

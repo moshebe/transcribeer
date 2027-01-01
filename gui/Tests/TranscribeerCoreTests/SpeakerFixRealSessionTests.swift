@@ -21,7 +21,7 @@ struct SpeakerFixRealSessionTests {
             let timing = Self.timing(session)
             let micOffset = DualSourceTranscriber.streamOffsets(timing).mic
             let plan = try SpeakerFix.plan(
-                transcript: transcript, segments: SessionSegments.read(session), hasMicAudio: true, otherLabel: "Them"
+                transcript: transcript, segments: SessionSegments.read(session), hasMicAudio: true, selfLabel: "You"
             ).get()
             let audioSeconds = SessionFiles.audioDurationSeconds(of: micURL) ?? 0
             let started = Date()

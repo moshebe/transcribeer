@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import TranscribeerSessions
 
@@ -11,36 +12,42 @@ enum SpeakerNamesUndo {
     private final class Target {}
     private static let target = Target()
 
+    /// Where a change is saved, and which transcript the names belong to.
+    struct Store {
+        let undoManager: UndoManager?
+        /// Changes when the transcript changes (`transcriptID`).
+        let transcript: () -> String?
+        let save: (SpeakerNames) -> Void
+    }
+
     /// Give `label` a name (`nil` removes it) and register its undo.
-    static func rename(
-        _ label: String,
-        to name: String?,
-        in current: SpeakerNames,
-        undoManager: UndoManager?,
-        save: @escaping (SpeakerNames) -> Void,
-    ) {
+    static func rename(_ label: String, to name: String?, in current: SpeakerNames, store: Store) {
         var names = current
         names.set(name, for: label)
         guard names != current else { return }
-        save(names)
-        register(on: undoManager, names: names, previous: current, save: save)
+        store.save(names)
+        register(names: names, previous: current, store: store)
     }
 
-    /// Undo puts `previous` back, and Redo `names` again.
-    static func register(
-        on undoManager: UndoManager?,
-        names: SpeakerNames,
-        previous: SpeakerNames,
-        save: @escaping (SpeakerNames) -> Void,
-    ) {
-        guard let undoManager else { return }
+    /// Undo puts `previous` back, and Redo `names` again. Only while the
+    /// transcript is the same: a new one can give "Speaker 0" to another
+    /// person, and the old name would then be on the wrong voice.
+    static func register(names: SpeakerNames, previous: SpeakerNames, store: Store) {
+        guard let undoManager = store.undoManager, let id = store.transcript() else { return }
         undoManager.registerUndo(withTarget: target) { _ in
             MainActor.assumeIsolated {
-                save(previous)
-                register(on: undoManager, names: previous, previous: names, save: save)
+                guard store.transcript() == id else { return }
+                store.save(previous)
+                register(names: previous, previous: names, store: store)
             }
         }
         undoManager.setActionName("Speaker Name")
+    }
+
+    /// Identifies the transcript of `session` by its content.
+    static func transcriptID(in session: URL) -> String? {
+        let url = session.appendingPathComponent(SessionFiles.transcriptFile)
+        return (try? Data(contentsOf: url)).map { SHA256.hash(data: $0).description }
     }
 }
 

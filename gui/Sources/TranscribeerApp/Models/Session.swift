@@ -168,7 +168,7 @@ enum SessionManager {
 
     /// - Parameter otherLabel: the label of the other side in a call, whose
     ///   lines "Fix Speakers" keeps.
-    static func sessionDetail(_ dir: URL, otherLabel: String = "Them") -> SessionDetail {
+    static func sessionDetail(_ dir: URL, selfLabel: String = "You") -> SessionDetail {
         let meta = readMeta(dir)
         let txPath = dir.appendingPathComponent("transcript.txt")
         let smPath = dir.appendingPathComponent("summary.md")
@@ -197,7 +197,7 @@ enum SessionManager {
             tags: SessionTags(meta: meta),
             speakerNames: SpeakerNames(meta: meta),
             people: people(in: meta),
-            speakerFixUnavailable: speakerFixPlan(dir, otherLabel: otherLabel).failureValue,
+            speakerFixUnavailable: speakerFixPlan(dir, selfLabel: selfLabel).failureValue,
             summaryEditedAt: summaryEditedAt(in: meta),
         )
     }

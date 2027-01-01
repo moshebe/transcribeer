@@ -304,7 +304,7 @@ struct HistoryView: View {
         .navigationTitle("Transcribeer")
         .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 380)
         .onDeleteCommand {
-            let targets = sessions.filter { selectedSessionIDs.contains($0.id) }
+            let targets = visibleSelection
             if !targets.isEmpty { sessionsPendingDeletion = targets }
         }
         .modifier(FixSpeakersConfirmation(pending: $pendingSpeakerFix, runner: runner, config: config) { target, text in
@@ -380,13 +380,20 @@ struct HistoryView: View {
         .help(allInUse ? SessionDeletionFilter.inUseHelp : "")
     }
 
+    /// The selected rows that the sidebar shows. A filter or a search can hide
+    /// a selected row; Delete and the tags must not act on what the user
+    /// does not see.
+    private var visibleSelection: [Session] {
+        sidebarLists.filtered.filter { selectedSessionIDs.contains($0.id) }
+    }
+
     /// When a right-clicked row is part of the current selection and that
     /// selection includes more than one session, "Delete…" acts on the whole
     /// selection. Otherwise it targets just the clicked row so users don't get
     /// surprise bulk deletions when right-clicking an unrelated row.
     private func deletionTargets(for clicked: Session) -> [Session] {
         if selectedSessionIDs.contains(clicked.id), selectedSessionIDs.count > 1 {
-            return sessions.filter { selectedSessionIDs.contains($0.id) }
+            return visibleSelection
         }
         return [clicked]
     }
@@ -503,9 +510,9 @@ struct HistoryView: View {
                 onSummaryEditing: { summaryEditGate.editingSession = $0 }
             )
         } else if selectedSessionIDs.count > 1 {
-            let selected = sessions.filter { selectedSessionIDs.contains($0.id) }
+            let selected = visibleSelection
             MultiSelectionPanel(
-                count: selectedSessionIDs.count,
+                count: selected.count,
                 allTags: sidebarLists.allTags,
                 tagLists: selected.map(\.tags),
                 onAdd: { addTag($0, to: selected) },
@@ -663,7 +670,7 @@ struct HistoryView: View {
             detail = nil
             return
         }
-        detail = SessionManager.sessionDetail(URL(fileURLWithPath: sessionID), otherLabel: config.audio.otherLabel)
+        detail = SessionManager.sessionDetail(URL(fileURLWithPath: sessionID), selfLabel: config.audio.selfLabel)
     }
 
     /// Run `SessionSplitter` on `session` and, when it succeeds, refresh the

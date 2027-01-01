@@ -70,11 +70,11 @@ struct PendingSpeakerFix: Identifiable {
     var id: String { session.path }
 
     @MainActor
-    static func make(session: URL, name: String, otherLabel: String) -> Self {
+    static func make(session: URL, name: String, selfLabel: String) -> Self {
         Self(
             session: session,
             name: name,
-            plan: SessionManager.speakerFixPlan(session, otherLabel: otherLabel),
+            plan: SessionManager.speakerFixPlan(session, selfLabel: selfLabel),
             audioSeconds: SourceAudioFiles.preferredURL(in: session, source: .mic)
                 .flatMap(SessionFiles.audioDurationSeconds(of:)),
         )
@@ -82,7 +82,7 @@ struct PendingSpeakerFix: Identifiable {
 
     @MainActor
     static func make(_ session: Session, config: AppConfig) -> Self {
-        make(session: session.path, name: session.name, otherLabel: config.audio.otherLabel)
+        make(session: session.path, name: session.name, selfLabel: config.audio.selfLabel)
     }
 
     var title: String {

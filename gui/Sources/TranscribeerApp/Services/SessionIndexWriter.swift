@@ -33,6 +33,8 @@ final class SessionIndexWriter: @unchecked Sendable {
     private var lastWritten: Data?
     private var guidesWritten = false
     private var writes = 0
+    /// Not queue state: reading it never waits for a rebuild that runs.
+    private let isTerminating = OSAllocatedUnfairLock(initialState: false)
 
     init(delay: DispatchTimeInterval = .seconds(1)) {
         self.delay = delay
@@ -58,8 +60,17 @@ final class SessionIndexWriter: @unchecked Sendable {
         queue.async { [self] in
             guard let id = store?.id(ofFolder: dir) else { return }
             dirty.insert(id)
-            scheduleWrite()
+            if isTerminating.withLock({ $0 }) { writeDirty() } else { scheduleWrite() }
         }
+        // The app ends after this call returns: wait for the write.
+        if isTerminating.withLock({ $0 }) { queue.sync {} }
+    }
+
+    /// The app quits: write what waits, and write each later change at once
+    /// (a title or a note that is saved by the quit itself).
+    func appWillTerminate() {
+        isTerminating.withLock { $0 = true }
+        flush()
     }
 
     /// `dir` was deleted or moved to the Trash: its line leaves at once.

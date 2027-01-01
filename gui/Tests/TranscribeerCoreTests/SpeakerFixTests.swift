@@ -31,7 +31,27 @@ struct SpeakerFixTests {
 
     private static func plan(_ transcript: String, segments: SessionSegments? = nil, mic: Bool = true)
         -> Result<SpeakerFix.Plan, SpeakerFix.Unavailable> {
-        SpeakerFix.plan(transcript: transcript, segments: segments, hasMicAudio: mic, otherLabel: "Them")
+        SpeakerFix.plan(transcript: transcript, segments: segments, hasMicAudio: mic, selfLabel: "You")
+    }
+
+    @Test("The other side keeps its lines when its label in Settings changed after the transcription")
+    func changedOtherLabel() async throws {
+        let call = "[00:00 -> 00:10] You: one two three four five six seven eight nine ten\n"
+            + "[00:10 -> 00:20] Client: fine thanks and how are you today my friend"
+        let fixed = try await Self.fix(
+            try Self.plan(call).get(),
+            offset: 0,
+            Self.voices([(0, 5, "Speaker 0"), (5, 20, "Speaker 1")]),
+        )
+        #expect(fixed.filter { $0.speaker == "Client" }.map(\.text) == ["fine thanks and how are you today my friend"])
+        #expect(Set(fixed.map(\.speaker)) == ["Speaker 0", "Speaker 1", "Client"])
+    }
+
+    @Test("Only an old transcript with nothing but separated voices needs a silent other side")
+    func separatedVoicesOnly() throws {
+        let voices = "[00:00 -> 00:04] Speaker 1: hello there\n[00:04 -> 00:08] Speaker 2: hi"
+        #expect(SpeakerFix.needsSilentOtherSide(try Self.plan(voices).get()))
+        #expect(!SpeakerFix.needsSilentOtherSide(try Self.plan(Self.oldRoom).get()))
     }
 
     // MARK: - Plan
@@ -176,7 +196,7 @@ struct SpeakerFixTests {
             transcript: transcript,
             segments: file,
             hasMicAudio: true,
-            otherLabel: "Them"
+            selfLabel: "You"
         ).get()
         #expect(plan == .segments(file))
         let fixed = try await SpeakerFix.run(

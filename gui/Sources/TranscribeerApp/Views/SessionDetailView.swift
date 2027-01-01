@@ -280,7 +280,11 @@ struct SessionDetailView: View {
 
     private func scheduleRename(_ newName: String) {
         // Ignore model-driven updates (detail.name sync) — only save user edits.
-        guard newName != detail.name else { return }
+        guard newName != detail.name else {
+            // Typed and taken back: nothing to save.
+            nameEdit.cancel()
+            return
+        }
         nameEdit.schedule(after: .milliseconds(400)) { onRename(newName) }
     }
 
@@ -579,9 +583,13 @@ private extension SessionDetailView {
     }
 
     func renameSpeaker(_ label: String, _ name: String?) {
-        SpeakerNamesUndo.rename(
-            label, to: name, in: detail.speakerNames, undoManager: undoManager, save: onSetSpeakerNames,
+        let folder = session.path
+        let store = SpeakerNamesUndo.Store(
+            undoManager: undoManager,
+            transcript: { SpeakerNamesUndo.transcriptID(in: folder) },
+            save: onSetSpeakerNames,
         )
+        SpeakerNamesUndo.rename(label, to: name, in: detail.speakerNames, store: store)
     }
 }
 

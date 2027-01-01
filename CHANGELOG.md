@@ -66,6 +66,11 @@ Changed:
 - The History list stays fast with thousands of meetings. It reads a meeting folder again only when its files changed, reads in the background, and an edit updates only its own row. The audio length is read once. A change made by hand in a folder shows when you come back to the app.
 
 Fixed:
+- Undo of a speaker name does nothing after the transcript changed, so a name never moves to another person.
+- "Fix Speakers" keeps the lines of the other side when their label was changed in Settings after the transcription.
+- "Undo Match" keeps the people and the title that the user typed after the match.
+- A title that is changed and taken back at once is not saved.
+- Delete and the tag actions work only on selected meetings that the filter shows.
 - In a Hebrew summary, a list item, quote or table cell that starts with an English word now reads from the right, with its full stops at the end. An English paragraph that starts with a Hebrew word reads from the left. The transcript does the same for a Hebrew line that starts with an English word.
 - A Hebrew line with a link stays on the right, also when the link has a long address.
 - The number of a Hebrew list item shows its full stop on the side of the text (".1").

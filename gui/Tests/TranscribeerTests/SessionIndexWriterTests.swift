@@ -57,6 +57,23 @@ struct SessionIndexWriterTests {
         return writer
     }
 
+    // MARK: - Quit
+
+    @Test("At quit, waiting changes are written, and a change saved by the quit itself is written at once")
+    func quitWritesAtOnce() throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let writer = started(folder, delay: .seconds(60))
+        let first = try folder.addSession("2026-11-01-1000", name: "Renamed before quit", day: 1)
+        writer.sessionChanged(first)
+        writer.appWillTerminate()
+        #expect(folder.text(SessionIndex.fileName)?.contains("Renamed before quit") == true)
+
+        let second = try folder.addSession("2026-11-02-1000", name: "Renamed by the quit", day: 2)
+        writer.sessionChanged(second)
+        #expect(folder.text(SessionIndex.fileName)?.contains("Renamed by the quit") == true)
+    }
+
     // MARK: - Start
 
     @Test("Start writes the index newest first, AGENTS.md and CLAUDE.md, all with mode 0600")

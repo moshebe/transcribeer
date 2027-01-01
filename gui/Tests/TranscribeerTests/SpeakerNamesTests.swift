@@ -49,6 +49,33 @@ struct SpeakerNamesTests {
         #expect(names.carried(from: [], to: old).isEmpty)
     }
 
+    @Test("Undo of a name does nothing after the transcript changed, so a name never moves to another voice")
+    @MainActor
+    func undoAfterNewTranscript() throws {
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        var transcript = "first"
+        var saved: [SpeakerNames] = []
+        func rename(_ label: String, _ name: String, in current: SpeakerNames) {
+            undo.beginUndoGrouping()
+            let store = SpeakerNamesUndo.Store(
+                undoManager: undo,
+                transcript: { transcript },
+                save: { saved.append($0) },
+            )
+            SpeakerNamesUndo.rename(label, to: name, in: current, store: store)
+            undo.endUndoGrouping()
+        }
+        rename("Speaker 0", "Dana", in: SpeakerNames())
+        undo.undo()
+        #expect(saved.map(\.byLabel) == [["Speaker 0": "Dana"], [:]])
+
+        rename("Speaker 0", "Dana", in: SpeakerNames())
+        transcript = "second"
+        undo.undo()
+        #expect(saved.count == 3, "the undo did not save")
+    }
+
     @Test("Two labels can get the same name")
     func sameName() {
         let names = SpeakerNames(["Speaker 0": "Noa", "Speaker 1": "Noa"])

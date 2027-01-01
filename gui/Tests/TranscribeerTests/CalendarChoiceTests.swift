@@ -164,7 +164,7 @@ struct CalendarChoiceTests {
 
         let snapshot = SessionManager.calendarChoiceSnapshot(dir)
         SessionManager.chooseCalendarEvent(dir, Self.picked)
-        SessionManager.restoreCalendarChoice(dir, snapshot)
+        SessionManager.restoreCalendarChoice(dir, snapshot, nameAfter: SessionManager.readMeta(dir)["name"] as? String)
 
         #expect(SessionManager.readMeta(dir) as NSDictionary == before)
     }

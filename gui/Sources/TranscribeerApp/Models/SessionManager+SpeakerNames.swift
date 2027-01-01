@@ -49,14 +49,14 @@ extension SessionManager {
 
 extension SessionManager {
     /// What "Fix Speakers" would do with `dir`, or why it can't run.
-    static func speakerFixPlan(_ dir: URL, otherLabel: String) -> Result<SpeakerFix.Plan, SpeakerFix.Unavailable> {
+    static func speakerFixPlan(_ dir: URL, selfLabel: String) -> Result<SpeakerFix.Plan, SpeakerFix.Unavailable> {
         let url = dir.appendingPathComponent(SessionFiles.transcriptFile)
         let transcript = try? String(contentsOf: url, encoding: .utf8)
         return SpeakerFix.plan(
             transcript: transcript ?? "",
             segments: SessionSegments.read(dir),
             hasMicAudio: SourceAudioFiles.preferredURL(in: dir, source: .mic) != nil,
-            otherLabel: otherLabel,
+            selfLabel: selfLabel,
         )
     }
 }

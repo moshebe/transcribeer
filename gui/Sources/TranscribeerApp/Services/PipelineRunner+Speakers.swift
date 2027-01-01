@@ -59,7 +59,7 @@ extension PipelineRunner {
         config: AppConfig,
         run: TranscriptionRun,
     ) async throws -> (text: String, segments: SessionSegments?) {
-        let plan = try SessionManager.speakerFixPlan(session, otherLabel: config.audio.otherLabel).get()
+        let plan = try SessionManager.speakerFixPlan(session, selfLabel: config.audio.selfLabel).get()
         guard let micURL = SourceAudioFiles.preferredURL(in: session, source: .mic) else {
             throw SpeakerFix.Unavailable.noMicAudio
         }
@@ -70,8 +70,12 @@ extension PipelineRunner {
         let observer: @Sendable (DiarizationGate.Stage) -> Void = { stage in
             Task { @MainActor in run.speakerStage = stage }
         }
+        let sysURL = SourceAudioFiles.preferredURL(in: session, source: .sys)
         let labeled = try await Task.detached(priority: .userInitiated) {
-            try await DiarizationGate.$stageObserver.withValue(observer) {
+            if SpeakerFix.needsSilentOtherSide(plan), let sysURL, AudioValidation.hasAudibleSignal(at: sysURL) {
+                throw SpeakerFix.Unavailable.otherSideUnknown
+            }
+            return try await DiarizationGate.$stageObserver.withValue(observer) {
                 try await SpeakerFix.run(plan, micURL: micURL, micOffset: micOffset, options: options, diarize: diarize)
             }
         }.valueCancellingOnCancel()

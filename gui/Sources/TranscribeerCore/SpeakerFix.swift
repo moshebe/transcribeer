@@ -34,6 +34,7 @@ public enum SpeakerFix {
         case noMicAudio
         case notMappable
         case noMicLines
+        case otherSideUnknown
 
         public var reason: String {
             switch self {
@@ -43,6 +44,8 @@ public enum SpeakerFix {
                 "The transcript was changed outside the app, and its lines no longer have times that can be matched "
                     + "to the recording."
             case .noMicLines: "No line of this transcript comes from the microphone."
+            case .otherSideUnknown:
+                "This older transcript does not say which lines come from the other side of the call."
             }
         }
 
@@ -73,12 +76,12 @@ public enum SpeakerFix {
     ///   - transcript: `transcript.txt`.
     ///   - segments: `segments.json`, if the session has one.
     ///   - hasMicAudio: the session has a microphone file.
-    ///   - otherLabel: the label of the other side ("Them"), whose lines stay.
+    ///   - selfLabel: the label of the microphone in Settings now.
     public static func plan(
         transcript: String,
         segments: SessionSegments?,
         hasMicAudio: Bool,
-        otherLabel: String
+        selfLabel: String
     ) -> Result<Plan, Unavailable> {
         guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure(.noTranscript)
@@ -89,8 +92,30 @@ public enum SpeakerFix {
             return .success(.segments(segments))
         }
         guard let lines = mappableLines(transcript) else { return .failure(.notMappable) }
-        guard lines.contains(where: { $0.speaker != otherLabel }) else { return .failure(.noMicLines) }
+        guard lines.contains(where: { isMicLabel($0.speaker, selfLabel: selfLabel) }) else {
+            return .failure(.noMicLines)
+        }
         return .success(.lines(lines))
+    }
+
+    /// Whether a line with `label` comes from the microphone: the user's label
+    /// now, the default one, or a label of the speaker separation. Any other
+    /// label stays as it is. The label of the other side can differ from the
+    /// one in Settings now, when the user changed it after the transcription.
+    static func isMicLabel(_ label: String, selfLabel: String) -> Bool {
+        label == selfLabel || label == "You" || isSeparated(label)
+    }
+
+    private static func isSeparated(_ label: String) -> Bool {
+        label == DualSourceTranscriber.neutralLabel || label.hasPrefix(DualSourceTranscriber.neutralLabel + " ")
+    }
+
+    /// Whether an older transcript has only separated voices ("Speaker 1",
+    /// "Speaker 2"). Some of them can be from the other side of a call, so
+    /// the caller checks that the system audio has no sound before a fix.
+    public static func needsSilentOtherSide(_ plan: Plan) -> Bool {
+        guard case let .lines(lines) = plan else { return false }
+        return lines.allSatisfy { isSeparated($0.speaker) }
     }
 
     /// The parsed lines when every line of the file has the
@@ -167,13 +192,13 @@ public enum SpeakerFix {
         voices: [DiarSegment],
         options: DualSourceTranscriber.SpeakerOptions
     ) -> [LabeledSegment] {
-        let hasOtherSide = lines.contains { $0.speaker == options.otherLabel }
+        let hasOtherSide = lines.contains { !isMicLabel($0.speaker, selfLabel: options.selfLabel) }
         // In a call, one voice at the microphone is the user.
         let keepSelf = hasOtherSide && DualSourceTranscriber.isSingleVoice(voices)
         let sorted = voices.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
         var out: [LabeledSegment] = []
         for line in lines {
-            if line.speaker == options.otherLabel {
+            if !isMicLabel(line.speaker, selfLabel: options.selfLabel) {
                 out.append(LabeledSegment(
                     start: line.start, end: line.end, speaker: line.speaker, text: line.text, source: .sys
                 ))

@@ -26,11 +26,11 @@ extension SessionManager {
     static let calendarRemovedKey = "calendar_match_removed"
     static let calendarInSummaryKey = "calendar_in_summary"
 
-    /// Every key a calendar choice changes, for undo.
-    static let calendarChoiceKeys = [
-        calendarEventKey, calendarRemovedKey, calendarInSummaryKey, SessionPeople.editsKey,
-        "name", "name_source", "replaced_name", "replaced_name_source",
-    ]
+    /// The keys a calendar choice changes, for undo. The user's edits of the
+    /// people are not in it: they are stored apart from the event, and an
+    /// undo of the match keeps them.
+    static let calendarChoiceKeys = [calendarEventKey, calendarRemovedKey, calendarInSummaryKey] + calendarNameKeys
+    private static let calendarNameKeys = ["name", "name_source", "replaced_name", "replaced_name_source"]
 
     /// The user picked or removed the event: an automatic match must not
     /// change it.
@@ -120,9 +120,14 @@ extension SessionManager {
         return CalendarChoiceSnapshot(values: meta.filter { calendarChoiceKeys.contains($0.key) })
     }
 
-    static func restoreCalendarChoice(_ dir: URL, _ snapshot: CalendarChoiceSnapshot) {
+    /// Puts `snapshot` back. `nameAfter` is the session name right after the
+    /// choice: a title that the user typed later stays.
+    static func restoreCalendarChoice(_ dir: URL, _ snapshot: CalendarChoiceSnapshot, nameAfter: String?) {
         var meta = readMeta(dir)
-        for key in calendarChoiceKeys { meta[key] = snapshot.values[key] }
+        let isOwnName = meta["name_source"] as? String == SessionNameSource.calendar.rawValue
+            || meta["name"] as? String == nameAfter
+        let keys = isOwnName ? calendarChoiceKeys : calendarChoiceKeys.filter { !calendarNameKeys.contains($0) }
+        for key in keys { meta[key] = snapshot.values[key] }
         writeMeta(dir, meta)
     }
 }
