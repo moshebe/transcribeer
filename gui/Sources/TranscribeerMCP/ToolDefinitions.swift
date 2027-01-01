@@ -19,6 +19,7 @@ extension MeetingTools {
         static let transcriptMin = 1_000
         static let transcriptMax = 100_000
         static let queryMinLength = 2
+        static let queryMaxWords = 20
     }
 
     /// In a fixed order, so clients can cache the list.
@@ -86,8 +87,12 @@ extension MeetingTools {
         (Markdown, null when there is none). The transcript is left out unless include_transcript is true. \
         The transcript comes in pages of transcript_max_chars characters, one line per turn as \
         "[MM:SS] Speaker: text"; when transcript.next_offset is not null, call again with \
-        transcript_offset set to it to read on. Read the summary first and fetch the transcript only when \
-        you need the exact words.
+        transcript_offset set to it to read on. To read only part of the meeting, pass transcript_from and \
+        transcript_to (seconds from the recording start, or MM:SS; a start_seconds from search_meetings \
+        fits): you get the lines that overlap that time, and no include_transcript is needed. Then \
+        transcript has text, returned_lines, total_lines and next_from_seconds; when next_from_seconds is \
+        not null, pass it as transcript_from to read on. Read the summary first and fetch the transcript \
+        only when you need the exact words.
         """,
         "inputSchema": [
             "type": "object",
@@ -102,14 +107,25 @@ extension MeetingTools {
                     "type": "integer",
                     "minimum": 0,
                     "default": 0,
-                    "description": "Character where the transcript page starts.",
+                    "description": "Character where the transcript page starts. "
+                        + "Not with transcript_from or transcript_to.",
+                ],
+                "transcript_from": [
+                    "type": ["number", "string"],
+                    "description": "Start of the part to read: seconds from the recording start (6005), "
+                        + "or MM:SS or HH:MM:SS (\"100:05\"). Minutes can pass 99. Default: the start.",
+                ],
+                "transcript_to": [
+                    "type": ["number", "string"],
+                    "description": "End of the part to read, in the same form, inclusive. Default: the end.",
                 ],
                 "transcript_max_chars": [
                     "type": "integer",
                     "minimum": Limits.transcriptMin,
                     "maximum": Limits.transcriptMax,
                     "default": Limits.transcriptDefault,
-                    "description": "Most transcript characters to return.",
+                    "description": "Most transcript characters to return. "
+                        + "With transcript_from, the page ends after a full line.",
                 ],
             ] as JSONRPC.Object,
             "required": ["id"],
@@ -123,10 +139,17 @@ extension MeetingTools {
         "title": "Search meetings",
         "description": """
         Find meetings where a word or phrase appears in the title, summary or transcript. Matching ignores \
-        case and accents and looks for the query as one phrase, so use short keywords. Returns meetings \
-        newest first with match_count and up to \(Limits.snippetsPerMeeting) short snippets each; a \
-        transcript snippet has its timestamp (MM:SS from the recording start) and speaker. Use get_meeting \
-        for more.
+        case and accents. By default (match: phrase) the query is one phrase, so use short keywords; \
+        meetings come newest first. With match: all, every word must be in the meeting, in any part of it; \
+        meetings with more of the words in one line come first. With match: any, one word is enough; \
+        meetings with more of the words come first. In all and any, a word also finds longer words that \
+        start with it ("budget" finds "budgets"), and a Hebrew word also finds itself after up to three \
+        prefix letters ו ה ב כ ל מ ש ("תקציב" finds "והתקציב"), so type Hebrew words without them. Hebrew \
+        points and final letters don't matter. Words shorter than two letters are ignored, and each meeting \
+        says its matched_words. Returns match_count and up to \(Limits.snippetsPerMeeting) short snippets \
+        for each meeting, the lines with the most words first; a transcript snippet has its timestamp \
+        (MM:SS from the recording start), start_seconds and speaker. Pass start_seconds to get_meeting as \
+        transcript_from to read around it.
         """,
         "inputSchema": [
             "type": "object",
@@ -134,7 +157,13 @@ extension MeetingTools {
                 "query": [
                     "type": "string",
                     "minLength": Limits.queryMinLength,
-                    "description": "Word or phrase to find.",
+                    "description": "Word or phrase to find; with match all or any, the words to find.",
+                ],
+                "match": [
+                    "type": "string",
+                    "enum": ["phrase", "all", "any"],
+                    "default": "phrase",
+                    "description": "phrase: the query as one phrase. all: every word. any: one word or more.",
                 ],
                 "from": fromProperty,
                 "to": toProperty,
