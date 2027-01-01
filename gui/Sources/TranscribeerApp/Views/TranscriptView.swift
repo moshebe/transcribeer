@@ -52,6 +52,7 @@ struct TranscriptView: View {
                             isActive: isActive(line),
                             onSeek: onSeek,
                             otherLabel: otherLabel,
+                            timeWidth: timeWidth,
                             searchQuery: searchQuery,
                             activeOccurrence: index == activeLineIndex ? activeOccurrence : nil
                         )
@@ -81,6 +82,9 @@ struct TranscriptView: View {
             .onChange(of: activeLineIndex) { _, _ in scrollToActiveMatch(proxy) }
         }
     }
+
+    /// One width for all rows. Times from one hour on are longer.
+    private var timeWidth: CGFloat { (lines.last?.start ?? 0) >= 3600 ? 64 : 46 }
 
     private func scrollToActiveMatch(_ proxy: ScrollViewProxy) {
         guard let activeLineIndex, lines.indices.contains(activeLineIndex) else { return }
@@ -112,6 +116,7 @@ private struct TranscriptRow: View {
     let isActive: Bool
     let onSeek: (Double) -> Void
     let otherLabel: String?
+    let timeWidth: CGFloat
     let searchQuery: String
     /// Non-nil only when this row holds the current find match; identifies
     /// which occurrence within the line's text gets the active accent.
@@ -130,7 +135,8 @@ private struct TranscriptRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(width: 46, alignment: .leading)
+            .lineLimit(1)
+            .frame(width: timeWidth, alignment: .leading)
             .help("Jump to \(formatTimestamp(line.start))")
 
             Text(speech)
@@ -152,9 +158,11 @@ private struct TranscriptRow: View {
     }
 
     /// "Speaker: text" as one paragraph. The isolates keep a speaker name in
-    /// the other script from changing the order of the words next to it.
+    /// the other script from changing the order of the words next to it. A
+    /// name in the same script needs none, and copied text stays clean.
     private var speech: AttributedString {
-        var speaker = AttributedString("\u{2068}\(line.speaker)\u{2069}: ")
+        let isOtherScript = TextDirection.startsRightToLeft(line.speaker) != isRTL
+        var speaker = AttributedString(isOtherScript ? "\u{2068}\(line.speaker)\u{2069}: " : "\(line.speaker): ")
         speaker.font = .system(size: PageStyle.textSize, weight: .semibold)
         speaker.foregroundColor = speakerColor(for: line.speaker)
         return speaker
@@ -252,12 +260,5 @@ enum TextDirection {
             if character.unicodeScalars.contains(where: { isRightToLeft($0.value) }) { rtl += 1 }
         }
         return letters == 0 ? 0 : Double(rtl) / Double(letters)
-    }
-
-    /// Returns `true` if `text` contains any Unicode strong right-to-left
-    /// character. Covers Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan,
-    /// Mandaic — all of `U+0590…U+08FF` — plus Arabic presentation forms.
-    static func containsRightToLeft(_ text: String) -> Bool {
-        text.unicodeScalars.contains { isRightToLeft($0.value) }
     }
 }

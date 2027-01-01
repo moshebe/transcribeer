@@ -35,9 +35,6 @@ struct SummaryMarkdownView: View {
         }
     }
 
-    /// The source editor is one text view, so it has one direction.
-    private var isRTL: Bool { TextDirection.paragraphDirection(text) == .rightToLeft }
-
     private var richView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -86,6 +83,7 @@ struct SummaryMarkdownView: View {
                     query: searchQuery, activeOccurrence: activeOccurrence, to: editor.textView,
                 )
             }
+            .pageColumn()
     }
 
     /// `HighlightedTextEditor` requires a two-way binding. The `get` pins
@@ -98,9 +96,12 @@ struct SummaryMarkdownView: View {
     private func configure(_ textView: NSTextView) {
         textView.isEditable = false
         textView.isSelectable = true
-        textView.textContainerInset = NSSize(width: 16, height: 16)
-        textView.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
-        textView.alignment = isRTL ? .right : .left
+        textView.textContainerInset = .zero
+        textView.drawsBackground = false
+        // The word order follows each paragraph. The side is one for the whole
+        // text, because the editor has one alignment.
+        textView.baseWritingDirection = .natural
+        textView.alignment = SummaryBlocks.isMostlyRightToLeft(text) ? .right : .left
         textView.isAutomaticLinkDetectionEnabled = true
         textView.isAutomaticDataDetectionEnabled = false
         textView.textContainer?.lineFragmentPadding = 0

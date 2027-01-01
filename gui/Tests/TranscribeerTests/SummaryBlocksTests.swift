@@ -40,6 +40,16 @@ struct SummaryBlocksTests {
         #expect(summary("## Next\nSteps:\n1. One\n2. Two") == ["L ## Next", "L Steps:", "L 1. One\n2. Two"])
     }
 
+    @Test("A numbered list that changes direction goes on counting")
+    func splitNumbers() {
+        #expect(summary("1. One\n1. Two\n1. שלוש") == ["L 1. One\n2. Two", "R 3. שלוש"])
+    }
+
+    @Test("A wrapped line that starts with a year is not a list")
+    func yearInParagraph() {
+        #expect(summary("The plan is from\n2026. Then it changed.") == ["L The plan is from\n2026. Then it changed."])
+    }
+
     @Test("Code fences and tables stay whole")
     func wholeBlocks() {
         let fence = "```\n- not a list\n\n# not a heading\n```"

@@ -22,9 +22,7 @@ enum SessionDetailLogic {
 
     struct MessageInput {
         var stage: PipelineStage
-        var isRunning = false
-        /// 1-based place in the processing queue.
-        var queuePosition: Int?
+        var work = StageWork.none
         /// Why the last run of this stage failed.
         var failure: String?
         /// This stage has what it needs to run.
@@ -42,53 +40,88 @@ enum SessionDetailLogic {
         var isFailure = false
     }
 
-    /// What an empty Summary or Transcript tab says, and its button.
+    /// What an empty Summary or Transcript tab says, and its button. Work in
+    /// progress comes first, so no button can start the same work twice.
     static func message(_ input: MessageInput) -> Message {
+        workMessage(input) ?? idleMessage(input)
+    }
+
+    private static func workMessage(_ input: MessageInput) -> Message? {
         let isSummary = input.stage == .summarization
-        if input.isRunning {
-            return Message(
+        return switch input.work {
+        case .none:
+            nil
+        case .recording:
+            Message(title: "Recording now", detail: "The transcript starts after you stop.", action: .none)
+        case .savingRecording:
+            Message(title: "Saving the recording", detail: "The audio is ready in a moment.", action: .wait)
+        case .awaitingAnswer:
+            Message(
+                title: "Recording saved",
+                detail: "Answer the question about this recording to continue.",
+                action: .none,
+            )
+        case .running:
+            Message(
                 title: isSummary ? "Writing the summary" : "Starting the transcription",
                 detail: isSummary ? "The text shows here as it arrives." : "The first lines show here in a moment.",
                 action: .wait,
             )
-        }
-        if let position = input.queuePosition {
-            return Message(
-                title: position == 1 ? "Next in the queue" : "Waiting, \(position - 1) ahead",
+        case .waiting(let ahead):
+            Message(
+                title: ahead == 0 ? "Next in the queue" : "Waiting, \(ahead) ahead",
                 detail: "It starts when the work before it ends.",
                 action: .removeFromQueue,
                 buttonTitle: "Remove from Queue",
             )
+        case .transcriptFirst:
+            Message(
+                title: "The transcript comes first",
+                detail: "A summary is possible when the transcript is ready.",
+                action: .wait,
+            )
         }
-        if let failure = input.failure, input.canRun {
+    }
+
+    private static func idleMessage(_ input: MessageInput) -> Message {
+        let isSummary = input.stage == .summarization
+        let action: Message.Action = if input.canRun {
+            .run
+        } else if isSummary, input.canTranscribe {
+            .transcribe
+        } else {
+            .none
+        }
+        if let failure = input.failure {
             return Message(
                 title: isSummary ? "The summary failed" : "The transcription failed",
                 detail: failure,
-                action: .run,
-                buttonTitle: "Try Again",
+                action: action,
+                buttonTitle: action == .transcribe ? "Transcribe" : "Try Again",
                 isFailure: true,
             )
         }
-        if input.canRun {
+        switch action {
+        case .run:
             return Message(
                 title: isSummary ? "No summary yet" : "No transcript yet",
                 detail: isSummary ? "The transcript is ready." : "The recording is saved.",
                 action: .run,
                 buttonTitle: isSummary ? "Summarize" : "Transcribe",
             )
-        }
-        if isSummary, input.canTranscribe {
+        case .transcribe:
             return Message(
                 title: "No summary yet",
                 detail: "A summary needs a transcript first.",
                 action: .transcribe,
                 buttonTitle: "Transcribe",
             )
+        case .removeFromQueue, .wait, .none:
+            return Message(
+                title: isSummary ? "No summary" : "No transcript",
+                detail: "This session has no audio to transcribe.",
+                action: .none,
+            )
         }
-        return Message(
-            title: isSummary ? "No summary" : "No transcript",
-            detail: "This session has no audio to transcribe.",
-            action: .none,
-        )
     }
 }

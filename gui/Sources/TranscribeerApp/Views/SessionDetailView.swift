@@ -199,6 +199,7 @@ struct SessionDetailView: View {
         notes = detail.notes
         summaryFocus = ""
         summaryOptionsOpen = false
+        showSummarySource = false
         selectedSummaryModel = defaultSummaryModel
         summaryLanguage = .auto
         syncLanguage()
@@ -453,8 +454,7 @@ private extension SessionDetailView {
     func message(for stage: PipelineStage) -> SessionDetailLogic.Message {
         SessionDetailLogic.message(.init(
             stage: stage,
-            isRunning: stage == .summarization ? isSummarizingThisSession : isTranscribingThisSession,
-            queuePosition: runner.queuePosition(of: session.path),
+            work: runner.work(on: stage, for: session.path),
             failure: detail.lastFailure?.stage == stage ? detail.lastFailure?.message : nil,
             canRun: stage == .summarization ? detail.canSummarize : detail.canTranscribe,
             canTranscribe: detail.canTranscribe,
@@ -480,6 +480,7 @@ private extension SessionDetailView {
 
     @ViewBuilder
     func messageButtons(_ message: SessionDetailLogic.Message, run: @escaping () -> Void) -> some View {
+        if message.isFailure { Button("Dismiss", action: onDismissFailure) }
         switch message.action {
         case .run: Button(message.buttonTitle, action: run).buttonStyle(.borderedProminent)
         case .transcribe: Button(message.buttonTitle, action: transcribeWithSettings).buttonStyle(.borderedProminent)

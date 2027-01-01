@@ -5,6 +5,7 @@ All notable changes are documented here.
 ## Unreleased
 
 New:
+- Opening the app from Spotlight, Finder or the Dock shows the main window, also when the app already runs. The "open app" hotkey does the same. A start at login stays in the menu bar.
 - A new session page: a comfortable text width, larger text, and the player with its waveform at the bottom.
 - Hebrew and English in one summary: each paragraph and list reads from its own side.
 - An empty Summary or Transcript tab says why it is empty and has the button for the next step. A failure shows its reason there.

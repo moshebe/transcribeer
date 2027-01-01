@@ -59,10 +59,22 @@ struct SessionDetailLogicTests {
 
     @Test("A waiting session says how many are ahead")
     func queued() {
-        #expect(SessionDetailLogic.message(Input(stage: .transcription, queuePosition: 1)).title == "Next in the queue")
-        let third = SessionDetailLogic.message(Input(stage: .transcription, queuePosition: 3))
+        #expect(SessionDetailLogic.message(Input(stage: .transcription, work: .waiting(ahead: 0))).title
+            == "Next in the queue")
+        let third = SessionDetailLogic.message(Input(stage: .transcription, work: .waiting(ahead: 2)))
         #expect(third.title == "Waiting, 2 ahead")
         #expect(third.action == .removeFromQueue)
+    }
+
+    @Test("Work in progress never offers a button that starts it again", arguments: [
+        StageWork.recording, .savingRecording, .awaitingAnswer, .running, .transcriptFirst,
+    ])
+    func noSecondStart(work: StageWork) {
+        for stage in PipelineStage.allCases {
+            let message = SessionDetailLogic.message(Input(stage: stage, work: work, canRun: false))
+            #expect(message.action == .wait || message.action == .none)
+            #expect(!message.detail.contains("no audio"))
+        }
     }
 
     @Test("A failure shows its reason, until the stage runs again")
@@ -72,9 +84,22 @@ struct SessionDetailLogicTests {
         #expect(failed.detail == "No API key")
         #expect(failed.buttonTitle == "Try Again")
 
-        let running = SessionDetailLogic.message(Input(stage: .summarization, isRunning: true, failure: "No API key"))
+        let running = SessionDetailLogic.message(Input(stage: .summarization, work: .running, failure: "No API key"))
         #expect(running.action == .wait)
         #expect(!running.isFailure)
+    }
+
+    @Test("A failure shows its reason also when the stage cannot run now")
+    func failedAndBlocked() {
+        let summary = SessionDetailLogic.message(Input(stage: .summarization, failure: "No API key", canRun: false))
+        #expect(summary.detail == "No API key")
+        #expect(summary.action == .transcribe)
+
+        let transcript = SessionDetailLogic.message(
+            Input(stage: .transcription, failure: "Broken file", canRun: false, canTranscribe: false),
+        )
+        #expect(transcript.detail == "Broken file")
+        #expect(transcript.action == .none)
     }
 
     // MARK: - Detected language chip

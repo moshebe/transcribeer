@@ -16,8 +16,7 @@ struct DetectedLanguageChip: View {
         } label: {
             Text(TranscriptionLanguage.displayName(for: language))
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
+        .menuStyle(.borderlessButton)
         .fixedSize()
         .help("Detected language. Open the menu to transcribe again in another one.")
         .accessibilityLabel("Detected language: \(TranscriptionLanguage.displayName(for: language))")

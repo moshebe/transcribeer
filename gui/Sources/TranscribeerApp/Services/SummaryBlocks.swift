@@ -16,8 +16,12 @@ enum SummaryBlocks {
     /// right-to-left text that also has Latin names and terms.
     private static let mostlyRTLShare = 0.3
 
+    static func isMostlyRightToLeft(_ markdown: String) -> Bool {
+        TextDirection.rightToLeftShare(markdown) >= mostlyRTLShare
+    }
+
     static func split(_ markdown: String) -> [Block] {
-        let isRTLDocument = TextDirection.rightToLeftShare(markdown) >= mostlyRTLShare
+        let isRTLDocument = isMostlyRightToLeft(markdown)
         func direction(_ text: String) -> LayoutDirection {
             // In a Hebrew summary, a Hebrew sentence with many English terms
             // can have more Latin letters, but it still reads from the right.
@@ -69,7 +73,8 @@ enum SummaryBlocks {
                 if afterBlank, !isListItem(line), !isIndented(line) { flush() }
                 current.append(line)
             } else {
-                if isListItem(line) { flush() }
+                // Only "1." can end a paragraph: "2026. Then…" can be a wrapped line.
+                if isListItem(line), current.isEmpty || (number(of: line) ?? 1) == 1 { flush() }
                 current.append(line)
             }
         }
@@ -90,7 +95,21 @@ enum SummaryBlocks {
                 items[items.count - 1].append(line)
             }
         }
-        return items.map { $0.joined(separator: "\n") }
+        let texts = items.map { $0.joined(separator: "\n") }
+        guard let start = texts.first.flatMap(number(of:)) else { return texts }
+        // Markdown counts from the first number. Write the real numbers, so a
+        // list that is split by direction goes on counting.
+        return texts.enumerated().map { index, text in
+            text.replacingOccurrences(
+                of: #"^(\s*)\d+"#, with: "$1\(start + index)", options: .regularExpression,
+            )
+        }
+    }
+
+    /// The number of an ordered list item, or `nil`.
+    private static func number(of line: String) -> Int? {
+        guard isListItem(line) else { return nil }
+        return Int(line.trimmingCharacters(in: .whitespaces).prefix(while: \.isNumber))
     }
 
     /// Joins neighbors with one direction, so they stay one list.
