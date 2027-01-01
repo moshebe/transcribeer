@@ -629,12 +629,14 @@ struct HistoryView: View {
             case .drop: return
             case .readAgain: refresh()
             case .apply:
-                // Tag rules write `meta.json` here, on the main thread like every
-                // other edit. A session the pipeline still writes waits.
-                let changed = listing.needTagRules.filter { !runner.isSessionInUse($0) }
-                for dir in changed { SessionManager.applyTagRules(dir, rules: tagRules) }
-                rows.apply(listing.sessions, changed: changed)
+                rows.apply(listing.sessions)
                 pruneSelection()
+                // Tag rules write `meta.json` on the main thread like every other
+                // edit, in short steps. A session the pipeline still writes waits.
+                let tags = await TagRuleBackfill.run(listing.needTagRules, rules: tagRules) { dir in
+                    runner.isSessionInUse(dir)
+                }
+                if !tags.changed.isEmpty { refresh() }
             }
         }
     }
@@ -677,7 +679,8 @@ struct HistoryView: View {
                     session: session.path,
                     at: splitTime,
                     sessionsDir: config.expandedSessionsDir,
-                    exportFormats: config.integrations.exportFormats
+                    exportFormats: config.integrations.exportFormats,
+                    isInUse: { runner.isSessionInUse(session.path) },
                 )
                 reloadRows([session.path, new])
                 selectedSessionIDs = [new.path]

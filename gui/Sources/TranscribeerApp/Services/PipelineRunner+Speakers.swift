@@ -36,6 +36,7 @@ extension PipelineRunner {
             job.transcription.speakerStage = nil
         }
         appendSessionLog(session, "fix speakers start")
+        noteLongerSourceRecordings(session)
         do {
             let text = try await fixedTranscript(session: session, config: config, run: job.transcription)
             try Task.checkCancellation()
@@ -60,7 +61,7 @@ extension PipelineRunner {
         run: TranscriptionRun,
     ) async throws -> (text: String, segments: SessionSegments?) {
         let plan = try SessionManager.speakerFixPlan(session, otherLabel: config.audio.otherLabel).get()
-        guard let micURL = SourceAudioFiles.preferredURL(in: session, source: .mic) else {
+        guard let micURL = SessionManager.speakerFixAudio(session) else {
             throw SpeakerFix.Unavailable.noMicAudio
         }
         let timing = try transcriptionService.readTiming(from: session)
@@ -104,6 +105,17 @@ extension PipelineRunner {
         if FileManager.default.fileExists(atPath: session.appendingPathComponent(SessionFiles.summaryFile).path) {
             summaryOutdatedSessions.insert(Self.pathKey(session))
         }
+    }
+
+    /// Say in `run.log` that the microphone and system recordings of
+    /// `session` are not used, because they are longer than `audio.m4a`.
+    func noteLongerSourceRecordings(_ session: URL) {
+        guard SourceAudioFiles.outliveMixedAudio(in: session) else { return }
+        appendSessionLog(
+            session,
+            "the microphone and system recordings are longer than audio.m4a (a split by an older version): "
+                + "using audio.m4a; the recordings are kept",
+        )
     }
 
     /// True when the speakers of `session` were fixed after its summary.

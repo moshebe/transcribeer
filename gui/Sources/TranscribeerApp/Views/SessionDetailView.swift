@@ -145,7 +145,8 @@ struct SessionDetailView: View {
                 AudioPlayerView(
                     audioURL: audioURL,
                     vm: playerVM,
-                    onSplit: onSplit
+                    onSplit: onSplit,
+                    isSessionBusy: runner.isSessionInUse(session.path)
                 )
             }
         }

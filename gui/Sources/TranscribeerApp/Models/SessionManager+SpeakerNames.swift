@@ -55,9 +55,19 @@ extension SessionManager {
         return SpeakerFix.plan(
             transcript: transcript ?? "",
             segments: SessionSegments.read(dir),
-            hasMicAudio: SourceAudioFiles.preferredURL(in: dir, source: .mic) != nil,
+            hasMicAudio: speakerFixAudio(dir) != nil,
             otherLabel: otherLabel,
         )
+    }
+}
+
+extension SessionManager {
+    /// The audio that Fix Speakers separates: the microphone recording, or
+    /// `audio.m4a` when the recordings belong to a longer meeting (a split by
+    /// an older version, `SourceAudioFiles.outliveMixedAudio`).
+    static func speakerFixAudio(_ dir: URL) -> URL? {
+        if let mic = SourceAudioFiles.preferredURL(in: dir, source: .mic) { return mic }
+        return SourceAudioFiles.outliveMixedAudio(in: dir) ? audioURL(in: dir) : nil
     }
 }
 

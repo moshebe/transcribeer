@@ -12,6 +12,13 @@ New:
 - Copy on the Transcript tab copies formatted lines with speakers and times; "Copy without Times" leaves the times out.
 - "Copy Summary" in the History list copies the summary formatted, too.
 
+Fixed:
+- Split now cuts the microphone and system recordings too (`audio.mic.*`, `audio.sys.*`) and writes a `timing.json` for each half. Re-transcribe and Fix Speakers work on each half and never bring back the other part. The cut does not encode the audio again. All parts are cut before any file changes, and the disk space is checked first: if a cut fails, the meeting stays as it was and the message says why.
+- A meeting split by an older version still has the recordings of the whole meeting. Re-transcribe and Fix Speakers now use `audio.m4a` for it and say so in `run.log`. The recordings are kept.
+- No split while a job runs on the meeting: the scissors are off, and the split checks again after the question.
+- The second half of a split keeps the tags, the calendar event, the participants, your people edits, the speaker names and the language.
+- At the first start with a long history, the tag rules no longer freeze the window (1,000 old meetings blocked it for about 4 s, 3,000 for 16 s). They now write in steps of at most about 30 ms.
+
 ## 0.6.0 - 2027-01-01
 
 New:
