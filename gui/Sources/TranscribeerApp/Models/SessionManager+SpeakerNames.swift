@@ -29,6 +29,14 @@ extension SessionManager {
         return speakerNames(dir).apply(to: text)
     }
 
+    /// The speaker names for `text`, a new transcript of `dir` that is not
+    /// saved yet. Call it before the old transcript is replaced.
+    static func speakerNames(_ dir: URL, forNewTranscript text: String) -> SpeakerNames {
+        let url = dir.appendingPathComponent(SessionFiles.transcriptFile)
+        let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        return speakerNames(dir).carried(from: TranscriptParser.parse(old), to: TranscriptParser.parse(text))
+    }
+
     /// Names of the people of a session, to pick a speaker name from:
     /// participants seen during the recording, then calendar invitees.
     /// Without duplicates, in that order.

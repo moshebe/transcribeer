@@ -57,10 +57,8 @@ extension PipelineRunner {
         if let segments {
             files[SessionSegments.fileName] = try segments.encoded()
         }
-        // Names stay only for labels the new transcript still has.
-        let labels = Set(TranscriptParser.parse(text).map(\.speaker))
-        let names = SpeakerNames(SessionManager.speakerNames(session).byLabel.filter { labels.contains($0.key) })
-        meta[SpeakerNames.metaKey] = names.metaValue
+        let names = SessionManager.speakerNames(session, forNewTranscript: text)
+        meta.updateValue(names.metaValue, forKey: SpeakerNames.metaKey)
         try SessionManager.commitResult(.transcription, in: session, files: files, meta: meta)
         for line in SubtitleExporter.export(
             transcript: names.apply(to: text),

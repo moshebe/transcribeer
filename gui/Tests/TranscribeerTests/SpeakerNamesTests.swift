@@ -27,6 +27,28 @@ struct SpeakerNamesTests {
         #expect(lines.map(\.speaker) == ["Noa", "Eli", "Speaker 1"])
     }
 
+    private func lines(_ items: [(Double, Double, String)]) -> [TranscriptLine] {
+        items.enumerated().map { TranscriptLine(id: $0, start: $1.0, end: $1.1, speaker: $1.2, text: "text") }
+    }
+
+    @Test("A name follows its voice when a new labelling swaps the numbers")
+    func namesFollowTheVoice() {
+        let names = SpeakerNames(["Speaker 0": "Dana", "Speaker 1": "Alex", "Them": "Noa", "You": "Sam"])
+        let old = lines([(0, 50, "Speaker 0"), (50, 90, "Speaker 1"), (90, 100, "Them"), (100, 110, "You")])
+        let swapped = lines([(0, 48, "Speaker 1"), (48, 90, "Speaker 0"), (90, 100, "Them")])
+        let expected = ["Speaker 1": "Dana", "Speaker 0": "Alex", "Them": "Noa"]
+        #expect(names.carried(from: old, to: swapped).byLabel == expected)
+    }
+
+    @Test("A name is dropped when no new label is clearly the same voice")
+    func unclearVoiceLosesItsName() {
+        let names = SpeakerNames(["Speaker 0": "Dana"])
+        let old = lines([(0, 100, "Speaker 0")])
+        #expect(names.carried(from: old, to: lines([(0, 50, "Speaker 0"), (50, 100, "Speaker 1")])).isEmpty)
+        #expect(names.carried(from: old, to: lines([(0, 100, "You")])).isEmpty)
+        #expect(names.carried(from: [], to: old).isEmpty)
+    }
+
     @Test("Two labels can get the same name")
     func sameName() {
         let names = SpeakerNames(["Speaker 0": "Noa", "Speaker 1": "Noa"])

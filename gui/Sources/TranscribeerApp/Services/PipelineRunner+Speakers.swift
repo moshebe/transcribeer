@@ -81,7 +81,7 @@ extension PipelineRunner {
     }
 
     /// Commit the fixed transcript: the old one becomes the previous
-    /// version, speaker names of labels that are gone are dropped, and the
+    /// version, a speaker name follows its voice or is dropped, and the
     /// subtitles and meeting notes are made again.
     private func commitFixedSpeakers(
         _ fixed: (text: String, segments: SessionSegments?),
@@ -92,8 +92,7 @@ extension PipelineRunner {
         if let segments = fixed.segments {
             files[SessionSegments.fileName] = try segments.encoded()
         }
-        let labels = Set(TranscriptParser.parse(fixed.text).map(\.speaker))
-        let names = SpeakerNames(SessionManager.speakerNames(session).byLabel.filter { labels.contains($0.key) })
+        let names = SessionManager.speakerNames(session, forNewTranscript: fixed.text)
         // Without `segments`, commitResult moves an old segments.json into the previous version.
         try SessionManager.commitResult(
             .transcription,

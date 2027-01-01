@@ -68,6 +68,55 @@ public struct SpeakerNames: Equatable, Sendable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    // MARK: - A new transcript of the same recording
+
+    /// Smallest share of speaking time that an old and a new label must have
+    /// in common, seen from both, to be the same voice.
+    static let sameVoiceShare = 0.6
+
+    /// The names for `new`, another labelling of the recording that `old` is from.
+    ///
+    /// "You" and "Them" mean the same in both, so their names stay. The
+    /// numbers of separated voices do not: each run gives them again, so
+    /// "Speaker 0" can be another person. Such a name goes to the new label
+    /// that speaks at the same time, and is dropped when none clearly does.
+    /// A missing name is easy to add; a wrong one puts words in a person's mouth.
+    public func carried(from old: [TranscriptLine], to new: [TranscriptLine]) -> Self {
+        let newLabels = Set(new.map(\.speaker))
+        var result: [String: String] = [:]
+        for (label, name) in byLabel {
+            if !Self.isSeparatedVoice(label) {
+                if newLabels.contains(label) { result[label] = name }
+            } else if let match = Self.sameVoice(as: label, old: old, new: new) {
+                result[match] = name
+            }
+        }
+        return Self(result)
+    }
+
+    /// "Speaker", "Speaker 0", "Speaker 1", …
+    private static func isSeparatedVoice(_ label: String) -> Bool {
+        label == "Speaker" || label.hasPrefix("Speaker ")
+    }
+
+    private static func sameVoice(as label: String, old: [TranscriptLine], new: [TranscriptLine]) -> String? {
+        let mine = old.filter { $0.speaker == label }
+        let myTime = mine.reduce(0) { $0 + duration($1) }
+        guard myTime > 0 else { return nil }
+        for (candidate, lines) in Dictionary(grouping: new, by: \.speaker) where isSeparatedVoice(candidate) {
+            let time = lines.reduce(0) { $0 + duration($1) }
+            let common = mine.reduce(0) { sum, line in
+                sum + lines.reduce(0) { $0 + max(0, min(line.end, $1.end) - max(line.start, $1.start)) }
+            }
+            if time > 0, common / myTime >= sameVoiceShare, common / time >= sameVoiceShare { return candidate }
+        }
+        return nil
+    }
+
+    private static func duration(_ line: TranscriptLine) -> Double {
+        max(0, line.end - line.start)
+    }
+
     // MARK: - Apply
 
     /// `lines` with each speaker label replaced by its name.
