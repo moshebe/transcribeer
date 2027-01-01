@@ -130,6 +130,11 @@ struct HistoryView: View {
             let finished = old.subtracting(new)
             if !finished.isEmpty { reloadOnPipelineFinish(finished) }
         }
+        // The outline and the description come after the summary is saved.
+        .onChange(of: runner.outliningSessionPaths) { old, new in
+            let finished = old.subtracting(new)
+            if !finished.isEmpty { reloadOnPipelineFinish(finished) }
+        }
         .onChange(of: selectedSessionIDs) { _, _ in
             reloadForSelectionChange()
         }

@@ -28,6 +28,7 @@ struct SessionOutlineWriterTests {
     final class FakeAI {
         var calls: [(system: String, user: String)] = []
         var reply: String?
+        var usage: TokenUsage? = TokenUsage(inputTokens: 1200, outputTokens: 300)
 
         init(reply: String?) { self.reply = reply }
 
@@ -35,7 +36,7 @@ struct SessionOutlineWriterTests {
             { system, user in
                 self.calls.append((system, user))
                 guard let reply = self.reply else { throw URLError(.notConnectedToInternet) }
-                return reply
+                return .init(text: reply, usage: self.usage)
             }
         }
     }
@@ -81,6 +82,7 @@ struct SessionOutlineWriterTests {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let result = try #require(try await SessionOutlineWriter.generate(
             transcript: Self.transcript,
+            transcriptSHA256: "file-hash",
             context: .init(knownTags: SessionTags.builtIn),
             config: Self.config(),
             now: now,
@@ -93,7 +95,10 @@ struct SessionOutlineWriterTests {
         #expect(result.outline.backend == "ollama")
         #expect(result.outline.model == "test-model")
         #expect(result.outline.createdAt == now)
-        #expect(result.outline.transcriptSHA256 == SessionOutline.sha256(Self.transcript))
+        #expect(result.outline.transcriptSHA256 == "file-hash", "the hash of the file, not of the text sent")
+        #expect(result.usage.inputTokens == 1200)
+        #expect(result.usage.outputTokens == 300)
+        #expect(result.usage.backend == "ollama")
         #expect(result.description == "Maya and Alex moved the go-live and planned weekend support.")
     }
 
@@ -108,6 +113,7 @@ struct SessionOutlineWriterTests {
     func failures(reply: String?, transcript: String) async throws {
         let result = try await SessionOutlineWriter.generate(
             transcript: transcript,
+            transcriptSHA256: "x",
             context: .init(),
             config: Self.config(),
             complete: FakeAI(reply: reply).complete,
@@ -115,77 +121,7 @@ struct SessionOutlineWriterTests {
         #expect(result == nil)
     }
 
-    // MARK: - After the summary
-
-    @Test("With the setting on, one call gives the outline and the description")
-    func extrasOn() async throws {
-        let session = try SessionResultHistoryTests.makeSession()
-        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let fake = FakeAI(reply: Self.reply)
-        let extras = try await PipelineRunner().summaryExtras(
-            summary: "## Summary",
-            transcript: Self.transcript,
-            session: session,
-            config: Self.config(),
-            complete: fake.complete,
-        )
-        #expect(fake.calls.count == 1)
-        #expect(extras.outline?.topics.count == 2)
-        #expect(extras.description == "Maya and Alex moved the go-live and planned weekend support.")
-    }
-
-    @Test("With the setting off, no outline call runs")
-    func extrasOff() async throws {
-        let session = try SessionResultHistoryTests.makeSession()
-        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let fake = FakeAI(reply: Self.reply)
-        var config = Self.config(outline: false)
-        // No Ollama here: the description call fails fast and is left out.
-        config.ollamaHost = "http://127.0.0.1:9"
-        let extras = try await PipelineRunner().summaryExtras(
-            summary: "## Summary",
-            transcript: Self.transcript,
-            session: session,
-            config: config,
-            complete: fake.complete,
-        )
-        #expect(fake.calls.isEmpty)
-        #expect(extras.outline == nil)
-    }
-
-    // MARK: - Commit
-
-    @Test("outline.json is committed with the summary and moves to the previous version with it")
-    func commitAndRestore() throws {
-        let session = try SessionResultHistoryTests.makeSession()
-        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let runner = PipelineRunner()
-        let usage = Self.usage
-        let first = SessionOutline(createdAt: Date(), backend: "b", model: "m", transcriptSHA256: "one")
-        let second = SessionOutline(createdAt: Date(), backend: "b", model: "m", transcriptSHA256: "two")
-
-        try runner.commitSummary("S1", description: "D1", outline: first, usage: usage, session: session)
-        try runner.commitSummary("S2", description: "D2", outline: second, usage: usage, session: session)
-        #expect(Self.outline(in: session)?.transcriptSHA256 == "two")
-        #expect(Self.outline(in: session.appendingPathComponent("previous"))?.transcriptSHA256 == "one")
-
-        try SessionManager.restorePrevious(.summarization, in: session)
-        #expect(Self.outline(in: session)?.transcriptSHA256 == "one")
-        #expect(SessionResultHistoryTests.read(session, "summary.md") == "S1")
-    }
-
-    @Test("A summary with no new outline keeps the current one; it stays with the transcript")
-    func commitKeepsOutline() throws {
-        let session = try SessionResultHistoryTests.makeSession()
-        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let runner = PipelineRunner()
-        let usage = Self.usage
-        let kept = SessionOutline(createdAt: Date(), backend: "b", model: "m", transcriptSHA256: "kept")
-        try runner.commitSummary("S1", description: nil, outline: kept, usage: usage, session: session)
-        try runner.commitSummary("S2", description: nil, outline: nil, usage: usage, session: session)
-        #expect(Self.outline(in: session)?.transcriptSHA256 == "kept")
-        #expect(SessionResultHistoryTests.read(session, "summary.md") == "S2")
-    }
+    // MARK: - Session folder
 
     @Test("The session page reads the outline and its status; a changed transcript makes it stale")
     func detailReadsOutline() throws {

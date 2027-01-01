@@ -93,7 +93,11 @@ extension PipelineRunner {
     func duplicateJob(of item: QueuedSession) -> ProcessingJob? {
         let kind = item.job.duplicateKind
         return jobs.first { other in
-            Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
+            // A summary job that only makes the outline now has its summary
+            // saved: a new request for the session waits for it, it does not
+            // repeat it.
+            guard other.stage != .outline || other.item.job.kind == .outline else { return false }
+            return Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
         }
     }
 

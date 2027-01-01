@@ -93,7 +93,7 @@ struct SummaryEditTests {
             durationSeconds: 1,
             completedAt: Date(),
         )
-        try runner.commitSummary("New AI text", description: nil, usage: usage, session: session)
+        try runner.commitSummary("New AI text", usage: usage, session: session)
         #expect(String(bytes: try summaryBytes(session), encoding: .utf8) == "New AI text")
         #expect(SessionManager.sessionDetail(session).summaryEditedAt == nil)
         #expect(!EditedSummaryPolicy.needsConfirmation(session))

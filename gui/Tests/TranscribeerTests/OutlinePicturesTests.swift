@@ -32,6 +32,8 @@ struct OutlinePicturesTests {
             }
             defaults.set(false, forKey: "sessionOutlineOpen")
             try await draw(page(Sample.english, stale: true), appearance, folder, "outline-stale-en-\(scheme)")
+            try await draw(page(Sample.english, making: true), appearance, folder, "outline-making-en-\(scheme)")
+            try await draw(usage(), appearance, folder, "usage-details-\(scheme)")
         }
 
         let sessions = try Sample.sessionsFolder()
@@ -46,7 +48,33 @@ struct OutlinePicturesTests {
 
     // MARK: - Views
 
-    private func page(_ sample: Sample, stale: Bool = false) -> AnyView {
+    /// The usage details of the session header, with the outline row.
+    private func usage() throws -> AnyView {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("outline-usage-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func record(_ model: String, _ input: Int, _ output: Int, _ cost: Double) -> [String: Any] {
+            PipelineUsage(
+                backend: "openai",
+                model: model,
+                inputTokens: input,
+                outputTokens: output,
+                audioSeconds: nil,
+                costUSD: cost,
+                durationSeconds: 14,
+                completedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            ).dict()
+        }
+        let meta: [String: Any] = [
+            "summarization_meta": record("gpt-4o-mini", 9_400, 820, 0.0019),
+            SessionManager.outlineUsageKey: record("gpt-4o-mini", 10_100, 760, 0.0020),
+        ]
+        try JSONSerialization.data(withJSONObject: meta).write(to: folder.appendingPathComponent("meta.json"))
+        let detail = SessionManager.sessionDetail(folder)
+        return AnyView(SessionUsageGrid(detail: detail).background(Color(nsColor: .windowBackgroundColor)))
+    }
+
+    private func page(_ sample: Sample, stale: Bool = false, making: Bool = false) -> AnyView {
         var tags = SessionTags()
         tags.add(sample.tag)
         let loaded = SessionOutline.Loaded(outline: sample.outline, status: stale ? .stale : .fresh)
@@ -57,6 +85,7 @@ struct OutlinePicturesTests {
                     .font(.system(size: 22, weight: .semibold))
                     .frame(maxWidth: .infinity, alignment: isRTL ? .trailing : .leading)
                 SessionTagsRow(tags: tags, allTags: SessionTags.builtIn, onAdd: { _ in }, onRemove: { _ in })
+                if making { OutlineProgressRow() }
                 SessionOutlinePanel(
                     loaded: loaded,
                     suggestedTags: SessionOutlinePanel.openSuggestions(sample.outline, tags: tags),

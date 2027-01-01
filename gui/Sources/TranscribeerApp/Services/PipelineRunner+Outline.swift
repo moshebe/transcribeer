@@ -31,21 +31,21 @@ extension PipelineRunner {
         }
     }
 
-    /// Body of a queued outline job.
+    /// Body of a queued outline job. The AI gets the transcript with the
+    /// speaker names; the outline keeps the hash of `transcript.txt`.
     func runOutlineJob(_ job: ProcessingJob, complete: SessionOutlineWriter.Complete? = nil) async -> CLIResult {
         let session = job.session
         let config = job.item.config
-        guard let transcript = try? String(
-            contentsOf: session.appendingPathComponent(SessionFiles.transcriptFile),
-            encoding: .utf8,
-        ) else {
+        guard FileManager.default.fileExists(atPath: session.appendingPathComponent(SessionFiles.transcriptFile).path)
+        else {
             return CLIResult(ok: false, error: "Transcript file not found")
         }
         appendSessionLog(session, "outline start backend=\(config.llmBackend) model=\(config.llmModel)")
+        job.isOutlining = true
+        defer { job.isOutlining = false }
         do {
             guard let result = try await SessionOutlineWriter.generate(
-                transcript: transcript,
-                context: SessionOutlineWriter.context(for: session, config: config),
+                session: session,
                 config: config,
                 complete: complete,
             ) else {
@@ -53,7 +53,10 @@ extension PipelineRunner {
                 return CLIResult(ok: false, error: "The outline could not be made.")
             }
             try Task.checkCancellation()
-            try Self.writeOutline(result, to: session)
+            guard try SessionManager.saveOutline(result, in: session, summaryCompletedAt: nil).outline else {
+                appendSessionLog(session, "outline not saved: the transcript changed")
+                return CLIResult(ok: false, error: "The transcript changed while the outline was made.")
+            }
             appendSessionLog(session, "outline made")
             return CLIResult(ok: true, error: "")
         } catch {
@@ -65,19 +68,5 @@ extension PipelineRunner {
             appendSessionLog(session, "outline failed: \(error.localizedDescription)")
             return CLIResult(ok: false, error: error.localizedDescription)
         }
-    }
-
-    /// Write `outline.json` in one step, and `description.txt` when the
-    /// session has none yet. The description of a summary stays.
-    static func writeOutline(_ result: SessionOutlineWriter.Result, to session: URL) throws {
-        try SessionFileOps.live.write(
-            result.outline.jsonData(),
-            session.appendingPathComponent(SessionOutline.fileName),
-        )
-        let descriptionURL = session.appendingPathComponent(SessionFiles.descriptionFile)
-        if let description = result.description, !FileManager.default.fileExists(atPath: descriptionURL.path) {
-            try SessionFileOps.live.write(Data(description.utf8), descriptionURL)
-        }
-        SessionIndexWriter.shared.sessionChanged(session)
     }
 }

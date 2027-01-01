@@ -72,6 +72,10 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   with the same no-tools path as the summary. The reply is untrusted: `SessionOutline.draft` keeps known fields only,
   checks limits and times, and keeps only tags that exist. An AI tag suggestion is never applied without a click.
   The file is a summarization stage file, so it moves to `previous/` with the summary.
+  `summary.md` is committed first; the outline and `description.txt` follow in a second step of the same job
+  (`finishSummaryExtras`). `SessionManager.saveOutline` writes them only when `summarization_meta.completed_at`
+  still matches and `transcript.txt` still has the outline's hash. The AI gets the named transcript; the hash is of
+  the file bytes on disk. The call's usage is `outline_meta` (same fields as `summarization_meta`).
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions

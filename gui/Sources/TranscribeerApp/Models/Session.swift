@@ -68,6 +68,8 @@ struct SessionDetail {
     let transcriptionUsage: PipelineUsage?
     /// Token/cost record for the last summarization, or `nil` if not tracked.
     let summarizationUsage: PipelineUsage?
+    /// Token/cost record of the outline call (`outline_meta`), or `nil`.
+    var outlineUsage: PipelineUsage?
     /// The last failed pipeline run, until dismissed or a later run succeeds.
     var lastFailure: SessionFailure?
     /// Stages with a previous result the user can restore.
@@ -194,6 +196,7 @@ enum SessionManager {
                 .flatMap(PipelineUsage.init(dict:)),
             summarizationUsage: (meta["summarization_meta"] as? [String: Any])
                 .flatMap(PipelineUsage.init(dict:)),
+            outlineUsage: (meta[outlineUsageKey] as? [String: Any]).flatMap(PipelineUsage.init(dict:)),
             lastFailure: failure(in: meta),
             restorableStages: Set(PipelineStage.allCases.filter { hasPrevious($0, in: dir) }),
             tags: SessionTags(meta: meta),

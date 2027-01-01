@@ -124,12 +124,20 @@ public extension SessionOutline {
 
         /// The outline with its source. `transcript` is the text the
         /// outline was made from.
-        public func outline(createdAt: Date, backend: String, model: String, transcript: String) -> SessionOutline {
+        /// The outline, tied to the transcript by `transcriptSHA256`: the
+        /// SHA-256 of the bytes of `transcript.txt` on disk (`SessionOutline.sha256(_:)`
+        /// of the file data), not of the text the AI got, which has the speaker names.
+        public func outline(
+            createdAt: Date,
+            backend: String,
+            model: String,
+            transcriptSHA256: String,
+        ) -> SessionOutline {
             SessionOutline(
                 createdAt: createdAt,
                 backend: backend,
                 model: model,
-                transcriptSHA256: SessionOutline.sha256(transcript),
+                transcriptSHA256: transcriptSHA256,
                 topics: topics,
                 decisions: decisions,
                 actionItems: actionItems,

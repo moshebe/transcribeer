@@ -14,14 +14,23 @@ import TranscribeerSessions
 enum SessionOutlineWriter {
     private static let logger = Logger(subsystem: "com.transcribeer", category: "outline")
 
+    /// The whole reply of one AI call and the tokens it used, when the
+    /// service reports them.
+    struct Reply: Equatable {
+        var text: String
+        var usage: TokenUsage?
+    }
+
     /// Sends a system prompt and a user message to the AI and returns the
     /// whole reply. Tests pass a fake.
-    typealias Complete = @MainActor (_ systemPrompt: String, _ userMessage: String) async throws -> String
+    typealias Complete = @MainActor (_ systemPrompt: String, _ userMessage: String) async throws -> Reply
 
-    /// A checked outline and the sidebar sentence from the same reply.
+    /// A checked outline, the sidebar sentence from the same reply, and the
+    /// usage of the call (saved as `outline_meta`).
     struct Result: Equatable {
         let outline: SessionOutline
         let description: String?
+        let usage: PipelineUsage
     }
 
     /// What the call needs besides the transcript.
@@ -81,11 +90,39 @@ enum SessionOutlineWriter {
         return sections.joined(separator: "\n\n")
     }
 
-    /// The outline of `transcript`, or `nil` when the call or the checks
-    /// fail. Throws only `CancellationError`, so a stopped run commits
+    /// The outline of the session folder's `transcript.txt`, or `nil` when
+    /// there is no transcript or the call or the checks fail. The AI gets the
+    /// transcript with the speaker names, so owners are real names; the
+    /// outline keeps the hash of the file as it is on disk, so a rename of a
+    /// speaker alone does not make it stale. Throws only `CancellationError`.
+    @MainActor
+    static func generate(
+        session: URL,
+        config: AppConfig,
+        complete: Complete? = nil,
+    ) async throws -> Result? {
+        let url = session.appendingPathComponent(SessionFiles.transcriptFile)
+        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
+            logger.info("no outline: no readable transcript")
+            return nil
+        }
+        return try await generate(
+            transcript: SessionManager.speakerNames(session).apply(to: text),
+            transcriptSHA256: SessionOutline.sha256(data),
+            context: context(for: session, config: config),
+            config: config,
+            complete: complete,
+        )
+    }
+
+    /// The outline of `transcript` (the text the AI gets). `transcriptSHA256`
+    /// is the hash of `transcript.txt` on disk. `nil` when the call or the
+    /// checks fail. Throws only `CancellationError`, so a stopped run writes
     /// nothing.
+    @MainActor
     static func generate(
         transcript: String,
+        transcriptSHA256: String,
         context: Context,
         config: AppConfig,
         now: Date = Date(),
@@ -96,12 +133,13 @@ enum SessionOutlineWriter {
             return nil
         }
         let call = complete ?? liveComplete(config: config)
+        let startedAt = Date()
         do {
             let message = userMessage(transcript: transcript, context: context, durationSeconds: end)
             let reply = try await call(prompt, message)
             try Task.checkCancellation()
             let draft = try SessionOutline.draft(
-                reply: reply,
+                reply: reply.text,
                 maxSeconds: end,
                 knownTags: context.knownTags,
                 sessionTags: context.sessionTags,
@@ -110,10 +148,19 @@ enum SessionOutlineWriter {
                 createdAt: now,
                 backend: config.llmBackend,
                 model: config.llmModel,
-                transcript: transcript,
+                transcriptSHA256: transcriptSHA256,
             )
             let description = draft.description.map(SummarizationService.sanitizeOneSentence)
-            return Result(outline: outline, description: description?.isEmpty == false ? description : nil)
+            let usage = SessionUsageRecorder.summarizationUsage(
+                config: config,
+                usage: reply.usage,
+                duration: Date().timeIntervalSince(startedAt),
+            )
+            return Result(
+                outline: outline,
+                description: description?.isEmpty == false ? description : nil,
+                usage: usage,
+            )
         } catch {
             try Task.checkCancellation()
             if error is CancellationError { throw error }
@@ -132,10 +179,13 @@ enum SessionOutlineWriter {
                 ollamaHost: config.ollamaHost,
                 prompt: systemPrompt,
             )
-            var reply = ""
+            var reply = Reply(text: "")
             for try await event in stream {
                 try Task.checkCancellation()
-                if case let .textDelta(fragment) = event { reply += fragment }
+                switch event {
+                case let .textDelta(fragment): reply.text += fragment
+                case let .completed(usage): reply.usage = usage
+                }
             }
             return reply
         }

@@ -90,7 +90,7 @@ Example for `tests/e2e/sessions/v0.3-two-source`, written by hand from its trans
 | Field | Rule |
 |---|---|
 | `version` | Integer. A reader ignores a file with a higher version. |
-| `transcript_sha256` | Hash of `transcript.txt` when the outline was made. A different hash means the outline is stale. |
+| `transcript_sha256` | SHA-256 of the bytes of `transcript.txt` on disk when the outline was made (labels, not speaker names). A different hash means the outline is stale; a speaker rename alone does not change it. |
 | `topics[]` | In time order, at most 20. `summary` is one sentence. |
 | `decisions[]` | `text`, `start_seconds`. Empty when nothing was decided. |
 | `action_items[]` | `text`, `start_seconds`; `owner` and `due` only when the transcript states them. `due` is the spoken text, not a computed date. |
@@ -237,8 +237,16 @@ Each step is one small PR and is useful by itself.
    Decisions made while building it:
    - Unknown fields in the reply are dropped, not a reason to reject the whole reply. The file has known fields only.
    - A reply with no valid topic is no outline. Code fences around the JSON are allowed; other text is not.
-   - A summary saved with no new outline (switch off, or the call failed) keeps the current `outline.json`: it
-     belongs to the transcript, and its hash tells when it is stale. It also goes to `previous/` with the old summary.
+   - `summary.md` is saved as soon as the summary stream ends. The outline and the description come in a second
+     step of the same job; the queue and the page say "Making the outline…". A Stop, a quit or a failure there keeps
+     the summary, and the run counts as done. The second step writes only when `summarization_meta.completed_at`
+     still matches (an edit keeps it, a new summary or a restore does not) and `transcript.txt` still has the hash.
+   - A new summary moves the old description to `previous/`. It keeps an `outline.json` that matches the transcript
+     (with its `outline_meta`) until the new one comes; a stale one goes to `previous/`.
+   - The AI gets the transcript with the speaker names, so owners are names; the hash is of the file on disk.
+   - The outline call's usage is saved as `outline_meta` in `meta.json`, with the fields of `summarization_meta`
+     (`backend`, `model`, `input_tokens`, `output_tokens`, `cost_usd`, `duration_seconds`, `completed_at`). It is
+     a summarization stage key, so it moves to `previous/` and back with the outline.
    - With no transcript (the clean-up removed it), an outline counts as `fresh`.
    - The session page shows the topics, action items and decisions in a panel under the tags (closed by default),
      and the suggested tags as chips. `get_meeting` leaves out the suggestions: they are for the user.

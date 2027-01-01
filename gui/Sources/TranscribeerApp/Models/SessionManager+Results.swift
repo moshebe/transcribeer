@@ -33,7 +33,9 @@ enum PipelineStage: String, CaseIterable, Sendable {
         // The speaker names belong to the labels of one transcript: they go
         // into the previous version with it and come back on restore.
         case .transcription: ["language", "detected_language", "transcription_meta", SpeakerNames.metaKey]
-        case .summarization: ["summarization_meta", SessionManager.summaryEditedKey]
+        case .summarization: [
+            "summarization_meta", SessionManager.summaryEditedKey, SessionManager.outlineUsageKey,
+        ]
         }
     }
 }

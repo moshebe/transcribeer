@@ -42,6 +42,9 @@ final class ProcessingJob: Identifiable {
     var isTranscribing = false
     /// True while the summary streams for this job.
     var isSummarizing = false
+    /// True while this job makes the outline and the description, after the
+    /// summary is saved, or makes an outline for an older meeting.
+    var isOutlining = false
     /// True while this job labels the speakers again ("Fix Speakers").
     var isFixingSpeakers = false
     /// Why a waiting job does not start yet; `nil` while it runs.

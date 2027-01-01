@@ -97,12 +97,26 @@ struct SessionHeaderView: View {
     }
 
     private var usageDetails: some View {
+        SessionUsageGrid(detail: detail)
+    }
+}
+
+// MARK: - Usage details
+
+/// The model, tokens, cost and time of each AI run of the session.
+struct SessionUsageGrid: View {
+    let detail: SessionDetail
+
+    var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
             if let usage = detail.transcriptionUsage {
                 GridRow { Text("Transcript"); PipelineUsageBadges(usage: usage) }
             }
             if let usage = detail.summarizationUsage {
                 GridRow { Text("Summary"); PipelineUsageBadges(usage: usage) }
+            }
+            if let usage = detail.outlineUsage {
+                GridRow { Text("Outline"); PipelineUsageBadges(usage: usage) }
             }
         }
         .padding(16)

@@ -70,7 +70,12 @@ struct SessionOutlineTests {
             {"topics": [{"title": "One", "start_seconds": 1, "speaker_mood": "happy"}],
              "run_command": "rm -rf ~", "action_items": [{"text": "Do", "start_seconds": 2, "url": "x"}]}
             """)
-        let outline = result.outline(createdAt: Date(), backend: "b", model: "m", transcript: "t")
+        let outline = result.outline(
+            createdAt: Date(),
+            backend: "b",
+            model: "m",
+            transcriptSHA256: SessionOutline.sha256("t"),
+        )
         let json = try #require(try JSONSerialization.jsonObject(with: outline.jsonData()) as? [String: Any])
         #expect(Set(json.keys) == [
             "version", "created_at", "backend", "model", "transcript_sha256",
