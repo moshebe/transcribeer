@@ -8,20 +8,14 @@ extension TranscriptionService {
     func transcribeTinyASR(
         session: URL,
         config: AppConfig,
-        timing: DualSourceTranscriber.TimingInfo
+        timing: DualSourceTranscriber.TimingInfo,
+        run: TranscriptionRun,
     ) async throws -> String {
         disarmIdleTimer()
-
-        progress = 0
-        micProgress = 0
-        sysProgress = 0
-        liveSegments = []
-        lastDetectedLanguage = nil
+        run.begin()
 
         defer {
-            progress = nil
-            micProgress = nil
-            sysProgress = nil
+            run.end()
             modelLoadActivity = nil
             // A WhisperKit model from an earlier run can still be in memory.
             armIdleTimer(minutes: config.idleUnloadMinutes)
@@ -32,10 +26,10 @@ extension TranscriptionService {
                 Task { @MainActor in self.applyTinyASRDownload(fraction) }
             },
             onMic: { value in
-                Task { @MainActor in self.applyMicProgress(value) }
+                Task { @MainActor in self.applyMicProgress(value, to: run) }
             },
             onSys: { value in
-                Task { @MainActor in self.applySysProgress(value) }
+                Task { @MainActor in self.applySysProgress(value, to: run) }
             }
         )
         let options = TinyASRTranscriber.Options(
@@ -53,9 +47,9 @@ extension TranscriptionService {
         )
 
         if config.language == "auto", let detected = output.detectedLanguage, !detected.isEmpty {
-            lastDetectedLanguage = detected
+            run.detectedLanguage = detected
         }
-        liveSegments = output.segments.map(Self.toLiveSegment)
+        run.liveSegments = output.segments.map(Self.toLiveSegment)
         return TranscriptFormatter.formatDual(output.segments)
     }
 

@@ -24,7 +24,14 @@ extension PipelineRunner {
     ///
     /// Checks for cancellation first: the transcriber can return a result
     /// after the user pressed Stop, and that result must not replace anything.
-    func commitTranscript(_ text: String, session: URL, config: AppConfig, startedAt: Date) throws {
+    /// `detectedLanguage` comes from the job's own run, never from another job.
+    func commitTranscript(
+        _ text: String,
+        session: URL,
+        config: AppConfig,
+        startedAt: Date,
+        detectedLanguage: String? = nil,
+    ) throws {
         try Task.checkCancellation()
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PipelineResultError.emptyTranscript
@@ -36,7 +43,7 @@ extension PipelineRunner {
         )
         var meta: [String: Any?] = ["transcription_meta": usage.dict()]
         meta.updateValue(config.language.isEmpty ? nil : config.language, forKey: "language")
-        if let detected = transcriptionService.lastDetectedLanguage {
+        if let detected = detectedLanguage {
             meta["detected_language"] = detected
         } else if config.language != "auto" {
             // Explicit language: clear an older auto-detection so the chip
@@ -53,8 +60,8 @@ extension PipelineRunner {
         }
     }
 
-    /// Stream summary deltas from the LLM, mirroring them into `liveSummary`
-    /// for the detail view. When the stream ends with text, generate the
+    /// Stream summary deltas from the LLM, mirroring them into the job's
+    /// `liveSummary` for the detail view. When the stream ends with text, generate the
     /// sidebar description and commit `summary.md`, `description.txt` and
     /// `summarization_meta` together. Throws `PipelineResultError.emptySummary`
     /// for an empty reply.
@@ -62,14 +69,16 @@ extension PipelineRunner {
         session: URL,
         transcript: String,
         config: AppConfig,
-        prompt: String?
+        prompt: String?,
+        job: ProcessingJob,
     ) async throws -> String {
-        summarizingSession = session
-        liveSummary = ""
+        try Task.checkCancellation()
+        job.isSummarizing = true
+        job.liveSummary = ""
         // Clear on any exit path — success, throw, or cancellation.
         defer {
-            summarizingSession = nil
-            liveSummary = ""
+            job.isSummarizing = false
+            job.liveSummary = ""
         }
 
         let startedAt = Date()
@@ -91,7 +100,7 @@ extension PipelineRunner {
             switch event {
             case let .textDelta(fragment):
                 accumulated += fragment
-                liveSummary = accumulated
+                job.liveSummary = accumulated
             case let .completed(usage):
                 tokenUsage = usage
             }
@@ -134,16 +143,40 @@ extension PipelineRunner {
 
     /// True while a job reads or writes `session`.
     func isProcessing(_ session: URL) -> Bool {
-        processingItem?.session == session || transcribingSession == session || summarizingSession == session
+        runningJob(for: session) != nil
+    }
+
+    /// True while a job transcribes `session`.
+    func isTranscribing(_ session: URL) -> Bool {
+        runningJob(for: session)?.isTranscribing ?? false
+    }
+
+    /// True while a job summarizes `session`.
+    func isSummarizing(_ session: URL) -> Bool {
+        runningJob(for: session)?.isSummarizing ?? false
+    }
+
+    /// Summary text streamed so far for `session`.
+    func liveSummary(for session: URL) -> String {
+        runningJob(for: session)?.liveSummary ?? ""
+    }
+
+    /// The transcription progress and live text of `session`'s running job.
+    func transcriptionRun(for session: URL) -> TranscriptionRun? {
+        runningJob(for: session)?.transcription
+    }
+
+    /// Paths of sessions a job transcribes or summarizes now. A path that
+    /// leaves the set marks a finished run.
+    var activeSessionPaths: Set<String> {
+        Set(jobs.filter { $0.isTranscribing || $0.isSummarizing }.map { Self.pathKey($0.session) })
     }
 
     /// True while `session` is recorded, waits for a post-recording answer,
     /// is queued, or is processed. Deleting it then loses the meeting.
     func isSessionInUse(_ session: URL) -> Bool {
-        let target = session.standardizedFileURL.path
-        let busy = Array(recordingLaneSessions) + processingQueue.map(\.session)
-            + [processingItem?.session, transcribingSession, summarizingSession].compactMap { $0 }
-        return busy.contains { $0.standardizedFileURL.path == target }
+        let busy = Array(recordingLaneSessions) + jobs.map(\.session)
+        return busy.contains { Self.samePath($0, session) }
     }
 
     /// Swap the current result of `stage` with the previous version.

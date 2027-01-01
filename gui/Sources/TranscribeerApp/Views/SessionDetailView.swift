@@ -103,6 +103,7 @@ struct SessionDetailView: View {
                 Divider()
                 TranscriptionProgressRow(
                     runner: runner,
+                    session: session.path,
                     startedAt: progressStartedAt,
                     etaEstimator: etaEstimator,
                 )
@@ -356,7 +357,7 @@ struct SessionDetailView: View {
 
     private func triggerSummarize() {
         guard !isSummarizingThisSession else {
-            runner.cancelProcessing()
+            runner.cancelProcessing(session.path)
             return
         }
         onSummarize(.init(
@@ -397,7 +398,7 @@ struct SessionDetailView: View {
     }
 
     private var isSummarizingThisSession: Bool {
-        runner.summarizingSession?.path == session.path.path
+        runner.isSummarizing(session.path)
     }
 
     // MARK: - Summary controls row
@@ -445,7 +446,7 @@ struct SessionDetailView: View {
     }
 
     private var isTranscribingThisSession: Bool {
-        runner.transcribingSession?.path == session.path.path
+        runner.isTranscribing(session.path)
     }
 
     private var notesView: some View {
@@ -497,7 +498,7 @@ private extension SessionDetailView {
     var showProgressRow: Bool {
         SessionDetailLogic.showsProgressRow(
             isTranscribingThisSession: isTranscribingThisSession,
-            hasProgress: runner.transcriptionProgress != nil,
+            hasProgress: runner.transcriptionRun(for: session.path)?.progress != nil,
             isModelBusy: runner.transcriptionService.modelState.isBusy,
         )
     }
@@ -510,7 +511,7 @@ private extension SessionDetailView {
     /// new one is generated, and is replaced only when that run succeeds.
     /// Only a session with no summary yet shows the LLM stream as it arrives.
     var summaryText: String {
-        isStreamingSummary ? runner.liveSummary : detail.summary
+        isStreamingSummary ? runner.liveSummary(for: session.path) : detail.summary
     }
 
     var isStreamingSummary: Bool {
@@ -543,7 +544,7 @@ private extension SessionDetailView {
     /// until the diarization pass completes.
     var transcriptLines: [TranscriptLine] {
         if isStreamingTranscript {
-            let segments = runner.transcriptionService.liveSegments
+            let segments = (runner.transcriptionRun(for: session.path)?.liveSegments ?? [])
                 .sorted { $0.start < $1.start }
             return segments.enumerated().map { idx, seg in
                 TranscriptLine(

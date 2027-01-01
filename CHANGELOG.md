@@ -4,6 +4,12 @@ All notable changes are documented here.
 
 ## Unreleased
 
+New:
+- Several meetings are processed at the same time. Cloud transcriptions and summaries run in parallel up to a limit for each place where they run; work on this Mac still runs one at a time and waits while you record. Two jobs never run for the same meeting, and each result goes to its own meeting with its own language and usage. Stop cancels one job and leaves the others running. The nightly batch uses the same limits.
+
+Fixed:
+- A cloud transcription no longer saves the language that an earlier on-device run detected.
+
 ## 0.5.0 - 2027-01-01
 
 New:

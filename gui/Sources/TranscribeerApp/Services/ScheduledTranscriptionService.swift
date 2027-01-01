@@ -71,7 +71,7 @@ final class ScheduledTranscriptionService {
 
     private func runBatch(referenceDate: Date, config: AppConfig) async {
         guard let runner else { return }
-        if runner.state.isBusy || runner.queueWorker != nil {
+        if runner.state.isBusy || runner.isProcessingActive {
             logger.info("scheduler skipped — runner busy at fire time")
             lastRunDate = Calendar.current.startOfDay(for: referenceDate)
             lastRunSessionCount = 0
@@ -82,13 +82,19 @@ final class ScheduledTranscriptionService {
         let pending = Self.sessionsToProcess(sessions: all, referenceDate: referenceDate)
         logger.info("batch start: \(pending.count, privacy: .public) session(s) to process")
 
+        // Queue every session at once: the queue runs them with the same
+        // limits as any other job, and work on this Mac still waits for a
+        // recording that starts mid-batch.
         var processed = 0
-        for session in pending {
-            if Task.isCancelled { break }
-            // A meeting may start mid-batch; leave the Mac to it.
-            await runner.waitForRecordingToEnd(if: true)
-            await processSession(session, runner: runner, config: config)
-            processed += 1
+        await withTaskGroup(of: Void.self) { group in
+            for session in pending {
+                group.addTask { @MainActor in
+                    await self.processSession(session, runner: runner, config: config)
+                }
+            }
+            for await _ in group {
+                processed += 1
+            }
         }
 
         lastRunDate = Calendar.current.startOfDay(for: referenceDate)

@@ -149,7 +149,7 @@ struct PipelineQueueTests {
         #expect(runner.queuedSessionCount == 2)
 
         runner.removeFromQueue(session)
-        await runner.queueWorker?.value
+        #expect(!runner.isProcessingActive)
     }
 
     @Test("Waiting jobs report their position and can be removed")
@@ -172,7 +172,6 @@ struct PipelineQueueTests {
         #expect(results.values.map(\.error) == ["Cancelled"])
 
         runner.removeFromQueue(second)
-        await runner.queueWorker?.value
-        #expect(runner.queueWorker == nil)
+        #expect(!runner.isProcessingActive)
     }
 }

@@ -114,7 +114,7 @@ extension PipelineE2ETests {
         #expect(result.error == PipelineRunner.cancelledError)
         try Self.expectOldTranscript(session)
         #expect(SessionManager.lastFailure(session) == nil)
-        #expect(runner.transcribingSession == nil)
+        #expect(!runner.isTranscribing(session))
     }
 
     // MARK: - Regenerate summary
@@ -327,7 +327,7 @@ extension PipelineE2ETests {
         runner.cancelProcessing()
         gate.release()
         let result = await run.value
-        #expect(runner.summarizingSession == nil)
+        #expect(!runner.isSummarizing(session))
         return result
     }
 

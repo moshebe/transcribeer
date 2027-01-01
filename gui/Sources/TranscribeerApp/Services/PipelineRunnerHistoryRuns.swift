@@ -18,9 +18,8 @@ extension PipelineRunner {
     /// `CLIResult.error` of a run the user cancelled.
     static let cancelledError = "Cancelled"
 
-    /// Re-transcribe a session from its audio. Queued behind any recording or
-    /// re-run already processing, so two jobs never share the transcription
-    /// service; returns "Already queued" for a duplicate request.
+    /// Re-transcribe a session from its audio. Queued with the other jobs and
+    /// limited like them; returns "Already queued" for a duplicate request.
     ///
     /// `languageOverride` wins over `config.language` when non-nil; same
     /// for `backendOverride` against `config.transcriptionBackend`. The
@@ -43,11 +42,12 @@ extension PipelineRunner {
 
     /// Body of a queued re-transcribe job.
     func runTranscribeJob(
-        _ session: URL,
-        config: AppConfig,
+        _ job: ProcessingJob,
         languageOverride: String?,
         backendOverride: String?
     ) async -> CLIResult {
+        let session = job.session
+        let config = job.item.config
         var cfg = config
         if let languageOverride {
             cfg.language = languageOverride
@@ -68,35 +68,33 @@ extension PipelineRunner {
             "re-transcribe start lang=\(cfg.language) backend=\(cfg.transcriptionBackend)"
         )
 
-        await waitForRecordingToEnd(if: TranscriptionBackend.from(cfg.transcriptionBackend).isLocal)
-        // Goes through the processing state so a recording started meanwhile
-        // keeps the UI (and its Stop button).
-        let previousState = processingState
-        setProcessingState(.transcribing)
-        transcribingSession = session
-        isCancelling = false
-        defer {
-            transcribingSession = nil
-            isCancelling = false
-            if case .transcribing = processingState { setProcessingState(previousState) }
-        }
+        job.isTranscribing = true
+        defer { job.isTranscribing = false }
 
         let startedAt = Date()
         do {
             let result = try await transcriptionService.transcribe(
                 session: session,
-                config: cfg
+                config: cfg,
+                run: job.transcription,
             )
-            try commitTranscript(result, session: session, config: cfg, startedAt: startedAt)
+            try commitTranscript(
+                result,
+                session: session,
+                config: cfg,
+                startedAt: startedAt,
+                detectedLanguage: job.transcription.detectedLanguage,
+            )
             if let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
                 appendSessionLog(session, line)
             }
             return CLIResult(ok: true, error: "")
-        } catch is CancellationError {
-            historyLogger.info("re-transcribe cancelled")
-            appendSessionLog(session, "re-transcribe cancelled")
-            return CLIResult(ok: false, error: Self.cancelledError)
         } catch {
+            if error is CancellationError || Task.isCancelled {
+                historyLogger.info("re-transcribe cancelled")
+                appendSessionLog(session, "re-transcribe cancelled")
+                return CLIResult(ok: false, error: Self.cancelledError)
+            }
             let detail = error.localizedDescription
             historyLogger.error(
                 """
@@ -151,11 +149,12 @@ extension PipelineRunner {
 
     /// Body of a queued re-summarize job.
     func runSummarizeJob(
-        _ session: URL,
-        config: AppConfig,
+        _ job: ProcessingJob,
         profile: String?,
         overrides: SummarizeOverrides
     ) async -> CLIResult {
+        let session = job.session
+        let config = job.item.config
         let txPath = session.appendingPathComponent("transcript.txt")
 
         guard FileManager.default.fileExists(atPath: txPath.path) else {
@@ -169,39 +168,24 @@ extension PipelineRunner {
             "re-summarize: \(txPath.path) backend=\(effectiveConfig.llmBackend) model=\(effectiveConfig.llmModel)"
         )
 
-        await waitForRecordingToEnd(if: effectiveConfig.llmBackend == LLMBackend.ollama.rawValue)
-        let previousState = processingState
-        setProcessingState(.summarizing)
-        isCancelling = false
-
-        // Run inside a stored Task so `cancelProcessing` can tear it down
-        // mid-stream — the caller's Task isn't reachable from the runner.
-        let work: Task<CLIResult, Never> = Task { [weak self] in
-            guard let self else { return CLIResult(ok: false, error: Self.cancelledError) }
-            do {
-                let transcript = try String(contentsOf: txPath, encoding: .utf8)
-                let basePrompt = SummarizationService.loadPromptProfile(profile)
-                let prompt = Self.composePrompt(
-                    base: basePrompt, focus: overrides.focus, language: overrides.language
-                )
-                _ = try await self.streamSummary(
-                    session: session,
-                    transcript: transcript,
-                    config: effectiveConfig,
-                    prompt: prompt
-                )
-                return CLIResult(ok: true, error: "")
-            } catch is CancellationError {
-                return CLIResult(ok: false, error: Self.cancelledError)
-            } catch {
-                return CLIResult(ok: false, error: error.localizedDescription)
-            }
+        let result: CLIResult
+        do {
+            let transcript = try String(contentsOf: txPath, encoding: .utf8)
+            let basePrompt = SummarizationService.loadPromptProfile(profile)
+            let prompt = Self.composePrompt(base: basePrompt, focus: overrides.focus, language: overrides.language)
+            _ = try await streamSummary(
+                session: session,
+                transcript: transcript,
+                config: effectiveConfig,
+                prompt: prompt,
+                job: job,
+            )
+            result = CLIResult(ok: true, error: "")
+        } catch {
+            // A cancelled request can end with `URLError.cancelled`.
+            let cancelled = error is CancellationError || Task.isCancelled
+            result = CLIResult(ok: false, error: cancelled ? Self.cancelledError : error.localizedDescription)
         }
-        summarizeTask = work
-        let result = await work.value
-        summarizeTask = nil
-        isCancelling = false
-        if case .summarizing = processingState { setProcessingState(previousState) }
 
         if result.ok, let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
             appendSessionLog(session, line)

@@ -12,6 +12,8 @@ import WhisperKit
 /// and doesn't need a `@Binding`.
 struct TranscriptionProgressRow: View {
     let runner: PipelineRunner
+    /// The session this row shows. Each running job has its own progress.
+    let session: URL
     let startedAt: Date?
     let etaEstimator: ETAEstimator
 
@@ -25,13 +27,12 @@ struct TranscriptionProgressRow: View {
                 .frame(minWidth: 140, alignment: .leading)
                 .help(progressLabel)
 
-            if let mic = runner.transcriptionService.micProgress,
-               let sys = runner.transcriptionService.sysProgress {
+            if let mic = run?.micProgress, let sys = run?.sysProgress {
                 VStack(alignment: .leading, spacing: 4) {
                     sourceProgressRow(label: "Mic", value: mic)
                     sourceProgressRow(label: "Sys", value: sys)
                 }
-            } else if let progress = runner.transcriptionProgress {
+            } else if let progress = run?.progress {
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
                 Text("\(Int(progress * 100))%")
@@ -57,6 +58,10 @@ struct TranscriptionProgressRow: View {
         .padding(.vertical, 12)
     }
 
+    private var run: TranscriptionRun? { runner.transcriptionRun(for: session) }
+
+    private var isCancelling: Bool { runner.runningJob(for: session)?.isCancelling ?? false }
+
     /// Single labelled row for a per-source (mic/sys) progress bar.
     private func sourceProgressRow(label: String, value: Double) -> some View {
         HStack(spacing: 4) {
@@ -75,16 +80,16 @@ struct TranscriptionProgressRow: View {
 
     private var stopButton: some View {
         Button {
-            ProcessingCancel.cancel(runner)
+            ProcessingCancel.cancel(runner, session: session)
         } label: {
             Label("Cancel Transcription", systemImage: "xmark.circle")
                 .labelStyle(.iconOnly)
         }
         .buttonStyle(.borderless)
         .controlSize(.small)
-        .disabled(runner.isCancelling)
-        .help(runner.isCancelling ? "Cancelling…" : "Cancel transcription")
-        .accessibilityLabel(runner.isCancelling ? "Cancelling" : "Cancel transcription")
+        .disabled(isCancelling)
+        .help(isCancelling ? "Cancelling…" : "Cancel transcription")
+        .accessibilityLabel(isCancelling ? "Cancelling" : "Cancel transcription")
     }
 
     /// `01:23` while warming up, `01:23 · ~00:45 left` once ETA is stable.
@@ -92,7 +97,7 @@ struct TranscriptionProgressRow: View {
         let elapsed = max(0, now.timeIntervalSince(startedAt))
         let elapsedString = formatMMSS(Int(elapsed))
         guard
-            let progress = runner.transcriptionProgress,
+            let progress = run?.progress,
             let eta = etaEstimator.estimate(progress: progress, elapsed: elapsed)
         else { return elapsedString }
         return "\(elapsedString) · ~\(formatMMSS(Int(eta.rounded()))) left"
@@ -108,11 +113,11 @@ struct TranscriptionProgressRow: View {
     /// 6 chunks · OpenAI"), falling back to the legacy model-state label
     /// for local WhisperKit transcription and idle/loading states.
     private var progressLabel: String {
-        if runner.isCancelling { return "Cancelling…" }
-        if let phase = runner.transcriptionService.transcriptionPhase {
+        if isCancelling { return "Cancelling…" }
+        if let phase = run?.phase {
             return phase
         }
-        if runner.transcriptionProgress != nil { return "Transcribing…" }
+        if run?.progress != nil { return "Transcribing…" }
         return switch runner.transcriptionService.modelState {
         case .downloading: "Downloading model…"
         case .downloaded: "Model downloaded"

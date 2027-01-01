@@ -108,15 +108,12 @@ struct HistoryView: View {
         // currently-selected session, reload its detail from disk so the
         // transcript and summary tabs pick up the freshly-written content
         // without waiting on a Task continuation. Closes a race where
-        // `transcribingSession` (or `summarizingSession`) flips to nil a
+        // the session leaves `activeSessionPaths` a
         // render-tick before the Task that launched the run gets to call
         // `loadDetail`, leaving the view showing the pre-run text until
         // the next user action. See tr-9d76.
-        .onChange(of: runner.transcribingSession) { _, newValue in
-            reloadOnPipelineFinish(newValue: newValue)
-        }
-        .onChange(of: runner.summarizingSession) { _, newValue in
-            reloadOnPipelineFinish(newValue: newValue)
+        .onChange(of: runner.activeSessionPaths) { old, new in
+            if !old.subtracting(new).isEmpty { reloadOnPipelineFinish() }
         }
         .onChange(of: selectedSessionIDs) { _, _ in
             reloadForSelectionChange()
@@ -148,11 +145,8 @@ struct HistoryView: View {
         loadDetail(sessionID: path)
     }
 
-    /// Shared handler for the transcribing/summarizing-session observers.
-    /// Runs the on-disk reload only when the session just transitioned to
-    /// `nil` (the pipeline finished) for the currently selected row.
-    private func reloadOnPipelineFinish(newValue: URL?) {
-        guard newValue == nil else { return }
+    /// Runs the on-disk reload when a session's run just finished.
+    private func reloadOnPipelineFinish() {
         // Also without a selection: the row shows a failure of any session.
         refresh()
         if let id = selectedSessionID { loadDetail(sessionID: id) }
@@ -463,8 +457,8 @@ struct HistoryView: View {
             profiles: profiles,
             defaultBackend: TranscriptionBackend.from(config.transcriptionBackend),
             availability: transcriptionAvailability,
-            isTranscribingThis: runner.transcribingSession == session.path,
-            isSummarizingThis: runner.summarizingSession == session.path,
+            isTranscribingThis: runner.isTranscribing(session.path),
+            isSummarizingThis: runner.isSummarizing(session.path),
             onTranscribe: { transcribe(session: session, request: $0) },
             onSummarize: { summarize(session: session, request: $0) }
         )

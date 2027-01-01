@@ -45,6 +45,11 @@ struct SessionInUseTests {
     private let session = URL(fileURLWithPath: "/tmp/sessions/in-use")
     private let other = URL(fileURLWithPath: "/tmp/sessions/other")
 
+    private func job(_ session: URL) -> ProcessingJob {
+        let item = QueuedSession(session: session, config: AppConfig(), job: .recording(summarize: false))
+        return ProcessingJob(item: item, order: 0)
+    }
+
     @Test("An idle runner uses no session")
     func idle() {
         #expect(!PipelineRunner().isSessionInUse(session))
@@ -53,9 +58,7 @@ struct SessionInUseTests {
     @Test("A queued session is in use")
     func queued() {
         let runner = PipelineRunner()
-        runner.processingQueue = [
-            QueuedSession(session: session, config: AppConfig(), job: .recording(summarize: false)),
-        ]
+        runner.jobs = [job(session)]
         #expect(runner.isSessionInUse(session))
         #expect(!runner.isSessionInUse(other))
     }
@@ -71,15 +74,20 @@ struct SessionInUseTests {
     @Test("A session processed now is in use")
     func processing() {
         let runner = PipelineRunner()
-        runner.processingItem = QueuedSession(session: session, config: AppConfig(), job: .recording(summarize: true))
+        let running = job(session)
+        running.phase = .running
+        runner.jobs = [running]
         #expect(runner.isSessionInUse(session))
     }
 
     @Test("Sessions transcribed or summarized from History are in use")
     func historyRuns() {
         let runner = PipelineRunner()
-        runner.transcribingSession = session
-        runner.summarizingSession = other
+        let transcribing = job(session)
+        transcribing.isTranscribing = true
+        let summarizing = job(other)
+        summarizing.isSummarizing = true
+        runner.jobs = [transcribing, summarizing]
         #expect(runner.isSessionInUse(session))
         #expect(runner.isSessionInUse(other))
     }
@@ -87,7 +95,7 @@ struct SessionInUseTests {
     @Test("A path with a trailing slash matches")
     func pathForms() {
         let runner = PipelineRunner()
-        runner.transcribingSession = URL(fileURLWithPath: "/tmp/sessions/in-use/", isDirectory: true)
+        runner.jobs = [job(URL(fileURLWithPath: "/tmp/sessions/in-use/", isDirectory: true))]
         #expect(runner.isSessionInUse(session))
     }
 }

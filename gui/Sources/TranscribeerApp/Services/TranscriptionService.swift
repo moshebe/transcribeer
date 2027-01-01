@@ -25,42 +25,6 @@ struct TranscriptSegment: Sendable {
 /// and repaint while a 55-minute meeting is being processed.
 @Observable @MainActor
 final class TranscriptionService {
-    /// Current transcription progress (nil when idle).
-    var progress: Double?
-
-    /// Progress for the mic source in a dual-source transcription.
-    var micProgress: Double?
-
-    /// Progress for the system-audio source in a dual-source transcription.
-    var sysProgress: Double?
-
-    /// Per-source progress snapshots from the cloud tracker. Carry chunk
-    /// counts in addition to the fraction so the UI can render
-    /// "Transcribing N of M chunks". `nil` outside cloud transcription.
-    var micSnapshot: CloudProgressTracker.Snapshot?
-    var sysSnapshot: CloudProgressTracker.Snapshot?
-
-    /// Display name of the active cloud backend ("OpenAI", "Gemini"). Set
-    /// at the start of `transcribeCloud` and cleared on completion so
-    /// `transcriptionPhase` can mention which API is being hit.
-    var cloudBackendName: String?
-
-    /// Human-readable description of what the transcription pipeline is
-    /// doing right now. SwiftUI re-reads this whenever the underlying
-    /// snapshots change. Returns `nil` when there's nothing useful to show
-    /// (so the view falls back to the legacy "Transcribing…" label).
-    var transcriptionPhase: String? {
-        guard let backendName = cloudBackendName else { return nil }
-        let snapshots = [micSnapshot, sysSnapshot].compactMap { $0 }
-        let total = snapshots.reduce(0) { $0 + $1.total }
-        guard total > 0 else { return "Preparing audio…" }
-        let completed = snapshots.reduce(0) { $0 + $1.completed }
-        if completed == total { return "Finalizing transcript…" }
-        let inFlight = snapshots.reduce(0) { $0 + $1.inFlight }
-        if completed == 0, inFlight == 0 { return "Uploading to \(backendName)…" }
-        return "Transcribing \(completed + 1) of \(total) chunks · \(backendName)"
-    }
-
     /// Current state of the loaded model.
     var modelState: ModelState = .unloaded
 
@@ -91,11 +55,6 @@ final class TranscriptionService {
         let message: String
     }
 
-    /// Language WhisperKit detected during the most recent `auto` transcription.
-    /// `nil` when the last transcription used an explicit language code, or when
-    /// no transcription has run yet. Cleared at the start of each new transcription.
-    var lastDetectedLanguage: String?
-
     /// Non-nil when the last `loadModel` call found insufficient RAM.
     /// Cleared when a new `loadModel` call begins.
     var ramWarning: RAMWarning?
@@ -105,20 +64,9 @@ final class TranscriptionService {
         let required: Int64
     }
 
-    /// Segments discovered so far in the running transcription. Cleared at the
-    /// start of every `transcribe(...)` call. Drives the live preview in the
-    /// transcript tab while WhisperKit is still decoding. Unlike `progress`,
-    /// this carries the actual text so the user sees words as they appear.
-    var liveSegments: [TranscriptSegment] = []
-
     var whisperKit: WhisperKit?
     var loadedModelName: String?
     var loadedModelRepo: String?
-
-    /// The currently running transcription. Stored so the caller can cancel it.
-    var activeTask: Task<[TranscriptSegment], Error>?
-    var dualTask: Task<DualSourceTranscriber.TranscriptionOutput, Error>?
-    var cloudTask: Task<[LabeledSegment], Error>?
 
     /// Idle-unload timer. Cancelled at the start of every transcription and
     /// rearmed at the end of every successful transcription.
@@ -278,7 +226,8 @@ final class TranscriptionService {
         modelLoadActivity?.phase = .downloading(fraction: rounded)
     }
 
-    /// Transcribe a session directory.
+    /// Transcribe a session directory. Progress, live segments and the
+    /// detected language go to `run`, which belongs to one job.
     ///
     /// Picks the backend from `config.transcriptionBackend`:
     /// - `whisperkit` runs locally via `DualSourceTranscriber` (current path).
@@ -287,23 +236,26 @@ final class TranscriptionService {
     /// - `openai` / `gemini` call the cloud API per audio source and merge
     ///   segments using the same timing/labelling rules.
     ///
+    /// Cancel the calling task to stop it: every backend stops on cancellation.
+    ///
     /// - Returns: Formatted transcript text.
-    func transcribe(session: URL, config: AppConfig) async throws -> String {
+    func transcribe(session: URL, config: AppConfig, run: TranscriptionRun) async throws -> String {
         let timing = try readTiming(from: session)
         let backend = TranscriptionBackend.from(config.transcriptionBackend)
         switch backend {
         case .whisperkit:
-            return try await transcribeLocal(session: session, config: config, timing: timing)
+            return try await transcribeLocal(session: session, config: config, timing: timing, run: run)
         case .tinyasr:
-            return try await transcribeTinyASR(session: session, config: config, timing: timing)
+            return try await transcribeTinyASR(session: session, config: config, timing: timing, run: run)
         case .speechAnalyzer:
-            return try await transcribeSpeechAnalyzer(session: session, config: config, timing: timing)
+            return try await transcribeSpeechAnalyzer(session: session, config: config, timing: timing, run: run)
         case .openai, .gemini, .geminiSubscription:
             return try await transcribeCloud(
                 session: session,
                 config: config,
                 timing: timing,
-                backend: backend
+                backend: backend,
+                run: run,
             )
         }
     }
@@ -313,10 +265,11 @@ final class TranscriptionService {
     private func transcribeLocal(
         session: URL,
         config: AppConfig,
-        timing: DualSourceTranscriber.TimingInfo
+        timing: DualSourceTranscriber.TimingInfo,
+        run: TranscriptionRun,
     ) async throws -> String {
         disarmIdleTimer()
-        lastDetectedLanguage = nil
+        run.detectedLanguage = nil
 
         let originalLanguage = config.language
         let config = await routeAutoLanguage(session: session, config: config)
@@ -331,16 +284,12 @@ final class TranscriptionService {
 
         let coreCfg = Self.coreConfig(from: config, model: canonical, repo: effective.repo)
 
-        progress = 0
-        micProgress = 0
-        sysProgress = 0
-        liveSegments = []
-
+        run.begin()
         let onMicProgress: @Sendable (Double) -> Void = { value in
-            Task { @MainActor in self.applyMicProgress(value) }
+            Task { @MainActor in self.applyMicProgress(value, to: run) }
         }
         let onSysProgress: @Sendable (Double) -> Void = { value in
-            Task { @MainActor in self.applySysProgress(value) }
+            Task { @MainActor in self.applySysProgress(value, to: run) }
         }
         let budget = resourceGovernor?.currentBudget() ?? .standard
         let task = Task.detached(priority: .userInitiated) {
@@ -355,14 +304,7 @@ final class TranscriptionService {
                 onSysProgress: onSysProgress
             )
         }
-        dualTask = task
-
-        defer {
-            progress = nil
-            micProgress = nil
-            sysProgress = nil
-            dualTask = nil
-        }
+        defer { run.end() }
 
         let output = try await withTaskCancellationHandler {
             try await task.value
@@ -373,21 +315,13 @@ final class TranscriptionService {
         // Persist detected language when the run was in auto mode (routing
         // pins `config.language` to what it detected).
         if Self.routedLanguages.contains(config.language), config.language != originalLanguage {
-            lastDetectedLanguage = config.language
+            run.detectedLanguage = config.language
         } else if config.language == "auto", let detected = output.detectedLanguage, !detected.isEmpty {
-            lastDetectedLanguage = detected
+            run.detectedLanguage = detected
         }
 
-        liveSegments = output.segments.map(Self.toLiveSegment)
+        run.liveSegments = output.segments.map(Self.toLiveSegment)
         return TranscriptFormatter.formatDual(output.segments)
-    }
-
-    /// Cancel any in-flight transcription. The returned task will throw
-    /// `CancellationError`.
-    func cancel() {
-        activeTask?.cancel()
-        dualTask?.cancel()
-        cloudTask?.cancel()
     }
 
     /// Unload the current model and free memory.
@@ -400,13 +334,6 @@ final class TranscriptionService {
         modelState = .unloaded
         loadedModelName = nil
         loadedModelRepo = nil
-        progress = nil
-        micProgress = nil
-        sysProgress = nil
-        micSnapshot = nil
-        sysSnapshot = nil
-        cloudBackendName = nil
-        liveSegments = []
     }
 }
 
@@ -432,37 +359,19 @@ extension TranscriptionService {
         TranscriptSegment(start: seg.start, end: seg.end, text: seg.text, speaker: seg.speaker)
     }
 
-    func applyMicProgress(_ value: Double) {
-        guard micProgress != value else { return }
-        micProgress = value
-        updateCombinedProgress()
+    func applyMicProgress(_ value: Double, to run: TranscriptionRun) {
+        run.applyMicProgress(value)
+        clearLoadingActivity(after: run)
     }
 
-    func applySysProgress(_ value: Double) {
-        guard sysProgress != value else { return }
-        sysProgress = value
-        updateCombinedProgress()
+    func applySysProgress(_ value: Double, to run: TranscriptionRun) {
+        run.applySysProgress(value)
+        clearLoadingActivity(after: run)
     }
 
-    func applyMicSnapshot(_ snapshot: CloudProgressTracker.Snapshot) {
-        micSnapshot = snapshot
-        applyMicProgress(snapshot.fraction)
-    }
-
-    func applySysSnapshot(_ snapshot: CloudProgressTracker.Snapshot) {
-        sysSnapshot = snapshot
-        applySysProgress(snapshot.fraction)
-    }
-
-    func updateCombinedProgress() {
-        switch (micProgress, sysProgress) {
-        case (nil, nil):                   progress = nil
-        case let (mic?, nil):              progress = mic
-        case let (nil, sys?):              progress = sys
-        case let (mic?, sys?):             progress = (mic + sys) / 2
-        }
-        // The first transcribed chunk means the model finished loading.
-        if let progress, progress > 0, case .loading = modelLoadActivity?.phase {
+    /// The first transcribed chunk means the model finished loading.
+    private func clearLoadingActivity(after run: TranscriptionRun) {
+        if let progress = run.progress, progress > 0, case .loading = modelLoadActivity?.phase {
             modelLoadActivity = nil
         }
     }
