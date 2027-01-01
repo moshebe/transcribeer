@@ -70,4 +70,43 @@ struct SessionFormatDamagedMetaTests {
         SessionManager.setNotes(session, "again")
         #expect(try backups(in: session).isEmpty)
     }
+
+    @Test("A meta.json that cannot be read is never written over")
+    func unreadableNotWritten() throws {
+        let session = try SessionFormatContractTests.copySession(SessionFormatContractTests.current)
+        defer { try? fm.removeItem(at: session.deletingLastPathComponent()) }
+        let meta = session.appendingPathComponent("meta.json")
+        let original = try Data(contentsOf: meta)
+        // No read permission stands in for a read error or a cloud file
+        // that is not downloaded yet.
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: meta.path)
+
+        SessionManager.setNotes(session, "note")
+        SessionManager.recordFailure(session, SessionFailure(stage: .transcription, message: "x"))
+        #expect(throws: SessionManager.MetaUnsafeToWriteError.self) {
+            try SessionManager.commitResult(.summarization, in: session, files: [:], meta: ["x": "y"])
+        }
+
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: meta.path)
+        #expect(try Data(contentsOf: meta) == original)
+    }
+
+    @Test("A damaged meta.json that cannot be copied is not written over")
+    func copyFailureNotWritten() throws {
+        let (session, damaged) = try damagedCopy()
+        defer { try? fm.removeItem(at: session.deletingLastPathComponent()) }
+        // Take every backup name for the next seconds, so the copy fails.
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = SessionManager.damagedStampFormat
+        let start = Date()
+        for second in 0..<30 {
+            let name = "meta.damaged-\(formatter.string(from: start.addingTimeInterval(Double(second)))).json"
+            try? fm.createDirectory(at: session.appendingPathComponent(name), withIntermediateDirectories: false)
+        }
+
+        SessionManager.setName(session, "Renamed")
+
+        #expect(try Data(contentsOf: session.appendingPathComponent("meta.json")) == damaged)
+    }
 }

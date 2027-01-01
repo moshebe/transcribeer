@@ -183,7 +183,8 @@ enum SessionManager {
     }
 
     static func writeMeta(_ dir: URL, _ data: [String: Any]) {
-        preserveDamagedMeta(dir)
+        // Logged inside; writing now would lose the file's fields.
+        guard metaIsSafeToWrite(dir) else { return }
         let path = dir.appendingPathComponent("meta.json")
         do {
             let jsonData = try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys])
