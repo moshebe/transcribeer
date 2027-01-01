@@ -8,9 +8,31 @@ struct ToolbarStatusLabel: View {
     let runner: PipelineRunner
     @Environment(\.openWindow) private var openWindow
 
+    /// A long status (an error) is cut here, so at a normal window width it
+    /// does not push the toolbar buttons into the overflow menu. The full
+    /// text is in the help tag.
+    static let maxWidth: CGFloat = 240
+
+    /// Only the prompt states are a button. The others are plain text, so
+    /// the toolbar shows them without the glass frame of a button.
+    static func showsButton(for state: AppState) -> Bool {
+        switch state {
+        case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation: true
+        default: false
+        }
+    }
+
     // The full `stateIndicator` with multi-line VStack is too tall for a
     // toolbar item — this surfaces just the essential status text.
     var body: some View {
+        status
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: Self.maxWidth)
+    }
+
+    @ViewBuilder
+    private var status: some View {
         switch runner.state {
         case .idle:
             EmptyView()
@@ -39,6 +61,7 @@ struct ToolbarStatusLabel: View {
                 systemImage: outcome.isFailure ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
             )
             .foregroundStyle(outcome.isFailure ? .orange : .green)
+            .help(outcome.title)
         case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
             // A button, not a label: the prompt window may be closed or hidden.
             Button {
@@ -51,7 +74,6 @@ struct ToolbarStatusLabel: View {
         case .error(let msg):
             Label(msg, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-                .lineLimit(1)
                 .help(msg)
         }
     }

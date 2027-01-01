@@ -219,11 +219,18 @@ struct HistoryView: View {
             ToolbarItem(placement: .navigation) {
                 DevBadge()
             }
+            .sharedGlassHidden()
+        }
+        // Its own item: a status is text, not a button, so it has no glass
+        // frame (the prompt button keeps one).
+        if runner.state != .idle {
+            ToolbarItem(placement: .primaryAction) {
+                ToolbarStatusLabel(runner: runner)
+                    .labelStyle(.titleAndIcon)
+            }
+            .sharedGlassHidden(!ToolbarStatusLabel.showsButton(for: runner.state))
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            ToolbarStatusLabel(runner: runner)
-                .labelStyle(.titleAndIcon)
-                .lineLimit(1)
             RecordToolbarButton(runner: runner, config: config) {
                 selectedSessionIDs = [QueueView.selectionTag]
             }
