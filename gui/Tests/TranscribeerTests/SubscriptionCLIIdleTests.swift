@@ -39,15 +39,15 @@ struct SubscriptionCLIIdleTests {
 
     @Test("Each printed line starts the idle time again")
     func printingToolKeepsRunning() async throws {
-        // Prints a line every 0.4 s for about 5.6 s, longer than the 3 s idle
-        // time. The idle time leaves room for a slow process start while the
-        // whole suite runs.
-        let executable = try script("cat > /dev/null\nfor i in $(seq 14); do echo '{}'; sleep 0.4; done")
+        // Prints a line every second for 10 s, longer than the 8 s idle time.
+        // The idle time leaves room for a slow process start while the whole
+        // suite runs on a busy Mac.
+        let executable = try script("cat > /dev/null\nfor i in $(seq 10); do echo '{}'; sleep 1; done")
         defer { try? FileManager.default.removeItem(at: executable) }
 
         // No text in the output: the run ends as an empty reply, not as a stop.
         await #expect(throws: SubscriptionCLIError.emptyReply(.codex)) {
-            try await drain(executable, idleTimeout: 3)
+            try await drain(executable, idleTimeout: 8)
         }
     }
 
