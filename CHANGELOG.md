@@ -30,6 +30,7 @@ New:
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
 - New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
+- The History list stays fast with thousands of meetings. It reads a meeting folder again only when its files changed, reads in the background, and an edit updates only its own row. The audio length is read once. A change made by hand in a folder shows when you come back to the app.
 
 Fixed:
 - A title or a note typed just before you open another meeting, close the window or quit is no longer lost.
