@@ -103,7 +103,7 @@ extension PipelineRunner {
         )
         refreshTranscriptExports(session: session, config: config)
         if FileManager.default.fileExists(atPath: session.appendingPathComponent(SessionFiles.summaryFile).path) {
-            summaryOutdatedSessions.insert(Self.pathKey(session))
+            markSummaryOutdated(session, .speakersFixed)
         }
     }
 
@@ -120,12 +120,21 @@ extension PipelineRunner {
 
     /// True when the speakers of `session` were fixed after its summary.
     func isSummaryOutdated(_ session: URL) -> Bool {
-        summaryOutdatedSessions.contains(Self.pathKey(session))
+        summaryOutdatedSessions[Self.pathKey(session)] != nil
+    }
+
+    func summaryOutdatedReason(_ session: URL) -> SummaryOutdatedReason? {
+        summaryOutdatedSessions[Self.pathKey(session)]
+    }
+
+    /// Offer a new summary on the page of `session`. Never starts one.
+    func markSummaryOutdated(_ session: URL, _ reason: SummaryOutdatedReason) {
+        summaryOutdatedSessions[Self.pathKey(session)] = reason
     }
 
     /// Hide the "Summarize Again…" offer of `session`.
     func dismissSummaryOutdated(_ session: URL) {
-        summaryOutdatedSessions.remove(Self.pathKey(session))
+        summaryOutdatedSessions.removeValue(forKey: Self.pathKey(session))
     }
 
     // MARK: - Speaker names

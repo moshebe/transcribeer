@@ -149,7 +149,7 @@ struct SpeakerPicturesTests {
     private func banner() -> AnyView {
         let runner = PipelineRunner()
         let session = URL(fileURLWithPath: "/tmp/picture-session")
-        runner.summaryOutdatedSessions.insert(PipelineRunner.pathKey(session))
+        runner.summaryOutdatedSessions[PipelineRunner.pathKey(session)] = .speakersFixed
         return AnyView(
             SummaryOutdatedBanner(runner: runner, session: session, hasSummary: true) {}
                 .frame(width: 760),

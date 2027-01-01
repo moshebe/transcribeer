@@ -70,6 +70,24 @@ enum SessionSplitter {
         "participants", SessionPeople.editsKey, SpeakerNames.metaKey, "language", "detected_language",
     ]
 
+    /// Sessions that are being cut now: a second split of the same meeting waits.
+    @MainActor private static var splitting: Set<String> = []
+    static let stagingPrefix = ".split-"
+
+    /// Remove the work folders that a crash during a split left behind. They
+    /// hold copies of audio only: the originals move into place at the end.
+    /// Call it at launch, before a split can start.
+    static func removeLeftovers(sessionsDir: String) {
+        let fileManager = FileManager.default
+        let root = URL(fileURLWithPath: (sessionsDir as NSString).expandingTildeInPath)
+        for dir in SessionFolders.list(root) {
+            let names = (try? fileManager.contentsOfDirectory(atPath: dir.path)) ?? []
+            for name in names where name.hasPrefix(stagingPrefix) {
+                try? fileManager.removeItem(at: dir.appendingPathComponent(name))
+            }
+        }
+    }
+
     // MARK: - Public API
 
     /// Split `sessionDir` at `splitTime` (seconds into the recording).
@@ -89,7 +107,8 @@ enum SessionSplitter {
         isInUse: @MainActor () -> Bool = { false },
         freeSpace: (URL) -> Int64? = volumeFreeSpace,
     ) async throws -> URL {
-        guard !isInUse() else { throw SplitError.sessionInUse }
+        guard !isInUse(), splitting.insert(sessionDir.path).inserted else { throw SplitError.sessionInUse }
+        defer { splitting.remove(sessionDir.path) }
         guard let audioURL = SessionManager.audioURL(in: sessionDir) else {
             throw SplitError.noAudio
         }
@@ -105,7 +124,7 @@ enum SessionSplitter {
 
         // 1. Cut every part into a hidden folder of the session (same volume,
         //    so the swap is a rename). The session is not touched yet.
-        let staging = sessionDir.appendingPathComponent(".split-\(UUID().uuidString)", isDirectory: true)
+        let staging = sessionDir.appendingPathComponent("\(stagingPrefix)\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: staging) }
         for cut in plan.cuts {
@@ -251,6 +270,9 @@ enum SessionSplitter {
         guard let text = try? String(contentsOf: originalPath, encoding: .utf8),
               !text.isEmpty else { return }
 
+        // Read before the transcript changes: a fresh outline is cut, a stale
+        // one is removed.
+        let outline = SessionOutline.load(folder: originalDir).flatMap { $0.status == .fresh ? $0.outline : nil }
         let (left, right) = partitionTranscript(text, at: splitTime)
         writeOrRemove(text: left, at: originalPath)
         splitSegments(originalDir: originalDir, newDir: newDir, splitTime: splitTime)
@@ -261,6 +283,7 @@ enum SessionSplitter {
             let newPath = newDir.appendingPathComponent("transcript.txt")
             try? right.write(to: newPath, atomically: true, encoding: .utf8)
         }
+        splitOutline(outline, originalDir: originalDir, newDir: newDir, splitTime: splitTime)
         // The subtitle files in the original folder cover the whole recording.
         // Both halves keep the speaker names of the recording (`carriedMetaKeys`).
         let names = SessionManager.speakerNames(originalDir)
@@ -281,6 +304,33 @@ enum SessionSplitter {
             let url = newDir.appendingPathComponent(SessionSegments.fileName)
             try? right.write(to: url, atomically: true, encoding: .utf8)
         }
+    }
+
+    /// Give each half the topics, decisions and action items of its own time.
+    /// The outline of the whole meeting must not stay in one half: it tells
+    /// about the part that was cut off.
+    private static func splitOutline(
+        _ outline: SessionOutline?,
+        originalDir: URL,
+        newDir: URL,
+        splitTime: TimeInterval
+    ) {
+        let url = originalDir.appendingPathComponent(SessionOutline.fileName)
+        let previous = SessionManager.previousDir(originalDir).appendingPathComponent(SessionOutline.fileName)
+        try? FileManager.default.removeItem(at: previous)
+        try? FileManager.default.removeItem(at: url)
+        func hash(_ dir: URL) -> String {
+            let data = try? Data(contentsOf: dir.appendingPathComponent(SessionFiles.transcriptFile))
+            return data.map(SessionOutline.sha256) ?? ""
+        }
+        guard let halves = outline?.partition(
+            at: splitTime,
+            leftSHA256: hash(originalDir),
+            rightSHA256: hash(newDir),
+        ) else { return }
+        try? halves.left?.jsonData().write(to: url, options: .atomic)
+        try? halves.right?.jsonData()
+            .write(to: newDir.appendingPathComponent(SessionOutline.fileName), options: .atomic)
     }
 
     /// Rebuild the subtitle files of one half from its new transcript. A half

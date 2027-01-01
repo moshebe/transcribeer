@@ -45,6 +45,20 @@ struct TagRuleBackfillTests {
         #expect(SessionManager.tags(busy).tags.isEmpty)
     }
 
+    @Test("A folder that cannot be written is not reported as changed, so the list does not load again")
+    func failedWriteIsNotAChange() async throws {
+        let root = try makeHistory(count: 1)
+        let rules = TagRules()
+        let dir = try #require(SessionListCache().load(sessionsDir: root.path, rules: rules).needTagRules.first)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let outcome = await TagRuleBackfill.run([dir], rules: rules, skip: { _ in false })
+        #expect(outcome.changed.isEmpty)
+    }
+
     /// `count` old meetings whose title matches the "Team sync" rule.
     private func makeHistory(count: Int) throws -> URL {
         let root = FileManager.default.temporaryDirectory

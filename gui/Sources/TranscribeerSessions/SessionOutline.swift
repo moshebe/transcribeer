@@ -68,6 +68,45 @@ public struct SessionOutline: Equatable, Sendable {
         }
     }
 
+    /// The parts of the outline before and after `seconds`, for a split
+    /// meeting. The times of the second part start at 0. The keywords and the
+    /// suggested tags have no time, so nobody can tell which half they are
+    /// from: both halves go without them. `nil` for a half with no topic.
+    public func partition(at seconds: Double, leftSHA256: String, rightSHA256: String) -> (left: Self?, right: Self?) {
+        let cut = Int(seconds.rounded())
+        var left = self
+        left.transcriptSHA256 = leftSHA256
+        left.keywords = []
+        left.suggestedTags = []
+        var right = left
+        right.transcriptSHA256 = rightSHA256
+
+        left.topics = topics.filter { $0.startSeconds < cut }.map { topic in
+            Topic(
+                title: topic.title,
+                startSeconds: topic.startSeconds,
+                endSeconds: topic.endSeconds.map { min($0, cut) },
+                summary: topic.summary,
+            )
+        }
+        left.decisions = decisions.filter { $0.startSeconds < cut }
+        left.actionItems = actionItems.filter { $0.startSeconds < cut }
+        right.topics = topics.filter { $0.startSeconds >= cut }.map { topic in
+            Topic(
+                title: topic.title,
+                startSeconds: topic.startSeconds - cut,
+                endSeconds: topic.endSeconds.map { $0 - cut },
+                summary: topic.summary,
+            )
+        }
+        right.decisions = decisions.filter { $0.startSeconds >= cut }
+            .map { Decision(text: $0.text, startSeconds: $0.startSeconds - cut) }
+        right.actionItems = actionItems.filter { $0.startSeconds >= cut }.map { item in
+            ActionItem(text: item.text, owner: item.owner, due: item.due, startSeconds: item.startSeconds - cut)
+        }
+        return (left.topics.isEmpty ? nil : left, right.topics.isEmpty ? nil : right)
+    }
+
     /// Whether an outline still matches its transcript.
     public enum Status: String, Sendable {
         case fresh

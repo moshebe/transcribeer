@@ -36,7 +36,10 @@ enum SessionOutlineWriter {
     /// What the call needs besides the transcript.
     struct Context: Equatable {
         var title = ""
+        /// People seen in the call.
         var participants: [String] = []
+        /// Calendar guests, when the user lets the summary use the event.
+        var invited: [String] = []
         /// Every tag that exists; suggestions come from this list only.
         var knownTags: [String] = []
         var sessionTags = SessionTags()
@@ -80,6 +83,9 @@ enum SessionOutlineWriter {
         if !title.isEmpty { sections.append("Meeting title: \(title)") }
         if !context.participants.isEmpty {
             sections.append("People in the meeting: \(context.participants.joined(separator: ", "))")
+        }
+        if !context.invited.isEmpty {
+            sections.append("Invited (may not have joined): \(context.invited.joined(separator: ", "))")
         }
         let tags = context.knownTags.filter { !context.sessionTags.contains($0) && !context.sessionTags.isRemoved($0) }
         sections.append("Existing tags: \(jsonList(tags))")
@@ -191,15 +197,22 @@ enum SessionOutlineWriter {
         }
     }
 
-    /// The context of a session folder: title, names and tags.
+    /// The context of a session folder: title, names and tags. Never an email
+    /// address, and the calendar guests only while "Use in summary" is on,
+    /// as the session page promises.
     static func context(for session: URL, config: AppConfig) -> Context {
         let meta = SessionManager.readMeta(session)
-        let sessionTags = SessionManager.listSessions(sessionsDir: config.sessionsDir).map(\.tags)
+        let sessionTags = SessionListCache.shared.load(sessionsDir: config.sessionsDir).sessions.map(\.tags)
+        let seen = uniqueNames(SessionFiles.participants(from: meta).map(\.name).filter { !$0.contains("@") })
+        let guests = SessionManager.calendarInSummary(meta)
+            ? SessionPeople.people(in: meta).compactMap(\.nameWithoutEmail)
+            : []
         return Context(
             title: meta["name"] as? String ?? "",
-            participants: uniqueNames(
-                SessionFiles.participants(from: meta).map(\.name) + SessionFiles.people(from: meta),
-            ),
+            participants: seen,
+            invited: uniqueNames(guests).filter { guest in
+                !seen.contains { $0.caseInsensitiveCompare(guest) == .orderedSame }
+            },
             knownTags: TagCatalog.allTags(sessions: sessionTags, rules: TagRulesStore.load()),
             sessionTags: SessionTags(meta: meta),
         )

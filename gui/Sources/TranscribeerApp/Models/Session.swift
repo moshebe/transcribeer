@@ -214,18 +214,22 @@ enum SessionManager {
         SessionFiles.readMeta(dir)
     }
 
-    static func writeMeta(_ dir: URL, _ data: [String: Any]) {
+    /// Returns `false` when nothing was written.
+    @discardableResult
+    static func writeMeta(_ dir: URL, _ data: [String: Any]) -> Bool {
         // Logged inside; writing now would lose the file's fields.
-        guard metaIsSafeToWrite(dir) else { return }
+        guard metaIsSafeToWrite(dir) else { return false }
         let path = dir.appendingPathComponent("meta.json")
         do {
             let jsonData = try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys])
             try jsonData.write(to: path, options: .atomic)
             SessionIndexWriter.shared.sessionChanged(dir)
+            return true
         } catch {
             logger.error(
                 "meta.json write failed: \(path.path, privacy: .public): \(error.localizedDescription, privacy: .public)"
             )
+            return false
         }
     }
 

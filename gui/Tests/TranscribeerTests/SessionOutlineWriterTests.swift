@@ -76,6 +76,37 @@ struct SessionOutlineWriterTests {
         #expect(message.components(separatedBy: "</transcript>").count == 2, "the transcript can't close the block")
     }
 
+    @Test("The call never gets an email address, and the guests only while Use in summary is on")
+    func noEmails() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("outline-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let seen: [String: Any] = [
+            "name": "Maya Stone", "firstSeenAt": "2026-11-02T10:00:00.000Z", "lastSeenAt": "2026-11-02T10:30:00.000Z",
+        ]
+        let guests: [[String: Any]] = [
+            ["name": "maya stone", "email": "maya@example.com"],
+            ["name": "Omer Tal", "email": "omer@example.com"],
+            ["email": "guest@example.com"],
+        ]
+        var meta: [String: Any] = [
+            "name": "Sync",
+            "participants": [seen],
+            "calendar_event": ["title": "Sync", "attendees": guests],
+            "calendar_in_summary": true,
+        ]
+        SessionManager.writeMeta(dir, meta)
+        let on = SessionOutlineWriter.context(for: dir, config: Self.config())
+        let message = SessionOutlineWriter.userMessage(transcript: "x", context: on, durationSeconds: 1)
+        #expect(message.contains("People in the meeting: Maya Stone\n"))
+        #expect(message.contains("Invited (may not have joined): Omer Tal\n"))
+        #expect(!message.contains("@"))
+
+        meta["calendar_in_summary"] = false
+        SessionManager.writeMeta(dir, meta)
+        #expect(SessionOutlineWriter.context(for: dir, config: Self.config()).invited.isEmpty)
+    }
+
     @Test("A reply becomes a checked outline with its source and the transcript hash")
     func generate() async throws {
         let fake = FakeAI(reply: Self.reply)

@@ -548,6 +548,7 @@ private extension TranscribeerApp {
     /// sidecars, queue work left by a quit, then recover sessions that were
     /// still too fresh at launch.
     func runLaunchMaintenance(recovering candidates: [URL], sessionsDir: String, ffmpegPath: String) async {
+        await Task.detached(priority: .utility) { SessionSplitter.removeLeftovers(sessionsDir: sessionsDir) }.value
         await RecordingRecovery.runAtLaunch(candidates: candidates)
         await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
         // Speaker separation and a planned summary that a quit or a crash

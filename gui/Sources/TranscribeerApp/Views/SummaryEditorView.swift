@@ -120,6 +120,9 @@ struct SummaryEditorView: NSViewRepresentable {
         var text: Binding<String>
         let controller: SummaryEditorController
         private var lockedRanges: [NSRange] = []
+        /// The editor's own history. Without it, Undo in the editor could
+        /// undo a speaker name or a delete in the window.
+        private let undoManager = UndoManager()
         private var analysis: MarkdownEditorAnalysis.Result?
         /// The text `analysis` was made from. A selection change can come
         /// before `textDidChange`; then the analysis is old and waits.
@@ -128,6 +131,10 @@ struct SummaryEditorView: NSViewRepresentable {
         init(text: Binding<String>, controller: SummaryEditorController) {
             self.text = text
             self.controller = controller
+        }
+
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            undoManager
         }
 
         func restyle(_ textView: SummaryTextView) {

@@ -55,6 +55,89 @@ struct SessionSplitterGuardTests {
         #expect(try folders(root) == [session.lastPathComponent])
     }
 
+    @Test("A second split of the same meeting waits for the first one")
+    func refusesASecondSplit() async throws {
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var second: (any Error)?
+        var nested: Task<Void, Never>?
+        _ = try await SessionSplitter.split(
+            session: session,
+            at: 4,
+            sessionsDir: root.path,
+            exportFormats: [],
+            isInUse: {
+                if nested == nil {
+                    nested = Task { @MainActor in
+                        do {
+                            _ = try await SessionSplitter.split(
+                                session: session, at: 2, sessionsDir: root.path, exportFormats: [],
+                            )
+                        } catch { second = error }
+                    }
+                }
+                return false
+            },
+        )
+        await nested?.value
+        #expect((second as? SessionSplitter.SplitError)?.errorDescription?.contains("job") == true)
+        #expect(try folders(root).count == 2)
+    }
+
+    @Test("Work folders of a split that a crash stopped are removed at launch; the meeting stays")
+    func removesLeftovers() throws {
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let before = try snapshot(session)
+        for name in [".split-1", ".result-1"] {
+            let dir = session.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: dir.appendingPathComponent("part"))
+        }
+        SessionSplitter.removeLeftovers(sessionsDir: root.path)
+        let manager = FileManager.default
+        #expect(!manager.fileExists(atPath: session.appendingPathComponent(".split-1").path))
+        #expect(manager.fileExists(atPath: session.appendingPathComponent(".result-1").path), "can hold an original")
+        try manager.removeItem(at: session.appendingPathComponent(".result-1"))
+        #expect(try snapshot(session) == before)
+    }
+
+    @Test("Each half gets the topics, decisions and tasks of its own time; nothing tells about the other half")
+    func splitsTheOutline() async throws {
+        let (root, session) = try makeSession()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transcript = "[00:00 -> 00:03] You: first part\n[00:05 -> 00:07] You: second part\n"
+        try transcript.write(to: session.appendingPathComponent("transcript.txt"), atomically: true, encoding: .utf8)
+        let outline = SessionOutline(
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            backend: "ollama",
+            model: "m",
+            transcriptSHA256: SessionOutline.sha256(Data(transcript.utf8)),
+            topics: [.init(title: "First", startSeconds: 0, endSeconds: 6), .init(title: "Second", startSeconds: 5)],
+            decisions: [.init(text: "Second decision", startSeconds: 6)],
+            actionItems: [.init(text: "First task", startSeconds: 2)],
+            keywords: ["second"],
+            suggestedTags: ["Customer"],
+        )
+        try outline.jsonData().write(to: session.appendingPathComponent("outline.json"))
+
+        let second = try await SessionSplitter.split(
+            session: session, at: 4, sessionsDir: root.path, exportFormats: [],
+        )
+
+        let left = try #require(SessionOutline.load(folder: session))
+        #expect(left.status == .fresh)
+        #expect(left.outline.topics == [.init(title: "First", startSeconds: 0, endSeconds: 4)])
+        #expect(left.outline.decisions.isEmpty)
+        #expect(left.outline.actionItems.map(\.text) == ["First task"])
+        #expect(left.outline.keywords.isEmpty)
+        let right = try #require(SessionOutline.load(folder: second))
+        #expect(right.status == .fresh)
+        #expect(right.outline.topics == [.init(title: "Second", startSeconds: 1)])
+        #expect(right.outline.decisions.map(\.startSeconds) == [2])
+        #expect(right.outline.actionItems.isEmpty)
+    }
+
     // MARK: - Disk space
 
     @Test("Not enough free space: no split, and the message says how much is needed")

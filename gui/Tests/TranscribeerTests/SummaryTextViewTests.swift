@@ -7,6 +7,15 @@ import Testing
 /// no characters, tables do not change, Undo gives back the exact bytes.
 @MainActor
 struct SummaryTextViewTests {
+    @Test("The editor has its own Undo, apart from the window's")
+    func ownUndo() {
+        let host = Host("Text")
+        let editor = host.coordinator.undoManager(for: host.textView)
+        #expect(editor != nil)
+        #expect(host.textView.undoManager === editor)
+        #expect(Host("Other").textView.undoManager !== editor)
+    }
+
     @MainActor
     final class Host {
         let scrollView: NSScrollView
@@ -95,13 +104,15 @@ struct SummaryTextViewTests {
     @Test("Bold, then Undo, gives back the exact bytes")
     func undoRestoresBytes() throws {
         let host = Host(sample)
-        let undo = UndoManager()
-        let window = UndoWindow(undo)
+        let windowUndo = UndoManager()
+        let window = UndoWindow(windowUndo)
         window.contentView = host.scrollView
+        let undo = try #require(host.textView.undoManager)
         let word = (sample as NSString).range(of: "launch")
         host.textView.setSelectedRange(word)
         host.textView.perform(.bold)
         #expect(host.text.contains("The **launch** stays"))
+        #expect(!windowUndo.canUndo, "the window's Undo is for speaker names and deletes")
         undo.undo()
         #expect(host.textView.string == sample)
         #expect(Data(host.text.utf8) == Data(sample.utf8))

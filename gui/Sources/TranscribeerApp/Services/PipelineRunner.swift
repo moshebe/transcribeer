@@ -152,7 +152,7 @@ final class PipelineRunner {
     }
     /// Sessions whose speakers were fixed after their summary was made:
     /// the detail offers "Summarize Again…". See `PipelineRunner+Speakers.swift`.
-    var summaryOutdatedSessions: Set<String> = []
+    var summaryOutdatedSessions: [String: SummaryOutdatedReason] = [:]
     /// Local speaker separation for "Fix Speakers" and the separation after
     /// a transcription. Only tests change it.
     @ObservationIgnored var speakerDiarize: DualSourceTranscriber.Diarizer = { url, count in

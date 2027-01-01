@@ -433,7 +433,7 @@ struct HistoryView: View {
                 runner: runner,
                 config: config,
                 page: recording,
-                onRenamed: refresh,
+                onRenamed: { refresh() },
                 onOpenSettings: { SettingsWindow.open($0, with: openWindow) },
             )
             .id(recording.session)

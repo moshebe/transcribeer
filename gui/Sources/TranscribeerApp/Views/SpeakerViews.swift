@@ -107,7 +107,34 @@ struct FixSpeakersStatus: View {
 
 // MARK: - Summary offer
 
-/// After "Fix Speakers": the summary was written with the old speakers.
+/// Why the summary of a meeting no longer matches it.
+enum SummaryOutdatedReason {
+    case speakersFixed
+    case split
+
+    var title: String {
+        switch self {
+        case .speakersFixed: "Speakers fixed"
+        case .split: "Meeting split"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .speakersFixed: "The summary was written with the old speaker labels."
+        case .split: "The summary was written before the split, so it also tells about the part that was cut off."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .speakersFixed: "person.2.wave.2"
+        case .split: "scissors"
+        }
+    }
+}
+
+/// After "Fix Speakers" or a split: the summary no longer matches the meeting.
 /// Offers "Summarize Again…", which opens the options; it never starts a
 /// summary by itself.
 struct SummaryOutdatedBanner: View {
@@ -118,20 +145,20 @@ struct SummaryOutdatedBanner: View {
     let onSummarizeAgain: () -> Void
 
     var body: some View {
-        if hasSummary, runner.isSummaryOutdated(session), !runner.isSummarizing(session) {
-            banner
+        if hasSummary, let reason = runner.summaryOutdatedReason(session), !runner.isSummarizing(session) {
+            banner(reason)
         }
     }
 
-    private var banner: some View {
+    private func banner(_ reason: SummaryOutdatedReason) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "person.2.wave.2")
+            Image(systemName: reason.symbol)
                 .foregroundStyle(.tint)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Speakers fixed")
+                Text(reason.title)
                     .font(.system(size: 12, weight: .semibold))
-                Text("The summary was written with the old speaker labels.")
+                Text(reason.detail)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }

@@ -47,8 +47,7 @@ extension SessionManager {
         guard tags != old else { return false }
         var updated = meta
         tags.write(into: &updated)
-        writeMeta(dir, updated)
-        return true
+        return writeMeta(dir, updated)
     }
 
     /// Apply the tag rules to every session folder in `sessionsDir`, except

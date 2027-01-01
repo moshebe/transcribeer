@@ -74,17 +74,20 @@ extension HistoryView {
     /// Read the whole list again, off the main thread. Rows of folders that
     /// did not change come from `SessionListCache`. Use it when folders may
     /// have come or gone; for an edit of known sessions use `reloadRows`.
-    func refresh() {
+    ///
+    /// `applyRules` is off for the read after the tag rules wrote: one more
+    /// read shows the new tags, and a rule can never start a loop.
+    func refresh(applyRules: Bool = true) {
         let token = rows.startRead()
         let sessionsDir = config.expandedSessionsDir
-        let rules = tagRules
+        let rules = applyRules ? tagRules : nil
         Task {
             let listing = await Task.detached(priority: .userInitiated) {
                 SessionListCache.shared.load(sessionsDir: sessionsDir, rules: rules)
             }.value
             switch rows.outcome(of: token) {
             case .drop: return
-            case .readAgain: refresh()
+            case .readAgain: refresh(applyRules: applyRules)
             case .apply:
                 rows.apply(listing.sessions)
                 pruneSelection()
@@ -93,7 +96,7 @@ extension HistoryView {
                 let tags = await TagRuleBackfill.run(listing.needTagRules, rules: tagRules) { dir in
                     runner.isSessionInUse(dir)
                 }
-                if !tags.changed.isEmpty { refresh() }
+                if !tags.changed.isEmpty { refresh(applyRules: false) }
             }
         }
     }
@@ -139,6 +142,7 @@ extension HistoryView {
                     exportFormats: config.integrations.exportFormats,
                     isInUse: { runner.isSessionInUse(session.path) },
                 )
+                runner.markSummaryOutdated(session.path, .split)
                 reloadRows([session.path, new])
                 selectedSessionIDs = [new.path]
                 loadDetail(sessionID: new.path)
