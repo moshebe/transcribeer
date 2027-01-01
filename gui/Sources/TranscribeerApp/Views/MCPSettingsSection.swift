@@ -50,9 +50,8 @@ struct MCPSettingsSection: View {
         } header: {
             Text("AI assistants (MCP)")
         } footer: {
-            Text("Lets an AI assistant such as Claude Desktop, Claude Code or Cursor answer questions about "
-                + "your recorded meetings. The assistant gets read access to all your meetings: titles, "
-                + "notes, summaries and transcripts.")
+            Text("An AI assistant can then answer questions about your meetings. It can read all of them: "
+                + "titles, notes, summaries and transcripts. It cannot change them.")
                 .foregroundStyle(.secondary)
         }
         .task(id: copied) {

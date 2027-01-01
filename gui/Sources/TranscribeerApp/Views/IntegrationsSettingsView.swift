@@ -8,40 +8,15 @@ struct IntegrationsSettingsView: View {
 
     var body: some View {
         Form {
-            // MARK: Obsidian
-            Section {
-                Toggle("Auto-import to Obsidian", isOn: Binding(
-                    get: { config.integrations.obsidianEnabled },
-                    set: { config.integrations.obsidianEnabled = $0; save() }
-                ))
-
-                HStack {
-                    TextField("Vault path", text: Binding(
-                        get: { config.integrations.obsidianVaultPath },
-                        set: { config.integrations.obsidianVaultPath = $0; save() }
-                    ))
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(!config.integrations.obsidianEnabled)
-
-                    Button("Choose vault…") {
-                        chooseVaultPath()
-                    }
-                    .disabled(!config.integrations.obsidianEnabled)
-                }
-            } header: {
-                Text("Obsidian")
-            } footer: {
-                Text("The Obsidian plugin polls your session folder and imports notes automatically. "
-                    + "The vault path is validated when a recording finishes.")
-                    .foregroundStyle(.secondary)
-            }
-
             // MARK: Meeting notes folder
             Section {
-                Toggle("Export meeting notes to a folder", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { config.integrations.exportFolderEnabled },
                     set: { config.integrations.exportFolderEnabled = $0; save() }
-                ))
+                )) {
+                    Text("Save meeting notes to a folder")
+                    Text("The summary and the transcript as Markdown files, after each run.")
+                }
 
                 HStack {
                     TextField("Folder", text: Binding(
@@ -66,13 +41,37 @@ struct IntegrationsSettingsView: View {
                 ))
                 .disabled(!config.integrations.exportFolderEnabled)
             } header: {
-                Text("Meeting Notes Folder & Backup")
+                Text("Notes folder and backup")
             } footer: {
-                Text("Writes YYYY-MM-DD-<name>-summary.md and -transcript.md (plus -audio.m4a when "
-                    + "included) after each recording, re-transcribe and re-summarize. Older exports of "
-                    + "the same session are replaced. Pick an iCloud Drive or Google Drive folder to back "
-                    + "up your meetings — the provider's app uploads them. Meeting audio may be subject "
-                    + "to your company's data policy.")
+                Text("A new run replaces the older files of the same meeting. Choose an iCloud Drive or "
+                    + "Google Drive folder to keep a backup. Check your company's rules before you copy audio.")
+                    .foregroundStyle(.secondary)
+            }
+
+            // MARK: Obsidian
+            Section {
+                Toggle("Import meetings into Obsidian", isOn: Binding(
+                    get: { config.integrations.obsidianEnabled },
+                    set: { config.integrations.obsidianEnabled = $0; save() }
+                ))
+
+                HStack {
+                    TextField("Vault path", text: Binding(
+                        get: { config.integrations.obsidianVaultPath },
+                        set: { config.integrations.obsidianVaultPath = $0; save() }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(!config.integrations.obsidianEnabled)
+
+                    Button("Choose vault…") {
+                        chooseVaultPath()
+                    }
+                    .disabled(!config.integrations.obsidianEnabled)
+                }
+            } header: {
+                Text("Obsidian")
+            } footer: {
+                Text("The Transcribeer plugin for Obsidian imports each meeting into this vault.")
                     .foregroundStyle(.secondary)
             }
 
@@ -90,8 +89,7 @@ struct IntegrationsSettingsView: View {
             } header: {
                 Text("Clipboard")
             } footer: {
-                Text("Pastes the selected content into the system clipboard when the pipeline finishes. "
-                    + "If both are enabled, the transcript overwrites the summary.")
+                Text("When both are on, the transcript replaces the summary on the clipboard.")
                     .foregroundStyle(.secondary)
             }
 
@@ -113,17 +111,16 @@ struct IntegrationsSettingsView: View {
                     }
                 ))
             } header: {
-                Text("File Export")
+                Text("Subtitles")
             } footer: {
-                Text("Automatically writes subtitle files alongside the transcript when a recording finishes.")
+                Text("Saved next to the transcript when a recording is done.")
                     .foregroundStyle(.secondary)
             }
 
             // MARK: AI assistants
             MCPSettingsSection()
         }
-        .formStyle(.grouped)
-        .padding(.top, 8)
+        .settingsForm()
     }
 
     // MARK: - Helpers

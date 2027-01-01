@@ -19,6 +19,11 @@ New:
 - AI assistants can look up meetings with less reading. `search_meetings` in `transcribeer-mcp` finds meetings with all or any of several words (`match: all` or `any`), also in Hebrew with prefix letters. `get_meeting` returns only the transcript lines in a time range (`transcript_from`, `transcript_to`), for example around a search snippet. Calls without the new arguments return what they returned before.
 
 Changed:
+- A new Settings window: pages in a sidebar on the left, a wide page on the right. You can resize, minimise and zoom the window, and it keeps its size and the last page. The arrow keys move between pages.
+- The Prompts page is made for writing: a large editor with normal text, room between lines and a comfortable line length. Each paragraph reads from its own side, so Hebrew and English mix well. Labelled buttons create, rename, duplicate and delete a profile; "Reset to Built-in…" restores "default". Deleted profiles go to the Trash.
+- Prompt text saves while you type, and also at once when you change the profile or the page, close the window or quit. Undo stays inside the profile you edit.
+- The other Settings pages are grouped by task, with short labels, one line of help and rare options under "Advanced". No option or config key changed.
+- "Edit Profiles…" opens the Prompts page with that profile, the queue's "Change" opens the limits, and a model install failure has a "Transcription Settings…" button.
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
 - New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
 
@@ -29,6 +34,7 @@ Fixed:
 - List items in a summary have more space between them than the lines of one item.
 - A cloud transcription that ends while a transcription on this Mac runs no longer unloads the model that run uses: the idle timer waits until no local transcription runs.
 - "Re-transcribe" while a new recording is still processed (for example while its summary is written) says that the meeting is still being processed, not "Already queued".
+- A summary after a recording now uses your edited "default" prompt. Before, it used the built-in prompt.
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.
 - A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost. A `meta.json` that cannot be read or copied is not written over.
 - Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.

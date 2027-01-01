@@ -28,9 +28,11 @@ struct SummaryOptionsCard: View {
             }
             pickers
             HStack {
-                SettingsLink { Text("Edit Profiles…") }
-                    .buttonStyle(.link)
-                    .help("Profiles are saved summary instructions. Edit them in Settings, Prompts.")
+                OpenSettingsButton(destination: .editProfiles(selected: selectedProfile)) {
+                    Text("Edit Profiles…")
+                }
+                .buttonStyle(.link)
+                .help("Profiles are saved summary instructions. Opens Settings, Prompts.")
                 Spacer()
                 Button(submitTitle, action: onSubmit)
                     .buttonStyle(.borderedProminent)

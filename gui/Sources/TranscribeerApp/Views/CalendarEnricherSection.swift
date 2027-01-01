@@ -19,23 +19,24 @@ struct CalendarEnricherSection: View {
 
     var body: some View {
         Section {
-            Toggle("Match recordings to calendar events", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { config.calendarEnricherEnabled },
                 set: { setEnabled($0) },
-            ))
+            )) {
+                Text("Match recordings to calendar events")
+                Text("Saves the event title and attendees with the meeting.")
+            }
             if config.calendarEnricherEnabled || CalendarEventReader.isDenied {
                 accessRow
             }
-            TextField("Calendars", text: $calendarNamesText, prompt: Text("All calendars"))
+            TextField("Calendars to search", text: $calendarNamesText, prompt: Text("All calendars"))
                 .onSubmit(saveCalendarNames)
                 .disabled(!config.calendarEnricherEnabled)
         } header: {
-            Text("Calendar Enricher")
+            Text("Calendar")
         } footer: {
-            Text("Finds the calendar event that overlaps each recording and saves its title and "
-                + "attendees with the session. The event title becomes the session name unless "
-                + "you named it yourself. Calendars: comma-separated calendar names to search, "
-                + "as Calendar.app shows them; leave empty for all.")
+            Text("The event title becomes the meeting name, unless you named it yourself. "
+                + "Calendars: names as Calendar shows them, with commas between them.")
                 .foregroundStyle(.secondary)
         }
         .onAppear {

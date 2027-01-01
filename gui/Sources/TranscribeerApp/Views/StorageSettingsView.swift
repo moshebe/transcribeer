@@ -35,15 +35,14 @@ struct StorageSettingsView: View {
                 ))
                 .disabled(!config.retention.enabled)
             } header: {
-                Text("Retention")
+                Text("Old recordings")
             } footer: {
-                Text("Old files are moved to the Trash. Summaries and notes are always kept. "
-                    + "Audio is only removed once the recording has a transcript or summary, and a "
-                    + "transcript only once it has a summary — an unprocessed recording is never touched. "
-                    + "To keep a copy elsewhere first, turn on Integrations → Meeting Notes Folder & Backup.")
+                Text("Files go to the Trash. Summaries and notes always stay. Audio goes only after it has "
+                    + "a transcript or a summary, and a transcript only after it has a summary. "
+                    + "For a copy first, see Integrations, Notes folder and backup.")
                     .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }

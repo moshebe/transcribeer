@@ -138,11 +138,10 @@ struct AudioSettingsView: View {
                 .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
-        .padding(.top, 8)
+        .settingsForm()
         .onAppear { refreshDevices() }
         .task(id: config.audio.ffmpegPath) { await refreshFFmpegStatus() }
-        .onDisappear { saveTask?.cancel() }
+        .onDisappear(perform: savePending)
     }
 
     private var ffmpegConfiguration: some View {
@@ -237,12 +236,23 @@ struct AudioSettingsView: View {
         ConfigManager.save(config)
     }
 
+    /// A label typed just before the page closes is saved at once.
+    private func savePending() {
+        guard let saveTask else { return }
+        saveTask.cancel()
+        self.saveTask = nil
+        save()
+    }
+
     private func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
-            await MainActor.run { save() }
+            await MainActor.run {
+                save()
+                saveTask = nil
+            }
         }
     }
 }

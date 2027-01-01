@@ -53,12 +53,6 @@ struct HistoryView: View {
         selectedSessionIDs.count == 1 ? selectedSessionIDs.first : nil
     }
 
-    /// SwiftUI's canonical way to open the app's Settings scene (macOS 14+).
-    /// The older NSApp.sendAction("showSettingsWindow:") path is flaky in
-    /// menu-bar-extra-only apps because there's no first responder to route
-    /// the selector through; this environment action talks to the Settings
-    /// scene directly.
-    @Environment(\.openSettings) private var openSettingsEnv
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -69,7 +63,8 @@ struct HistoryView: View {
                 NoticesSection(
                     config: config,
                     transcriptionService: runner.transcriptionService,
-                    hebrewDownloader: .shared
+                    hebrewDownloader: .shared,
+                    openSettings: { SettingsWindow.open($0, with: openWindow) },
                 )
                 detailPanel
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -217,8 +212,7 @@ struct HistoryView: View {
     /// hidden behind the notch).
     private var settingsButton: some View {
         Button {
-            NSApp.activate(ignoringOtherApps: true)
-            openSettingsEnv()
+            SettingsWindow.open(.lastPage, with: openWindow)
         } label: {
             Image(systemName: "gearshape")
         }
@@ -475,10 +469,7 @@ struct HistoryView: View {
                 runner: runner,
                 sessions: sessions,
                 config: config,
-                onOpenSettings: {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openSettingsEnv()
-                },
+                onOpenSettings: { SettingsWindow.open(QueueView.settingsDestination, with: openWindow) },
                 onTryAgain: tryAgain,
                 onDismissFailure: { session in
                     SessionManager.clearFailure(session.path)
