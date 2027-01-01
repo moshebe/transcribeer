@@ -14,6 +14,7 @@ New:
 
 Fixed:
 - A cloud transcription no longer saves the language that an earlier on-device run detected.
+- A meeting that is still transcribing after its recording no longer accepts a second transcription from History, so one call is not transcribed and paid for twice.
 
 ## 0.5.0 - 2027-01-01
 

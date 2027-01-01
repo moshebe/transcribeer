@@ -26,6 +26,12 @@ struct QueuedSession: Identifiable {
             case .summarize: .summarize
             }
         }
+
+        /// A recording job transcribes too, so it and a transcribe job of one
+        /// session are duplicates: both would pay for the same transcription.
+        var duplicateKind: Kind {
+            kind == .recording ? .transcribe : kind
+        }
     }
 
     let id = UUID()
@@ -55,8 +61,10 @@ extension PipelineRunner {
     /// of job for the same session is already queued or running.
     @discardableResult
     func enqueueProcessing(_ item: QueuedSession) -> Bool {
-        let kind = item.job.kind
-        let duplicate = jobs.contains { Self.samePath($0.session, item.session) && $0.item.job.kind == kind }
+        let kind = item.job.duplicateKind
+        let duplicate = jobs.contains { other in
+            Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
+        }
         guard !duplicate else {
             logger.info("duplicate job ignored session=\(item.session.lastPathComponent, privacy: .public)")
             return false

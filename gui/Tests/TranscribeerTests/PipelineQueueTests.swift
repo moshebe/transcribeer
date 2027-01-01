@@ -152,6 +152,26 @@ struct PipelineQueueTests {
         #expect(!runner.isProcessingActive)
     }
 
+    @Test("A recording job and a transcribe job of one session are duplicates")
+    func recordingAndTranscribeAreDuplicates() async {
+        let runner = PipelineRunner()
+        let results = Box()
+        let session = URL(fileURLWithPath: "/tmp/queued-rec")
+        let transcribe = QueuedSession.Job.transcribe(languageOverride: nil, backendOverride: nil)
+
+        #expect(runner.enqueueProcessing(job(session, .recording(summarize: true), results: results)))
+        // A second transcription of the same call costs money twice.
+        #expect(!runner.enqueueProcessing(job(session, transcribe, results: results)))
+        runner.removeFromQueue(session)
+
+        #expect(runner.enqueueProcessing(job(session, transcribe, results: results)))
+        #expect(!runner.enqueueProcessing(job(session, .recording(summarize: false), results: results)))
+        #expect(runner.queuedSessionCount == 1)
+
+        runner.removeFromQueue(session)
+        #expect(!runner.isProcessingActive)
+    }
+
     @Test("Waiting jobs report their position and can be removed")
     func removeFromQueue() async {
         let runner = PipelineRunner()
