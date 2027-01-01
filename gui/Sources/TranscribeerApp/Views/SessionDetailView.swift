@@ -309,17 +309,14 @@ struct SessionDetailView: View {
                     .labelStyle(.iconOnly)
                     .help("Show the summary as Markdown text")
             }
-            CopyButton(
-                title: "Copy",
-                text: { summaryText },
-                isDisabled: !CopyButton.canCopy(text: summaryText, isBusy: isStreamingSummary),
-                help: "Copy the summary as Markdown",
-            )
+            summaryCopyButton
+            summaryShareButton
             summaryTabBarAction
         case .transcript:
             restoreButton(.transcription, busy: isTranscribingThisSession || runner.isFixingSpeakers(session.path))
             FixSpeakersStatus(runner: runner, session: session.path)
             transcriptCopyButton
+            transcriptShareButton
             RetranscribeMenu(
                 config: config,
                 language: $selectedLanguage,
@@ -559,7 +556,7 @@ private extension SessionDetailView {
 
 // MARK: - SessionDetailView: transcript helpers + export
 
-private extension SessionDetailView {
+extension SessionDetailView {
     /// The on-disk summary — the canonical store. It stays on screen while a
     /// new one is generated, and is replaced only when that run succeeds.
     /// Only a session with no summary yet shows the LLM stream as it arrives.
@@ -716,17 +713,6 @@ private extension SessionDetailView {
 }
 
 private extension SessionDetailView {
-    var transcriptCopyButton: some View {
-        CopyButton(
-            title: "Copy",
-            text: { detail.namedTranscript },
-            // Copies what is on screen. A re-run keeps the old transcript
-            // there, so it stays copyable; a first run's live text is partial.
-            isDisabled: !CopyButton.canCopy(text: detail.transcript, isBusy: isStreamingTranscript),
-            help: "Copy the transcript",
-        )
-    }
-
     @ToolbarContentBuilder
     var sessionToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
@@ -735,6 +721,10 @@ private extension SessionDetailView {
                     .disabled(detail.transcript.isEmpty)
                 Button("Export Summary…", action: exportSummary)
                     .disabled(detail.summary.isEmpty)
+                Button("Export Summary as PDF…", action: exportSummaryPDF)
+                    .disabled(detail.summary.isEmpty)
+                Button("Export Transcript as PDF…", action: exportTranscriptPDF)
+                    .disabled(detail.transcript.isEmpty)
                 Divider()
                 Button("Delete Session…", role: .destructive) {
                     showDeleteConfirm = true

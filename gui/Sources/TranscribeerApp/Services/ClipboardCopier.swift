@@ -12,12 +12,37 @@ enum ClipboardCopier {
         return pasteboard.setString(text, forType: .string)
     }
 
-    /// Copy the on-disk `summary.md` of the session at `dir`.
+    /// Put `document` on `pasteboard` as HTML, RTF and plain text at once. The
+    /// app that gets the paste picks the richest one it reads.
+    /// Returns `false` and leaves the pasteboard untouched if it has no text.
+    @discardableResult
+    static func copy(_ document: ShareDocument, to pasteboard: NSPasteboard = .general) -> Bool {
+        let plain = SharePlainText.render(document)
+        guard !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        pasteboard.clearContents()
+        var written = pasteboard.setString(plain, forType: .string)
+        if let html = ShareHTML.render(document).data(using: .utf8) {
+            written = pasteboard.setData(html, forType: .html) && written
+        }
+        if let rtf = ShareAttributedText.rtf(document) {
+            written = pasteboard.setData(rtf, forType: .rtf) && written
+        }
+        return written
+    }
+
+    /// Put `document` on `pasteboard` as Slack text only. HTML would win over
+    /// the Slack marks in Slack's composer.
+    @discardableResult
+    static func copyForSlack(_ document: ShareDocument, to pasteboard: NSPasteboard = .general) -> Bool {
+        copy(SharePlainText.render(document, flavor: .slack), to: pasteboard)
+    }
+
+    /// Copy the on-disk `summary.md` of the session at `dir`, formatted.
     /// Returns `false` if the file is missing, unreadable or blank.
     @discardableResult
     static func copySummary(ofSessionAt dir: URL, to pasteboard: NSPasteboard = .general) -> Bool {
         let url = dir.appendingPathComponent("summary.md")
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return false }
-        return copy(text, to: pasteboard)
+        return copy(ShareContent.summary(text), to: pasteboard)
     }
 }
