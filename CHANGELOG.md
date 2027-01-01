@@ -6,6 +6,7 @@ All notable changes are documented here.
 
 New:
 - Several meetings are processed at the same time. Cloud transcriptions and summaries run in parallel up to a limit for each place where they run; work on this Mac still runs one at a time and waits while you record. Two jobs never run for the same meeting, and each result goes to its own meeting with its own language and usage. Stop cancels one job and leaves the others running. The nightly batch uses the same limits.
+- Settings → Pipeline has a section "How many run at once": a limit for transcriptions and for summaries with an API key (1 to 6, default 2 and 3) and with a subscription (1 to 2 and 1 to 3, default 1 and 2). The limits are saved under `[pipeline]` in config.toml.
 - A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
 - A subscription tool that prints nothing for 5 minutes is stopped, and the summary fails with an error that says so.
 

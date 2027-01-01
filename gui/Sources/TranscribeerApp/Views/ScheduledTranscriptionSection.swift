@@ -37,7 +37,8 @@ struct ScheduledTranscriptionSection: View {
         } footer: {
             Text("At the chosen local time each day, transcribe and "
                 + "summarize all recordings started the previous day. "
-                + "Skipped if a recording is in progress at fire time.")
+                + "Skipped if a recording is in progress at fire time. "
+                + "Uses the same limits as other work.")
                 .foregroundStyle(.secondary)
         }
     }

@@ -103,6 +103,9 @@ struct TranscribeerApp: App {
             .onChange(of: config.disableReducedPerformanceMode) { _, newValue in
                 resourceGovernor.isThrottlingDisabled = newValue
             }
+            .onChange(of: config.concurrency) { _, newValue in
+                runner.concurrencyLimits = newValue
+            }
         }
 
         Window("History", id: "history") {
@@ -252,6 +255,7 @@ struct TranscribeerApp: App {
         Task { await runRetentionPeriodically() }
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
+        runner.concurrencyLimits = config.concurrency
         meetingDetector.start()
         runner.silentAudioWatcher.meetingEvidence = { [meetingDetector] in meetingDetector.evidence }
         showFirstRunOnboardingIfNeeded()
