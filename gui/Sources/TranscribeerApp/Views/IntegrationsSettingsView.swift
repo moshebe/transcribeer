@@ -120,6 +120,7 @@ struct IntegrationsSettingsView: View {
             }
 
             // MARK: AI assistants
+            AgentIndexSettingsSection(config: $config, save: save)
             MCPSettingsSection()
         }
         .formStyle(.grouped)
