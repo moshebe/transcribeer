@@ -26,6 +26,11 @@ struct CalendarEvent: Equatable, Sendable {
     let organizerEmail: String?
     let selfStatus: ResponseStatus
     let attendees: [Attendee]
+    var organizerName: String?
+    var location: String?
+    /// The event description after `CalendarAgenda.clean`: no join links,
+    /// phone numbers, passcodes or email addresses.
+    var agenda: String?
 }
 
 /// When a session's calendar event was matched.
@@ -36,6 +41,8 @@ enum CalendarMatchStage: String, Sendable {
     case stop
     /// The user asked for a match from the history.
     case manual
+    /// The user picked the event by hand. An automatic match never replaces it.
+    case user
 }
 
 // MARK: - meta.json encoding
@@ -56,6 +63,10 @@ extension CalendarEvent {
         if isAllDay { dict["all_day"] = true }
         if let externalID { dict["external_id"] = externalID }
         if let organizerEmail { dict["organizer"] = organizerEmail }
+        // Written only when set, so a session without them keeps the v0.3 shape.
+        if let organizerName, !organizerName.isEmpty { dict["organizer_name"] = organizerName }
+        if let location, !location.isEmpty { dict["location"] = location }
+        if let agenda, !agenda.isEmpty { dict["agenda"] = agenda }
         return dict
     }
 
@@ -77,6 +88,9 @@ extension CalendarEvent {
             organizerEmail: dict["organizer"] as? String,
             selfStatus: (dict["self_status"] as? String).flatMap(ResponseStatus.init(rawValue:)) ?? .unknown,
             attendees: (dict["attendees"] as? [[String: Any]] ?? []).map(Attendee.init(dict:)),
+            organizerName: dict["organizer_name"] as? String,
+            location: dict["location"] as? String,
+            agenda: dict["agenda"] as? String,
         )
     }
 }

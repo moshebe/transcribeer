@@ -13,6 +13,7 @@ enum PinnedSessions {
         .appendingPathComponent("tests/e2e/sessions", isDirectory: true)
     static let current = "v0.3-two-source"
     static let python = "v0.1-python"
+    static let calendarChoice = "v0.4-calendar-choice"
 }
 
 /// A sessions folder in the temporary directory, removed by `remove()`.

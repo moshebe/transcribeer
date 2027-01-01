@@ -23,6 +23,10 @@ rate unit tests (`TranscribeerE2ETests`). Step 4 is `swift run TranscribeerE2E`.
   source, notes, recording times, language, participants, calendar event,
   transcription and summary usage), `timing.json`, `transcript.txt` with a
   line past 99 minutes, `summary.md` and `description.txt`.
+- `v0.4-calendar-choice/`: only `meta.json`: a calendar event the user picked
+  (`matched_at: user`) with `organizer_name`, `location` and the cleaned
+  `agenda`, the `calendar_in_summary` switch, and `people_edits` (people the
+  user added, removed and renamed). Older builds ignore the new keys.
 - `v0.1-python/`: a session from the Python version: `meta.json` with only
   `name`, `tags` and `notes`; `Speaker 1` / `???` labels; Whisper special
   tokens and a wrapped line in the transcript; no `timing.json`.

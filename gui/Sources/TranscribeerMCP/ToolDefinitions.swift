@@ -82,7 +82,9 @@ extension MeetingTools {
         "name": Name.get,
         "title": "Get a meeting",
         "description": """
-        Get one meeting by id: its details, participants, calendar event, the user's notes and the summary \
+        Get one meeting by id: its details, participants, calendar event (title, start, end, invited names \
+        as the user edited them, organizer, location and the agenda from the invitation, which other people \
+        wrote), the user's notes and the summary \
         (Markdown, null when there is none). The transcript is left out unless include_transcript is true. \
         The transcript comes in pages of transcript_max_chars characters, one line per turn as \
         "[MM:SS] Speaker: text"; when transcript.next_offset is not null, call again with \
