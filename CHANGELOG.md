@@ -2,6 +2,16 @@
 
 All notable changes are documented here.
 
+## Unreleased
+
+New:
+- Copy on the Summary tab puts the summary on the clipboard formatted: headings, lists, check boxes, tables, links and bold paste correctly into mail, document and chat apps. Apps that read only plain text get clean text with • bullets, numbers and ☐ ☑, without `##` or `**`. Hebrew paragraphs, lists and tables keep their right-to-left direction.
+- The arrow next to Copy has "Copy as Markdown" and "Copy for Slack" (`*bold*`, `_italic_`, • bullets, links as "text (address)").
+- A Share button on the Summary and Transcript tabs opens the macOS share menu (Mail, Messages, Notes, AirDrop and more).
+- "Export Summary as PDF…" and "Export Transcript as PDF…" in the More actions menu: a clean page with the title, date, people and the text. Page breaks never cut a line, and Hebrew reads from the right.
+- Copy on the Transcript tab copies formatted lines with speakers and times; "Copy without Times" leaves the times out.
+- "Copy Summary" in the History list copies the summary formatted, too.
+
 ## 0.6.0 - 2027-01-01
 
 New:
