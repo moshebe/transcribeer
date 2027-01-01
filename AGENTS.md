@@ -77,6 +77,10 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   (`finishSummaryExtras`). `SessionManager.saveOutline` writes them only when `summarization_meta.completed_at`
   still matches and `transcript.txt` still has the outline's hash. The AI gets the named transcript; the hash is of
   the file bytes on disk. The call's usage is `outline_meta` (same fields as `summarization_meta`).
+- "Create with AI" (New Profile sheet): `PromptProfileWriter` calls the summary service through
+  `streamSummarize` and `SummaryRetry`, with the description only, never a meeting. The reply is a `Name:` line
+  and the prompt; `parse` is lenient. `PromptProfileDraft` holds the state and writes nothing before Create.
+  Its runs are the usage stage `profile`: a new `UsageRecord.Stage` needs a case in every switch on it.
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions

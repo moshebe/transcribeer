@@ -17,7 +17,7 @@ enum UsageBilling: String, CaseIterable, Sendable {
             guard let known = TranscriptionBackend(rawValue: backend) else { return .apiKey }
             if known.isLocal { return .local }
             return known == .geminiSubscription ? .subscription : .apiKey
-        case .summary, .outline:
+        case .summary, .outline, .profile:
             guard let known = LLMBackend(rawValue: backend) else { return .apiKey }
             if known == .ollama { return .local }
             return known.subscriptionCLI != nil ? .subscription : .apiKey
@@ -82,6 +82,9 @@ struct UsageRecord: Equatable, Sendable {
         case summary
         /// The extra AI read of the transcript for `outline.json`.
         case outline
+        /// A prompt profile written by the AI from the user's description.
+        /// No meeting: it counts as a run of the summary's service.
+        case profile
     }
 
     let month: UsageMonth
