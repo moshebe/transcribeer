@@ -11,6 +11,14 @@ struct InvitedPeopleView: View {
     @State private var isAdding = false
     @State private var renaming: SessionPeople.Person?
     @State private var renameText = ""
+    @State private var showsAll = false
+
+    /// More people than this: the rest shows after "Show all".
+    static let shownPeople = 12
+
+    private var visiblePeople: [SessionPeople.Person] {
+        showsAll ? model.people : Array(model.people.prefix(Self.shownPeople))
+    }
     @FocusState private var addFocused: Bool
 
     var body: some View {
@@ -21,14 +29,20 @@ struct InvitedPeopleView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            FlowLayout(spacing: 6) {
-                ForEach(model.people) { person in
+            FlowLayout(spacing: 2, lineSpacing: 2) {
+                ForEach(visiblePeople) { person in
                     PersonChip(person: person) {
                         renameText = person.name
                         renaming = person
                     } onRemove: {
                         model.removePerson(person)
                     }
+                }
+                if model.people.count > Self.shownPeople {
+                    Button(showsAll ? "Show Fewer" : "Show all \(model.people.count)") { showsAll.toggle() }
+                        .buttonStyle(.link)
+                        .font(.callout)
+                        .padding(.horizontal, 6)
                 }
                 addControl
             }
@@ -102,6 +116,7 @@ private struct PersonChip: View {
         }
         .menuStyle(.button)
         .buttonStyle(.accessoryBar)
+        .controlSize(.small)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("\(displayName): \(statusText)")

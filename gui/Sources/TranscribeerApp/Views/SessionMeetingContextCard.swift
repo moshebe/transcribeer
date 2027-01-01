@@ -8,6 +8,10 @@ import TranscribeerSessions
 struct SessionMeetingContextCard: View {
     @Bindable var model: SessionCalendarModel
 
+    /// Open or closed on every meeting, like the outline.
+    @AppStorage("sessionMeetingContextOpen") private var isOpen = false
+    /// The user just chose an event for this meeting: show what they chose.
+    @State private var showsAfterPick = false
     @State private var agendaExpanded = false
     @State private var previewExpanded: Bool
     @State private var confirmSummary = false
@@ -17,23 +21,33 @@ struct SessionMeetingContextCard: View {
         _previewExpanded = State(initialValue: previewExpanded)
     }
 
+    private var isExpanded: Bool { isOpen || showsAfterPick }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             heading
-            if let event = model.event {
-                facts(event)
-            }
-            InvitedPeopleView(model: model)
-            if let agenda = model.event?.agenda, !agenda.isEmpty {
-                agendaView(agenda)
-            }
-            if model.event != nil {
-                Divider()
-                summaryControls
+            if isExpanded {
+                if let event = model.event {
+                    facts(event)
+                }
+                InvitedPeopleView(model: model)
+                if let agenda = model.event?.agenda, !agenda.isEmpty {
+                    agendaView(agenda)
+                }
+                if model.event != nil {
+                    Divider()
+                    summaryControls
+                }
             }
         }
-        .padding(14)
+        .padding(.horizontal, isExpanded ? 14 : 12)
+        .padding(.vertical, isExpanded ? 14 : 9)
         .pageCard()
+        // A pick sets the undo; another meeting has its own model. The card can
+        // appear with the pick (the meeting had no event and no people before).
+        .onAppear(perform: openAfterPick)
+        .onChange(of: model.undo?.label) { _, _ in openAfterPick() }
+        .onChange(of: model.folder) { _, _ in showsAfterPick = false }
         .confirmationDialog("Summarize again with the calendar context?", isPresented: $confirmSummary) {
             Button("Summarize Again") { model.summarizeAgain() }
             Button("Cancel", role: .cancel) {}
@@ -44,17 +58,60 @@ struct SessionMeetingContextCard: View {
     }
 
     private var heading: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label("Meeting context", systemImage: "calendar")
-                .font(.headline)
-            if model.stage == .start || model.stage == .stop {
-                Text("matched automatically").font(.callout).foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+            Button(action: toggle) {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .flipsForRightToLeftLayoutDirection(true)
+                    Text("Meeting context")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(Self.overview(event: model.event, people: model.people.count, stage: model.stage))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
             }
-            Spacer()
+            .buttonStyle(.plain)
+            .accessibilityLabel("Meeting context, \(Self.overview(event: model.event, people: model.people.count, stage: model.stage))")
+            .accessibilityValue(isExpanded ? "Open" : "Closed")
+            .accessibilityHint(isExpanded
+                ? "Hides the event, the invited people and the agenda"
+                : "Shows the event, the invited people and the agenda")
             if let undo = model.undo {
                 Button(undo.label) { model.undoLast() }.controlSize(.small)
             }
         }
+    }
+
+    private func openAfterPick() {
+        if model.undo != nil, model.event != nil { showsAfterPick = true }
+    }
+
+    private func toggle() {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if isExpanded {
+                isOpen = false
+                showsAfterPick = false
+            } else {
+                isOpen = true
+            }
+        }
+    }
+
+    /// "30 invited · Room 3 · agenda" for the closed card.
+    static func overview(event: CalendarEvent?, people: Int, stage: CalendarMatchStage?) -> String {
+        var parts: [String] = []
+        if people > 0 { parts.append("\(people) invited") }
+        if let location = event?.location, !location.isEmpty { parts.append(location) }
+        if let agenda = event?.agenda, !agenda.isEmpty { parts.append("agenda") }
+        if stage == .start || stage == .stop { parts.append("matched automatically") }
+        return parts.joined(separator: " · ")
     }
 
     private func facts(_ event: CalendarEvent) -> some View {

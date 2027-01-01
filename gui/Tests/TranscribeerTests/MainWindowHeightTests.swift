@@ -17,13 +17,17 @@ struct MainWindowHeightTests {
     /// `HistoryView` has `minWidth: 800, minHeight: 500` under a toolbar of about 52 points.
     static let windowHeight: CGFloat = 552
 
-    @Test("The session page with every header panel open stays inside the window")
-    func sessionPageWithAllPanels() async throws {
+    @Test(
+        "The session page with every header panel open stays inside the window, tab bar in sight",
+        arguments: [CGSize(width: 800, height: 540), CGSize(width: 1200, height: 780)],
+    )
+    func sessionPageWithAllPanels(size: CGSize) async throws {
         let sample = try TallSessionSample()
         defer { sample.remove() }
         let defaults = try #require(UserDefaults(suiteName: "window-height-\(UUID().uuidString)"))
         defaults.set(true, forKey: "sessionOutlineOpen")
-        let frames = try await layout(
+        defaults.set(true, forKey: "sessionMeetingContextOpen")
+        let frames = try await layout(size: size) {
             SessionDetailView(
                 session: sample.session,
                 detail: sample.detail,
@@ -43,9 +47,14 @@ struct MainWindowHeightTests {
                 calendarHooks: SessionCalendarHooks(provider: FakeCalendarProvider(state: .authorized, events: [])),
                 tagsRow: SessionTagsRow(tags: sample.detail.tags, allTags: [], onAdd: { _ in }, onRemove: { _ in }),
             )
-            .defaultAppStorage(defaults),
-        )
+            .defaultAppStorage(defaults)
+        }
         try expectInside(frames)
+        // The tab bar never scrolls away: it is in the window, with room for the text under it.
+        let root = try #require(frames.root)
+        let tabs = try #require(frames.tabs, "no tab bar found")
+        #expect(tabs.minY >= root.minY, "tab bar at \(tabs.minY), window content at \(root.minY)")
+        #expect(tabs.maxY <= root.maxY - 100, "tab bar ends at \(tabs.maxY), window content at \(root.maxY)")
     }
 
     @Test("The recording page stays inside the window")
@@ -68,7 +77,7 @@ struct MainWindowHeightTests {
             onOpenPrivacySettings: {},
             onChangePlan: {},
         )
-        try expectInside(try await layout(page))
+        try expectInside(try await layout { page })
     }
 
     @Test("The queue stays inside the window")
@@ -81,7 +90,7 @@ struct MainWindowHeightTests {
             onTryAgain: { _ in },
             onDismissFailure: { _ in },
         )
-        try expectInside(try await layout(queue))
+        try expectInside(try await layout { queue })
     }
 
     // MARK: - Layout
@@ -98,7 +107,10 @@ struct MainWindowHeightTests {
         #expect(firstRow.minY >= root.minY, "first sidebar row at \(firstRow.minY), window content at \(root.minY)")
     }
 
-    private func layout(_ page: some View) async throws -> Frames {
+    private func layout(
+        size: CGSize = CGSize(width: 800, height: windowHeight),
+        @ViewBuilder page: () -> some View,
+    ) async throws -> Frames {
         _ = NSApplication.shared
         let frames = Frames()
         let view = NavigationSplitView {
@@ -108,15 +120,18 @@ struct MainWindowHeightTests {
                 ForEach(0..<60) { Text("Meeting \($0)") }
             }
         } detail: {
-            page
+            page()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.page = $0 }
         }
         .frame(minWidth: 800, minHeight: 500)
+        .onPreferenceChange(SessionTabBarFrameKey.self) { frame in
+            MainActor.assumeIsolated { frames.tabs = frame }
+        }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.root = $0 }
         let hosting = NSHostingView(rootView: view)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: Self.windowHeight),
+            contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false,
@@ -137,6 +152,7 @@ private final class Frames {
     var root: CGRect?
     var page: CGRect?
     var firstRow: CGRect?
+    var tabs: CGRect?
 }
 
 // MARK: - Sample

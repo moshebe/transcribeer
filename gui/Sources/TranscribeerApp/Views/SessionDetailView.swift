@@ -105,13 +105,12 @@ struct SessionDetailView: View {
     }
 
     var body: some View {
-        // The header and its panels scroll when they are taller than their space (`PageTopLayout`).
+        // The header and its cards scroll when they are taller than their space (`PageTopLayout`);
+        // the tab bar and the content keep their place.
         PageTopLayout {
-            ScrollView {
-                pageTop
-            }
-            .scrollBounceBehavior(.basedOnSize)
+            PageTopScroll { pageTop }
             VStack(spacing: 0) {
+                tabControls
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 bottomBars
@@ -190,7 +189,7 @@ struct SessionDetailView: View {
         }
     }
 
-    /// The header, its panels and the tab bar, above the tab content.
+    /// The header, its cards, tags and banners. They scroll when they are tall.
     private var pageTop: some View {
         VStack(alignment: .leading, spacing: 14) {
             SessionHeaderView(
@@ -211,14 +210,27 @@ struct SessionDetailView: View {
                 activeTab = .summary
                 summaryOptionsOpen = true
             }
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 14)
+        .pageColumn()
+    }
+
+    /// The tab bar and what belongs to the open tab. It never scrolls away.
+    private var tabControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
             tabBar
             if showsSummaryOptions { summaryOptions }
             if activeTab == .summary, summaryEdit.isEditing { summaryFormatBar }
             if activeTab == .summary, summaryEdit.summaryReplaced { summaryReplacedBanner }
         }
-        .padding(.top, 20)
         .padding(.bottom, 14)
         .pageColumn()
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: SessionTabBarFrameKey.self, value: proxy.frame(in: .global))
+            }
+        }
     }
 
     /// The transcription progress and the player, under the tab content.
