@@ -111,34 +111,19 @@ struct TranscriptFormatterTests {
 
     // MARK: - RTL detection
 
-    @Test("RTL detection flags Hebrew text")
-    func rtlDetectsHebrew() {
-        #expect(TextDirection.containsRightToLeft("שלום עולם"))
+    @Test("The share of right-to-left letters ignores numbers and punctuation", arguments: [
+        ("שלום עולם", 1.0), ("مرحبا بالعالم", 1.0), ("Hello world", 0.0), ("", 0.0), ("... 12:34 !!!", 0.0),
+        ("אב cd 99", 0.5),
+    ])
+    func rightToLeftShare(text: String, expected: Double) {
+        #expect(TextDirection.rightToLeftShare(text) == expected)
     }
 
-    @Test("RTL detection flags Arabic text")
-    func rtlDetectsArabic() {
-        #expect(TextDirection.containsRightToLeft("مرحبا بالعالم"))
-    }
-
-    @Test("RTL detection is false for English")
-    func rtlFalseForEnglish() {
-        #expect(!TextDirection.containsRightToLeft("Hello world"))
-    }
-
-    @Test("RTL detection flips on any RTL character (Latin majority is ignored)")
-    func rtlAnyHebrewWins() {
-        // Hebrew-majority technical prose → RTL.
-        #expect(TextDirection.containsRightToLeft("זה הבדיקה של DataDog ו-PagerDuty במערכת"))
-        // Latin-majority prose with a single Hebrew word → still RTL.
-        // Policy: any Hebrew/Arabic glyph flips the document.
-        #expect(TextDirection.containsRightToLeft("Discussing the שלום incident in production today"))
-    }
-
-    @Test("RTL detection handles empty and punctuation-only strings")
-    func rtlHandlesEmpty() {
-        #expect(!TextDirection.containsRightToLeft(""))
-        #expect(!TextDirection.containsRightToLeft("... 12:34 !!!"))
+    @Test("The first letter decides, not the first character", arguments: [
+        ("- 12. שלום hello", true), ("**Hello** שלום", false), ("123", false),
+    ])
+    func startsRightToLeft(text: String, expected: Bool) {
+        #expect(TextDirection.startsRightToLeft(text) == expected)
     }
 }
 

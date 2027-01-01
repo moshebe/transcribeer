@@ -4,21 +4,21 @@ import MarkdownUI
 import SwiftUI
 
 /// Renders the session summary. Defaults to a rich-text render that hides
-/// the raw markdown syntax (`#`, `**`, list markers, etc.); a small toolbar
-/// toggle swaps in a source view — `HighlightedTextEditor` with the
+/// the raw markdown syntax (`#`, `**`, list markers, etc.); `showSource`
+/// swaps in a source view — `HighlightedTextEditor` with the
 /// `.markdown` preset — for copying or inspecting the underlying markup.
 ///
-/// Layout flips right-to-left when the dominant script is RTL.
+/// Each block is laid out in the direction of its own text (`SummaryBlocks`).
 struct SummaryMarkdownView: View {
     let text: String
+    /// Shows the Markdown text instead of the formatted summary.
+    var showSource = false
 
     /// Active find query. When non-empty the view forces the markdown source
     /// (an `NSTextView`) so matches can be highlighted — `MarkdownUI`'s rich
     /// render has no per-substring highlight hook.
     var searchQuery: String = ""
     var activeOccurrence: Int?
-
-    @State private var showSource = false
 
     private var searchActive: Bool { !searchQuery.isEmpty }
     // ponytail: while searching, fall back to the raw markdown source so
@@ -28,63 +28,51 @@ struct SummaryMarkdownView: View {
     private var effectiveShowSource: Bool { searchActive || showSource }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            // Apply the RTL flip to the content only — keep the toggle
-            // button pinned to the top-right corner regardless of script.
-            // Setting `layoutDirection` on a `Group` wrapper didn't always
-            // propagate into `MarkdownUI`'s nested `BlockSequence` / `Text`
-            // views (bullets and headings stayed LTR). Pushing the
-            // environment directly onto each branch — and also onto the
-            // inner `Markdown` view — is what actually flips block-level
-            // layout, list markers and paragraph alignment.
-            Group {
-                if effectiveShowSource {
-                    sourceView
-                } else {
-                    richView
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if !searchActive {
-                toggleButton
-                    .padding(8)
-            }
+        if effectiveShowSource {
+            sourceView
+        } else {
+            richView
         }
     }
 
-    /// Any Hebrew/Arabic/etc. character flips the whole summary to RTL.
-    /// Summaries routinely mix Latin technical terms into RTL prose; a
-    /// strict majority vote leaves them rendered LTR, which is what the
-    /// previous implementation got wrong.
-    private var isRTL: Bool { TextDirection.containsRightToLeft(text) }
-
-    private var layoutDirection: LayoutDirection { isRTL ? .rightToLeft : .leftToRight }
-
-    /// Pair the layout flip with a Hebrew locale so SwiftUI's natural
-    /// alignment heuristics (and any locale-aware bidi defaults) line up
-    /// with what we're forcing visually.
-    private var locale: Locale { isRTL ? Locale(identifier: "he") : .current }
-
     private var richView: some View {
         ScrollView {
-            Markdown(text)
-                .markdownTextStyle(\.text) {
-                    FontSize(13)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(SummaryBlocks.split(text).enumerated()), id: \.offset) { index, block in
+                    blockView(block)
+                        .padding(.top, block.isHeading && index > 0 ? 10 : 0)
                 }
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // `.leading` under an RTL env resolves to the right edge,
-                // which is what we want for Hebrew. Using `.trailing` would
-                // flush wrapped lines to the left.
-                .multilineTextAlignment(.leading)
-                .environment(\.layoutDirection, layoutDirection)
-                .environment(\.locale, locale)
-                .padding(16)
+            }
+            .padding(.bottom, 24)
+            .pageColumn()
         }
-        .background(Color(nsColor: .textBackgroundColor))
-        .environment(\.layoutDirection, layoutDirection)
-        .environment(\.locale, locale)
+    }
+
+    /// `MarkdownUI` does not pass the layout direction to all its nested views,
+    /// so it is set on the `Markdown` view itself. The Hebrew locale keeps list
+    /// numbers and alignment in line with it.
+    private func blockView(_ block: SummaryBlocks.Block) -> some View {
+        Markdown(block.text)
+            .markdownTextStyle(\.text) { FontSize(PageStyle.textSize) }
+            .markdownBlockStyle(\.paragraph) { configuration in
+                configuration.label.lineSpacing(PageStyle.lineSpacing)
+            }
+            .markdownBlockStyle(\.heading1) { heading($0, size: 20) }
+            .markdownBlockStyle(\.heading2) { heading($0, size: 17) }
+            .markdownBlockStyle(\.heading3) { heading($0, size: 15) }
+            .textSelection(.enabled)
+            // `.leading` is the right edge when the layout direction is RTL.
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, block.direction)
+            .environment(\.locale, block.direction == .rightToLeft ? Locale(identifier: "he") : .current)
+    }
+
+    private func heading(_ configuration: BlockConfiguration, size: CGFloat) -> some View {
+        configuration.label.markdownTextStyle {
+            FontWeight(.semibold)
+            FontSize(size)
+        }
     }
 
     private var sourceView: some View {
@@ -95,24 +83,7 @@ struct SummaryMarkdownView: View {
                     query: searchQuery, activeOccurrence: activeOccurrence, to: editor.textView,
                 )
             }
-            .background(Color(nsColor: .textBackgroundColor))
-            .environment(\.layoutDirection, layoutDirection)
-            .environment(\.locale, locale)
-    }
-
-    private var toggleButton: some View {
-        Button {
-            showSource.toggle()
-        } label: {
-            Image(systemName: showSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
-                .font(.system(size: 12, weight: .medium))
-                .frame(width: 22, height: 22)
-        }
-        .buttonStyle(.borderless)
-        .background(.regularMaterial, in: Circle())
-        .overlay(Circle().strokeBorder(Color.secondary.opacity(0.2)))
-        .help(showSource ? "Show rendered markdown" : "Show markdown source")
-        .accessibilityLabel(showSource ? "Show rendered markdown" : "Show markdown source")
+            .pageColumn()
     }
 
     /// `HighlightedTextEditor` requires a two-way binding. The `get` pins
@@ -125,9 +96,12 @@ struct SummaryMarkdownView: View {
     private func configure(_ textView: NSTextView) {
         textView.isEditable = false
         textView.isSelectable = true
-        textView.textContainerInset = NSSize(width: 16, height: 16)
-        textView.baseWritingDirection = isRTL ? .rightToLeft : .leftToRight
-        textView.alignment = isRTL ? .right : .left
+        textView.textContainerInset = .zero
+        textView.drawsBackground = false
+        // The word order follows each paragraph. The side is one for the whole
+        // text, because the editor has one alignment.
+        textView.baseWritingDirection = .natural
+        textView.alignment = SummaryBlocks.isMostlyRightToLeft(text) ? .right : .left
         textView.isAutomaticLinkDetectionEnabled = true
         textView.isAutomaticDataDetectionEnabled = false
         textView.textContainer?.lineFragmentPadding = 0

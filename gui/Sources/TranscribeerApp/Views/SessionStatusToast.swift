@@ -52,7 +52,8 @@ struct SessionStatusToast: View {
                 .stroke(.separator.opacity(0.3), lineWidth: 1),
         )
         .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
-        .padding(.bottom, 20)
+        // Clear of the player bar.
+        .padding(.bottom, 72)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 

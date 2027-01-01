@@ -165,8 +165,12 @@ struct AudioPlayerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
-            // Waveform scrubber
+        HStack(spacing: 10) {
+            playButtons
+
+            timeLabel(vm.currentTime, alignment: .trailing)
+
+            // Waveform scrubber: tall bars are sound, flat parts are silence.
             GeometryReader { geo in
                 WaveformBar(
                     samples: vm.waveformSamples,
@@ -186,7 +190,7 @@ struct AudioPlayerView: View {
                         }
                 )
             }
-            .frame(height: 40)
+            .frame(height: 36)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Playback position")
             .accessibilityValue(Self.accessibilityPosition(current: vm.currentTime, duration: vm.duration))
@@ -198,103 +202,22 @@ struct AudioPlayerView: View {
                 @unknown default: break
                 }
             }
-
-            if vm.loadFailed {
-                Label("Cannot play this audio", systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            .overlay {
+                if vm.loadFailed {
+                    Label("Cannot play this audio", systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            // Controls row
-            HStack(spacing: 8) {
-                // Elapsed / Duration
-                Text(formatTime(vm.currentTime))
-                    .monospacedDigit()
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 42, alignment: .leading)
+            timeLabel(vm.duration, alignment: .leading)
 
-                Spacer()
+            splitButton
 
-                Button { vm.skip(-10) } label: {
-                    Image(systemName: "gobackward.10")
-                        .font(.system(size: 13))
-                }
-                .buttonStyle(.plain)
-                .disabled(!vm.hasAudio)
-                .help("Back 10 seconds")
-                .accessibilityLabel("Skip back 10 seconds")
-
-                Button { vm.togglePlay() } label: {
-                    Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 15))
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .disabled(!vm.hasAudio)
-                .keyboardShortcut(.space, modifiers: [])
-                .help(vm.isPlaying ? "Pause (Space)" : "Play (Space)")
-                .accessibilityLabel(vm.isPlaying ? "Pause" : "Play")
-
-                Button { vm.skip(30) } label: {
-                    Image(systemName: "goforward.30")
-                        .font(.system(size: 13))
-                }
-                .buttonStyle(.plain)
-                .disabled(!vm.hasAudio)
-                .help("Forward 30 seconds")
-                .accessibilityLabel("Skip forward 30 seconds")
-
-                if onSplit != nil {
-                    Button { showSplitConfirm = true } label: {
-                        Image(systemName: "scissors")
-                            .font(.system(size: 13))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSplit)
-                    .help(splitHelpText)
-                    .accessibilityLabel("Split recording at current time")
-                }
-
-                Spacer()
-
-                // Speed picker
-                Menu {
-                    ForEach(Self.speeds, id: \.self) { speed in
-                        Button {
-                            vm.setRate(speed)
-                        } label: {
-                            HStack {
-                                Text(speedLabel(speed))
-                                if vm.rate == speed {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    Text(speedLabel(vm.rate))
-                        .font(.caption2.weight(.medium))
-                        .monospacedDigit()
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Playback speed")
-                .accessibilityLabel("Playback speed")
-                .accessibilityValue(speedLabel(vm.rate))
-
-                Text(formatTime(vm.duration))
-                    .monospacedDigit()
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 42, alignment: .trailing)
-            }
+            speedMenu
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .onAppear { vm.load(url: audioURL) }
         .onChange(of: audioURL) { _, newURL in vm.load(url: newURL) }
         .onDisappear { vm.stop() }
@@ -311,6 +234,73 @@ struct AudioPlayerView: View {
         } message: {
             Text("Everything after \(formatTime(vm.currentTime)) is moved to a new session. The original keeps the first \(formatTime(vm.currentTime)). You cannot undo a split.")
         }
+    }
+
+    private func timeLabel(_ time: TimeInterval, alignment: Alignment) -> some View {
+        Text(formatTime(time))
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .frame(minWidth: 44, alignment: alignment)
+    }
+
+    @ViewBuilder
+    private var playButtons: some View {
+        Button { vm.skip(-10) } label: {
+            Image(systemName: "gobackward.10").font(.system(size: 15))
+        }
+        .buttonStyle(.plain)
+        .disabled(!vm.hasAudio)
+        .help("Back 10 seconds")
+        .accessibilityLabel("Skip back 10 seconds")
+
+        Button { vm.togglePlay() } label: {
+            Image(systemName: vm.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                .font(.system(size: 30))
+                .foregroundStyle(.tint)
+        }
+        .buttonStyle(.plain)
+        .disabled(!vm.hasAudio)
+        .keyboardShortcut(.space, modifiers: [])
+        .help(vm.isPlaying ? "Pause (Space)" : "Play (Space)")
+        .accessibilityLabel(vm.isPlaying ? "Pause" : "Play")
+
+        Button { vm.skip(30) } label: {
+            Image(systemName: "goforward.30").font(.system(size: 15))
+        }
+        .buttonStyle(.plain)
+        .disabled(!vm.hasAudio)
+        .help("Forward 30 seconds")
+        .accessibilityLabel("Skip forward 30 seconds")
+    }
+
+    @ViewBuilder
+    private var splitButton: some View {
+        if onSplit != nil {
+            Button { showSplitConfirm = true } label: {
+                Image(systemName: "scissors").font(.system(size: 14))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSplit)
+            .help(splitHelpText)
+            .accessibilityLabel("Split recording at current time")
+        }
+    }
+
+    private var speedMenu: some View {
+        Menu {
+            Picker("Playback speed", selection: Binding(get: { vm.rate }, set: { vm.setRate($0) })) {
+                ForEach(Self.speeds, id: \.self) { Text(speedLabel($0)).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Text(speedLabel(vm.rate)).monospacedDigit()
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Playback speed")
+        .accessibilityLabel("Playback speed")
+        .accessibilityValue(speedLabel(vm.rate))
     }
 
     private var canSplit: Bool {

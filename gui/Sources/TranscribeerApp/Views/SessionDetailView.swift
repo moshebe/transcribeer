@@ -61,6 +61,8 @@ struct SessionDetailView: View {
     @State private var etaEstimator = ETAEstimator()
     @State private var showDeleteConfirm = false
     @State private var summaryStartedAt: Date?
+    @State private var summaryOptionsOpen = false
+    @State private var showSummarySource = false
     /// Shared audio player VM. Owned here so the transcript rows can seek
     /// the same player instance the `AudioPlayerView` drives.
     @State private var playerVM = AudioPlayerVM()
@@ -81,23 +83,26 @@ struct SessionDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-
-            failureBanner
-
-            if let audioURL = detail.audioURL {
-                AudioPlayerView(
-                    audioURL: audioURL,
-                    vm: playerVM,
-                    onSplit: onSplit
+            VStack(alignment: .leading, spacing: 14) {
+                SessionHeaderView(
+                    detail: detail,
+                    name: $name,
+                    onSubmitName: {
+                        nameSaveTask?.cancel()
+                        onRename(name)
+                    },
+                    onTranscribe: onTranscribe,
                 )
+                failureBanner
+                tabBar
+                if showsSummaryOptions { summaryOptions }
             }
-
-            Divider()
-
-            tabBar
+            .padding(.top, 20)
+            .padding(.bottom, 14)
+            .pageColumn()
 
             tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if showProgressRow {
                 Divider()
@@ -107,7 +112,17 @@ struct SessionDetailView: View {
                     etaEstimator: etaEstimator,
                 )
             }
+            if let audioURL = detail.audioURL {
+                Divider()
+                AudioPlayerView(
+                    audioURL: audioURL,
+                    vm: playerVM,
+                    onSplit: onSplit
+                )
+            }
         }
+        .background(Color(nsColor: .textBackgroundColor))
+        .onChange(of: name) { _, newValue in scheduleRename(newValue) }
         .toolbar { sessionToolbar }
         .background {
             Button("Find", action: openFind)
@@ -183,6 +198,8 @@ struct SessionDetailView: View {
         name = detail.name
         notes = detail.notes
         summaryFocus = ""
+        summaryOptionsOpen = false
+        showSummarySource = false
         selectedSummaryModel = defaultSummaryModel
         summaryLanguage = .auto
         syncLanguage()
@@ -234,39 +251,6 @@ struct SessionDetailView: View {
         }
     }
 
-    // MARK: - Header
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            TextField("Session name", text: $name)
-                .textFieldStyle(.plain)
-                .font(.system(size: 20, weight: .semibold))
-                .onSubmit {
-                    nameSaveTask?.cancel()
-                    onRename(name)
-                }
-                .onChange(of: name) { _, newValue in
-                    scheduleRename(newValue)
-                }
-
-            Text(detail.date + (detail.duration.isEmpty ? "" : " · \(detail.duration)"))
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-
-            if let lang = detail.detectedLanguage {
-                DetectedLanguageChip(language: lang, onTranscribe: onTranscribe)
-            }
-
-            if !detail.participants.isEmpty {
-                SessionParticipantsRow(participants: detail.participants)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
-    }
-
     // MARK: - Tab bar
 
     private var tabBar: some View {
@@ -284,8 +268,6 @@ struct SessionDetailView: View {
 
             contextualAction
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
     }
 
     @ViewBuilder
@@ -293,6 +275,16 @@ struct SessionDetailView: View {
         switch activeTab {
         case .summary:
             restoreButton(.summarization, busy: isSummarizingThisSession)
+            if !summaryText.isEmpty {
+                Toggle(
+                    "Show Markdown source",
+                    systemImage: "chevron.left.forwardslash.chevron.right",
+                    isOn: $showSummarySource,
+                )
+                    .toggleStyle(.button)
+                    .labelStyle(.iconOnly)
+                    .help("Show the summary as Markdown text")
+            }
             CopyButton(
                 title: "Copy",
                 text: { summaryText },
@@ -325,33 +317,24 @@ struct SessionDetailView: View {
         }
     }
 
-    /// Regenerate button — the only summary-tab action that fits on the tab
-    /// bar row. Profile / model / focus live in their own controls row below
-    /// so people aren't scrolled sideways on smaller windows.
+    /// Opens the options for another summary. While one is written, it stops it.
+    @ViewBuilder
     private var summaryTabBarAction: some View {
-        Button {
-            triggerSummarize()
-        } label: {
-            Label(
-                summarizeTitle,
-                systemImage: isSummarizingThisSession ? "xmark.circle" : "arrow.clockwise",
-            )
+        if isSummarizingThisSession {
+            ProgressView().controlSize(.small)
+            if let summaryStartedAt {
+                Text(summaryStartedAt, style: .timer)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Summarizing")
+            }
+            Button("Cancel", action: triggerSummarize)
+                .help("Cancel the current summary")
+        } else if !detail.summary.isEmpty {
+            Button("Summarize Again…") { summaryOptionsOpen.toggle() }
+                .disabled(!detail.canSummarize)
+                .help(detail.canSummarize ? "Choose a focus, a profile, a model and a language" : "Transcribe first")
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.small)
-        .disabled(!detail.canSummarize && !isSummarizingThisSession)
-        .help(SessionDetailLogic.summarizeHelp(
-            hasSummary: !detail.summary.isEmpty,
-            isSummarizing: isSummarizingThisSession,
-            canSummarize: detail.canSummarize,
-        ))
-    }
-
-    private var summarizeTitle: String {
-        SessionDetailLogic.summarizeTitle(
-            hasSummary: !detail.summary.isEmpty,
-            isSummarizing: isSummarizingThisSession,
-        )
     }
 
     private func triggerSummarize() {
@@ -359,6 +342,7 @@ struct SessionDetailView: View {
             runner.cancelProcessing()
             return
         }
+        summaryOptionsOpen = false
         onSummarize(.init(
             profile: selectedProfile == "default" ? nil : selectedProfile,
             backend: selectedSummaryModel?.backend.rawValue,
@@ -368,31 +352,17 @@ struct SessionDetailView: View {
         ))
     }
 
-    private var summaryView: some View {
-        VStack(spacing: 0) {
-            summaryControlsRow
-            Divider()
-            summaryBody
-        }
-    }
-
     @ViewBuilder
-    private var summaryBody: some View {
+    private var summaryView: some View {
         if summaryText.isEmpty {
-            ScrollView {
-                emptyState(isSummarizingThisSession ? "Summarizing…" : "No summary yet.")
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            summaryMessage
         } else {
-            VStack(spacing: 0) {
-                usageStrip(detail.summarizationUsage, hidden: isStreamingSummary)
-                SummaryMarkdownView(
-                    text: summaryText,
-                    searchQuery: findVisible ? findQuery : "",
-                    activeOccurrence: findVisible ? clampedIndex(matchCount) : nil,
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            SummaryMarkdownView(
+                text: summaryText,
+                showSource: showSummarySource,
+                searchQuery: findVisible ? findQuery : "",
+                activeOccurrence: findVisible ? clampedIndex(matchCount) : nil,
+            )
         }
     }
 
@@ -400,14 +370,15 @@ struct SessionDetailView: View {
         runner.summarizingSession?.path == session.path.path
     }
 
-    // MARK: - Summary controls row
+    private var showsSummaryOptions: Bool {
+        activeTab == .summary && summaryOptionsOpen && detail.canSummarize && !isSummarizingThisSession
+    }
 
-    private var summaryControlsRow: some View {
-        SummaryControlsRow(
+    private var summaryOptions: some View {
+        SummaryOptionsCard(
             profiles: profiles,
             modelOptions: summaryModelOptions,
-            isBusy: isSummarizingThisSession,
-            summaryStartedAt: summaryStartedAt,
+            submitTitle: "Summarize",
             selectedProfile: $selectedProfile,
             selectedModel: $selectedSummaryModel,
             language: $summaryLanguage,
@@ -420,27 +391,20 @@ struct SessionDetailView: View {
     private var transcriptView: some View {
         let lines = transcriptLines
         if lines.isEmpty {
-            ScrollView {
-                emptyState(isTranscribingThisSession ? "Starting transcription…" : "No transcript yet.")
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            transcriptMessage
         } else {
             let match = activeTranscriptMatch(in: lines)
-            VStack(spacing: 0) {
-                usageStrip(detail.transcriptionUsage, hidden: isStreamingTranscript)
-                TranscriptView(
-                    lines: lines,
-                    onSeek: { playerVM.seek(to: $0) },
-                    playheadTime: playerVM.hasAudio ? playerVM.currentTime : nil,
-                    isStreaming: isStreamingTranscript,
-                    otherLabel: config.audio.otherLabel,
-                    searchQuery: findVisible ? findQuery : "",
-                    activeLineIndex: match?.lineIndex,
-                    activeOccurrence: match?.occurrence,
-                    searchToken: findIndex,
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            TranscriptView(
+                lines: lines,
+                onSeek: { playerVM.seek(to: $0) },
+                playheadTime: playerVM.hasAudio ? playerVM.currentTime : nil,
+                isStreaming: isStreamingTranscript,
+                otherLabel: config.audio.otherLabel,
+                searchQuery: findVisible ? findQuery : "",
+                activeLineIndex: match?.lineIndex,
+                activeOccurrence: match?.occurrence,
+                searchToken: findIndex,
+            )
         }
     }
 
@@ -454,7 +418,7 @@ struct SessionDetailView: View {
             searchQuery: findVisible ? findQuery : "",
             activeOccurrence: findVisible ? clampedIndex(matchCount) : nil,
         )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .pageColumn()
             .onChange(of: notes) { _, newValue in
                 notesSaveTask?.cancel()
                 notesSaveTask = Task {
@@ -464,26 +428,70 @@ struct SessionDetailView: View {
                 }
             }
     }
-
-    private func emptyState(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13))
-            .foregroundStyle(.secondary)
-            .italic()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(20)
-    }
 }
 
 // MARK: - SessionDetailView: status + progress
 
 private extension SessionDetailView {
-    /// The last failed run, until dismissed or a later run succeeds.
+    /// The last failed run, until dismissed or a later run succeeds. An empty
+    /// tab shows its own failure in full, so the banner does not repeat it.
     @ViewBuilder
     var failureBanner: some View {
-        if let failure = detail.lastFailure {
+        if let failure = detail.lastFailure, failure.stage != emptyTabStage {
             SessionFailureBanner(failure: failure, onDismiss: onDismissFailure)
         }
+    }
+
+    /// The stage whose missing result the open tab explains.
+    var emptyTabStage: PipelineStage? {
+        switch activeTab {
+        case .summary: summaryText.isEmpty ? .summarization : nil
+        case .transcript: transcriptLines.isEmpty ? .transcription : nil
+        case .notes: nil
+        }
+    }
+
+    func message(for stage: PipelineStage) -> SessionDetailLogic.Message {
+        SessionDetailLogic.message(.init(
+            stage: stage,
+            work: runner.work(on: stage, for: session.path),
+            failure: detail.lastFailure?.stage == stage ? detail.lastFailure?.message : nil,
+            canRun: stage == .summarization ? detail.canSummarize : detail.canTranscribe,
+            canTranscribe: detail.canTranscribe,
+        ))
+    }
+
+    var summaryMessage: some View {
+        let message = message(for: .summarization)
+        return PanelMessage(title: message.title, detail: message.detail, isFailure: message.isFailure) {
+            messageButtons(message, run: triggerSummarize)
+            if message.action == .run {
+                Button("Options…") { summaryOptionsOpen.toggle() }
+            }
+        }
+    }
+
+    var transcriptMessage: some View {
+        let message = message(for: .transcription)
+        return PanelMessage(title: message.title, detail: message.detail, isFailure: message.isFailure) {
+            messageButtons(message, run: transcribeWithSettings)
+        }
+    }
+
+    @ViewBuilder
+    func messageButtons(_ message: SessionDetailLogic.Message, run: @escaping () -> Void) -> some View {
+        if message.isFailure { Button("Dismiss", action: onDismissFailure) }
+        switch message.action {
+        case .run: Button(message.buttonTitle, action: run).buttonStyle(.borderedProminent)
+        case .transcribe: Button(message.buttonTitle, action: transcribeWithSettings).buttonStyle(.borderedProminent)
+        case .removeFromQueue: Button(message.buttonTitle) { runner.removeFromQueue(session.path) }
+        case .wait: ProgressView().controlSize(.small)
+        case .none: EmptyView()
+        }
+    }
+
+    func transcribeWithSettings() {
+        onTranscribe(.init(language: selectedLanguage.whisperCode, backend: nil))
     }
 
     func restoreButton(_ stage: PipelineStage, busy: Bool) -> some View {
@@ -521,18 +529,6 @@ private extension SessionDetailView {
     /// an existing transcript stays until the new one is committed.
     var isStreamingTranscript: Bool {
         isTranscribingThisSession && detail.transcript.isEmpty
-    }
-
-    /// Leading-aligned strip of pipeline-usage badges shown above the summary
-    /// and transcript bodies. Hidden while the corresponding stage is streaming,
-    /// since mid-run metadata is stale.
-    @ViewBuilder
-    func usageStrip(_ usage: PipelineUsage?, hidden: Bool) -> some View {
-        if let usage, !hidden {
-            HStack { PipelineUsageBadges(usage: usage); Spacer() }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-        }
     }
 
     /// Lines to render in the transcript tab.

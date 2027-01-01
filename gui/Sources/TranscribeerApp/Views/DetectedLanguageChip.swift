@@ -1,7 +1,7 @@
 import SwiftUI
 import TranscribeerCore
 
-/// "Detected: <language>" chip under the session header, with a menu to
+/// The detected language in the session header, with a menu to
 /// re-transcribe in another language. Extracted from `SessionDetailView`
 /// to keep that file within SwiftLint's size limits.
 struct DetectedLanguageChip: View {
@@ -9,29 +9,17 @@ struct DetectedLanguageChip: View {
     let onTranscribe: (SessionDetailView.TranscribeRequest) -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "waveform")
-                .foregroundStyle(.secondary)
-                .font(.caption)
-            Text("Detected: \(TranscriptionLanguage.displayName(for: language))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Menu {
-                ForEach(Choice.allCases, id: \.self) { choice in
-                    Button(choice.title) { onTranscribe(choice.request) }
-                }
-            } label: {
-                Image(systemName: "chevron.down")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+        Menu {
+            ForEach(Choice.allCases, id: \.self) { choice in
+                Button(choice.title) { onTranscribe(choice.request) }
             }
-            .accessibilityLabel("Change language")
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+        } label: {
+            Text(TranscriptionLanguage.displayName(for: language))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.quaternary, in: Capsule())
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Detected language. Open the menu to transcribe again in another one.")
+        .accessibilityLabel("Detected language: \(TranscriptionLanguage.displayName(for: language))")
     }
 
     /// The re-transcribe options in the chip menu.
