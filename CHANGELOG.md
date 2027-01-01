@@ -23,6 +23,7 @@ Changed:
 
 Fixed:
 - In a Hebrew summary, a list item, quote or table cell that starts with an English word now reads from the right, with its full stops at the end. An English paragraph that starts with a Hebrew word reads from the left. The transcript does the same for a Hebrew line that starts with an English word.
+- A Hebrew line with a link stays on the right, also when the link has a long address.
 - The number of a Hebrew list item shows its full stop on the side of the text (".1").
 - List items in a summary have more space between them than the lines of one item.
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.

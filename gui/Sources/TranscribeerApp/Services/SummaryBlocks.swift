@@ -17,7 +17,15 @@ enum SummaryBlocks {
     private static let mostlyRTLShare = 0.3
 
     static func isMostlyRightToLeft(_ markdown: String) -> Bool {
-        TextDirection.rightToLeftShare(markdown) >= mostlyRTLShare
+        TextDirection.rightToLeftShare(withoutAddresses(markdown)) >= mostlyRTLShare
+    }
+
+    /// The address of a link is not text that the reader sees, so its letters
+    /// do not count for the direction.
+    private static func withoutAddresses(_ markdown: String) -> String {
+        markdown.replacingOccurrences(
+            of: #"(?<=\])\([^)]*\)|<?https?://\S+"#, with: "", options: .regularExpression,
+        )
     }
 
     static func split(_ markdown: String) -> [Block] {
@@ -26,7 +34,7 @@ enum SummaryBlocks {
             // In a Hebrew summary, a Hebrew sentence with many English terms
             // can have more Latin letters, but it still reads from the right.
             if isRTLDocument, TextDirection.startsRightToLeft(text) { return .rightToLeft }
-            return TextDirection.paragraphDirection(text)
+            return TextDirection.paragraphDirection(withoutAddresses(text))
         }
         return chunks(markdown).flatMap { lines -> [Block] in
             guard let first = lines.first, isListItem(first) else {
