@@ -78,9 +78,10 @@ struct SessionDetailView: View {
     @State private var progressStartedAt: Date?
     @State private var etaEstimator = ETAEstimator()
     @State var showDeleteConfirm = false
-    @State private var summaryStartedAt: Date?
+    @State var summaryStartedAt: Date?
     @State var summaryOptionsOpen = false
-    @State private var showSummarySource = false
+    /// Internal for `SessionDetailView+TabBar`.
+    @State var showSummarySource = false
     /// The open edit of the summary. Internal for `SessionDetailView+SummaryEdit`.
     @State var summaryEdit = SummaryEditState()
     /// Shared audio player VM. Owned here so the transcript rows can seek
@@ -104,55 +105,16 @@ struct SessionDetailView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                SessionHeaderView(
-                    detail: detail,
-                    folder: session.path,
-                    calendarHooks: calendarHooksWithSummary,
-                    name: $name,
-                    onSubmitName: {
-                        nameEdit.cancel()
-                        onRename(name)
-                    },
-                    onTranscribe: onTranscribe,
-                )
-                if let tagsRow { tagsRow }
-                outlinePanel
-                failureBanner
-                SummaryOutdatedBanner(runner: runner, session: session.path, hasSummary: !detail.summary.isEmpty) {
-                    activeTab = .summary
-                    summaryOptionsOpen = true
-                }
-                tabBar
-                if showsSummaryOptions { summaryOptions }
-                if activeTab == .summary, summaryEdit.isEditing { summaryFormatBar }
-                if activeTab == .summary, summaryEdit.summaryReplaced { summaryReplacedBanner }
+        // The header and its panels scroll when they are taller than their space (`PageTopLayout`).
+        PageTopLayout {
+            ScrollView {
+                pageTop
             }
-            .padding(.top, 20)
-            .padding(.bottom, 14)
-            .pageColumn()
-
-            tabContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if showProgressRow {
-                Divider()
-                TranscriptionProgressRow(
-                    runner: runner,
-                    session: session.path,
-                    startedAt: progressStartedAt,
-                    etaEstimator: etaEstimator,
-                )
-            }
-            if let audioURL = detail.audioURL {
-                Divider()
-                AudioPlayerView(
-                    audioURL: audioURL,
-                    vm: playerVM,
-                    onSplit: onSplit,
-                    isSessionBusy: runner.isSessionInUse(session.path)
-                )
+            .scrollBounceBehavior(.basedOnSize)
+            VStack(spacing: 0) {
+                tabContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                bottomBars
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
@@ -228,6 +190,60 @@ struct SessionDetailView: View {
         }
     }
 
+    /// The header, its panels and the tab bar, above the tab content.
+    private var pageTop: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SessionHeaderView(
+                detail: detail,
+                folder: session.path,
+                calendarHooks: calendarHooksWithSummary,
+                name: $name,
+                onSubmitName: {
+                    nameEdit.cancel()
+                    onRename(name)
+                },
+                onTranscribe: onTranscribe,
+            )
+            if let tagsRow { tagsRow }
+            outlinePanel
+            failureBanner
+            SummaryOutdatedBanner(runner: runner, session: session.path, hasSummary: !detail.summary.isEmpty) {
+                activeTab = .summary
+                summaryOptionsOpen = true
+            }
+            tabBar
+            if showsSummaryOptions { summaryOptions }
+            if activeTab == .summary, summaryEdit.isEditing { summaryFormatBar }
+            if activeTab == .summary, summaryEdit.summaryReplaced { summaryReplacedBanner }
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 14)
+        .pageColumn()
+    }
+
+    /// The transcription progress and the player, under the tab content.
+    @ViewBuilder
+    private var bottomBars: some View {
+        if showProgressRow {
+            Divider()
+            TranscriptionProgressRow(
+                runner: runner,
+                session: session.path,
+                startedAt: progressStartedAt,
+                etaEstimator: etaEstimator,
+            )
+        }
+        if let audioURL = detail.audioURL {
+            Divider()
+            AudioPlayerView(
+                audioURL: audioURL,
+                vm: playerVM,
+                onSplit: onSplit,
+                isSessionBusy: runner.isSessionInUse(session.path)
+            )
+        }
+    }
+
     private var calendarHooksWithSummary: SessionCalendarHooks {
         var hooks = calendarHooks
         hooks.summarizeAgain = { onSummarize(SummaryRequest()) }
@@ -282,64 +298,6 @@ struct SessionDetailView: View {
         selectedLanguage = detail.language.map(TranscriptionLanguage.from) ?? .auto
     }
 
-    // MARK: - Tab bar
-
-    private var tabBar: some View {
-        HStack(spacing: 12) {
-            Picker("", selection: $activeTab) {
-                ForEach(Tab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-
-            Spacer()
-
-            contextualAction
-        }
-    }
-
-    @ViewBuilder
-    private var contextualAction: some View {
-        switch activeTab {
-        case .summary where summaryEdit.isEditing:
-            summaryDoneButton
-        case .summary:
-            summaryEditButton
-            restoreButton(.summarization, busy: isSummarizingThisSession)
-            if !summaryText.isEmpty {
-                Toggle(
-                    "Show Markdown source",
-                    systemImage: "chevron.left.forwardslash.chevron.right",
-                    isOn: $showSummarySource,
-                )
-                    .toggleStyle(.button)
-                    .labelStyle(.iconOnly)
-                    .help("Show the summary as Markdown text")
-            }
-            summaryCopyButton
-            summaryShareButton
-            summaryTabBarAction
-        case .transcript:
-            restoreButton(.transcription, busy: isTranscribingThisSession || runner.isFixingSpeakers(session.path))
-            FixSpeakersStatus(runner: runner, session: session.path)
-            transcriptCopyButton
-            transcriptShareButton
-            RetranscribeMenu(
-                config: config,
-                language: $selectedLanguage,
-                canTranscribe: detail.canTranscribe,
-                hasTranscript: !detail.transcript.isEmpty,
-                onTranscribe: onTranscribe,
-                fixSpeakersUnavailable: fixSpeakersUnavailable,
-                onFixSpeakers: onFixSpeakers,
-            )
-        case .notes: EmptyView()
-        }
-    }
-
     // MARK: - Tab content
 
     @ViewBuilder
@@ -348,26 +306,6 @@ struct SessionDetailView: View {
         case .summary: summaryView
         case .transcript: transcriptView
         case .notes: notesView
-        }
-    }
-
-    /// Opens the options for another summary. While one is written, it stops it.
-    @ViewBuilder
-    private var summaryTabBarAction: some View {
-        if isSummarizingThisSession {
-            ProgressView().controlSize(.small)
-            if let summaryStartedAt {
-                Text(summaryStartedAt, style: .timer)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Summarizing")
-            }
-            Button("Cancel", action: triggerSummarize)
-                .help("Cancel the current summary")
-        } else if !detail.summary.isEmpty {
-            Button("Summarize Again…") { summaryOptionsOpen.toggle() }
-                .disabled(!detail.canSummarize)
-                .help(detail.canSummarize ? "Choose a focus, a profile, a model and a language" : "Transcribe first")
         }
     }
 
