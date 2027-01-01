@@ -58,6 +58,9 @@ final class SessionCalendarModel {
     private(set) var nameOffer: String?
     private(set) var undo: Undo?
     var offerAutoMatch = false
+    /// With an event, the panel shows only that event and its questions
+    /// until the user asks for the list ("Choose Another Event").
+    private(set) var showsEventList = true
     var offerSummarizeAgain = false
 
     static let autoMatchOfferedKey = "calendarAutoMatchOffered"
@@ -102,6 +105,7 @@ final class SessionCalendarModel {
 
     /// The button was pressed: check access, then list events.
     func open() async {
+        showsEventList = event == nil
         switch await hooks.provider.accessState() {
         case .notDetermined: phase = .askPermission
         case .denied: phase = .denied
@@ -140,6 +144,7 @@ final class SessionCalendarModel {
         let hadEvent = event != nil
         let decision = SessionManager.chooseCalendarEvent(folder, suggestion.event)
         nameOffer = decision == .offer ? suggestion.event.title : nil
+        showsEventList = false
         undo = Undo(label: hadEvent ? "Undo Change" : "Undo Match", snapshot: snapshot)
         if suggestion.group == .overlapping, !hooks.autoMatchEnabled, !defaults.bool(forKey: Self.autoMatchOfferedKey) {
             offerAutoMatch = true
@@ -153,6 +158,7 @@ final class SessionCalendarModel {
         nameOffer = nil
         undo = Undo(label: "Undo Remove", snapshot: snapshot)
         changed()
+        showsEventList = true
     }
 
     func undoLast() {
@@ -161,6 +167,12 @@ final class SessionCalendarModel {
         self.undo = nil
         nameOffer = nil
         changed()
+        showsEventList = event == nil
+    }
+
+    /// "Choose Another Event" opens the list; "Keep This Event" closes it.
+    func showEventList(_ shown: Bool) {
+        showsEventList = shown || event == nil
     }
 
     func acceptNameOffer() {

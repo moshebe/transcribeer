@@ -78,6 +78,35 @@ struct SessionCalendarModelTests {
         #expect(model.verdict?.isSuggested == true)
     }
 
+    @Test("After a pick the panel shows only the chosen event until the user asks for the list")
+    func listHiddenAfterPick() async throws {
+        let dir = try Self.session()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let hooks = SessionCalendarHooks(provider: FakeCalendarProvider(state: .authorized, events: Self.events))
+        let model = SessionCalendarModel(folder: dir, hooks: hooks, defaults: Self.defaults())
+        await model.open()
+        #expect(model.showsEventList)
+
+        try model.pick(#require(model.suggestions.first))
+        #expect(!model.showsEventList)
+        model.showEventList(true)
+        #expect(model.showsEventList)
+        model.showEventList(false)
+        #expect(!model.showsEventList)
+
+        // Opening the panel again on a matched session starts with the chosen event.
+        let reopened = SessionCalendarModel(folder: dir, hooks: hooks, defaults: Self.defaults())
+        await reopened.open()
+        #expect(!reopened.showsEventList)
+
+        model.removeMatch()
+        #expect(model.showsEventList)
+        model.showEventList(false)
+        #expect(model.showsEventList, "without an event the list stays")
+        model.undoLast()
+        #expect(!model.showsEventList)
+    }
+
     @Test("Denied access shows the settings state")
     func denied() async throws {
         let dir = try Self.session()

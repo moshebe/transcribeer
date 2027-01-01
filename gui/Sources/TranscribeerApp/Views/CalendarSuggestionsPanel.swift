@@ -67,8 +67,26 @@ struct CalendarSuggestionsPanel: View {
 
     @ViewBuilder
     private var loaded: some View {
-        if model.event != nil {
+        if model.event != nil, !model.showsEventList {
             CalendarChoiceBar(model: model)
+        } else {
+            eventChooser
+        }
+    }
+
+    /// The list: why the first one is suggested, the events, and the search controls.
+    @ViewBuilder
+    private var eventChooser: some View {
+        if let event = model.event {
+            HStack {
+                Text("Chosen: \(event.title.isEmpty ? "Untitled event" : event.title)")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Button("Keep This Event") { model.showEventList(false) }
+                    .controlSize(.small)
+            }
             Divider()
         } else if let undo = model.undo {
             undoRow(undo)
@@ -178,11 +196,10 @@ private struct CalendarChoiceBar: View {
             if let event = model.event {
                 DirectionalText(text: event.title.isEmpty ? "Untitled event" : event.title, font: .headline)
             }
-            Text("To change it, pick another event below.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
             if let title = model.nameOffer { nameOffer(title) }
             if model.offerAutoMatch { autoMatchOffer }
+            Button("Choose Another Event") { model.showEventList(true) }
+                .controlSize(.small)
         }
     }
 

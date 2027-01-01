@@ -38,6 +38,7 @@ struct CalendarPicturesTests {
                 try await render(sample.matchedPage(), scheme, folder, "matched-\(suffix)")
                 try await render(sample.matchedCardWithPreview(), scheme, folder, "matched-summary-context-\(suffix)")
                 try await render(sample.pickedPanel(), scheme, folder, "picked-\(suffix)")
+                try await render(sample.pickedPanel(showList: true), scheme, folder, "picked-list-\(suffix)")
                 try await render(sample.permissionPanel(denied: false), scheme, folder, "permission-request-\(suffix)")
                 try await render(sample.permissionPanel(denied: true), scheme, folder, "no-permission-\(suffix)")
                 try await render(sample.noEventsPanel(), scheme, folder, "no-events-\(suffix)")
@@ -132,12 +133,13 @@ private final class PictureSample {
     }
 
     /// After a pick on a session the user named: the name offer and the automatic-match offer.
-    func pickedPanel() async -> AnyView {
+    func pickedPanel(showList: Bool = false) async -> AnyView {
         let defaults = UserDefaults(suiteName: "pictures-\(UUID().uuidString)") ?? .standard
         let folder = session(name: isHebrew ? "הערות שלי" : "My notes")
         let model = SessionCalendarModel(folder: folder, hooks: hooks(.authorized), defaults: defaults)
         await model.open()
         if let first = model.suggestions.first { model.pick(first) }
+        if showList { model.showEventList(true) }
         return panel(model)
     }
 
