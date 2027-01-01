@@ -26,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Completion actions from notifications. They wait here until the scene
     /// installs its handler, so an early click is not lost.
     let completions = PendingDelivery<CompletionAction>()
+    /// Requests to show the main window. They wait here until the scene
+    /// installs its handler, because launch finishes before that.
+    let mainWindowRequests = PendingDelivery<Void>()
     /// Read and stopped by the quit guard. The scene sets it.
     weak var runner: PipelineRunner?
     /// Where the quit guard is (see `TerminationPolicy.reply`).
@@ -46,7 +49,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             name: NSWorkspace.willPowerOffNotification,
             object: nil,
         )
+        if MainWindowPolicy.opensAtLaunch(
+            arguments: CommandLine.arguments,
+            isLoginItem: Self.launchedAsLoginItem,
+            isDefaultLaunch: notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool,
+        ) {
+            mainWindowRequests.deliver(())
+        }
         logger.info("startup complete")
+    }
+
+    // MARK: - Main window
+
+    /// The app is opened again while it runs, for example from Spotlight, the
+    /// Dock or Finder. The menu bar icon can be hidden, so show the window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        mainWindowRequests.deliver(())
+        return false
+    }
+
+    /// True when macOS started the app from Login Items.
+    private static var launchedAsLoginItem: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == AEEventID(kAEOpenApplication)
+        else { return false }
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+            == OSType(keyAELaunchedAsLogInItem)
     }
 
     // MARK: - Quit guard
@@ -153,9 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 id: 1,
                 keyCode: descriptor.keyCode,
                 modifiers: descriptor.modifiers
-            ) {
-                hotkeyLogger.info("open-app hotkey fired — activating")
-                NSApp.activate(ignoringOtherApps: true)
+            ) { [mainWindowRequests] in
+                hotkeyLogger.info("open-app hotkey fired — opening the main window")
+                mainWindowRequests.deliver(())
             }
         } catch {
             hotkeyLogger.error("hotkey registration error: \(error.localizedDescription, privacy: .public)")
