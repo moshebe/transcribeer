@@ -44,7 +44,7 @@ enum MeetingNotesExporter {
             let written = try export(session: session, to: folder, includeAudio: integ.exportIncludeAudio)
             return "export: wrote " + written.map(\.lastPathComponent).joined(separator: ", ")
         } catch {
-            logger.error("export failed: \(error.localizedDescription, privacy: .public)")
+            logger.error("export failed: \(error.localizedDescription, privacy: .private)")
             return "export failed: \(error.localizedDescription)"
         }
     }

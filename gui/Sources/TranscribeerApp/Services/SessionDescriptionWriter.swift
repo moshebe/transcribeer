@@ -31,7 +31,7 @@ enum SessionDescriptionWriter {
             try Task.checkCancellation()
             if error is CancellationError { throw error }
             logger.warning(
-                "description generation failed: \(error.localizedDescription, privacy: .public)",
+                "description generation failed: \(error.localizedDescription, privacy: .private)",
             )
             return nil
         }

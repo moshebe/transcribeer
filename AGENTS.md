@@ -197,7 +197,7 @@ signing step never leaves the bundle reported as up to date.
 - Don't widen access (`internal` → `public`) in gui code — it's a single executable target
 - Don't spawn unstructured `Task { }` when `async let` or `.task { }` fits
 - Don't log raw API keys, transcripts, or session contents — use path references
-- Don't log meeting or window titles, participant names or tool error text as `privacy: .public`: use `.private` or log only the length (`PrivateLogTests` checks it)
+- Don't log meeting or window titles, participant names or tool error text as `privacy: .public`: use `.private` or log only the length. Error text from a tool, a server or an export is private too; `PrivateLogTests` checks both and lists the files where a public error is safe
 - Don't reach across layers: `Views/` calls `Services/`, `Services/` own I/O. Models are passive.
 - Don't force-unwrap to silence optionals — swiftlint will fail the build
 - Don't reintroduce `SCStream` / ScreenCaptureKit for audio capture — the capture layer uses Core Audio process taps exclusively
