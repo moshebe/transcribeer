@@ -157,12 +157,12 @@ private struct TranscriptRow: View {
         .animation(.easeInOut(duration: 0.15), value: isActive)
     }
 
-    /// "Speaker: text" as one paragraph. The isolates keep a speaker name in
-    /// the other script from changing the order of the words next to it. A
-    /// name in the same script needs none, and copied text stays clean.
+    /// "Speaker: text" as one paragraph, see `ParagraphDirectionMarks.speakerPrefix`.
     private var speech: AttributedString {
-        let isOtherScript = TextDirection.startsRightToLeft(line.speaker) != isRTL
-        var speaker = AttributedString(isOtherScript ? "\u{2068}\(line.speaker)\u{2069}: " : "\(line.speaker): ")
+        let direction: LayoutDirection = isRTL ? .rightToLeft : .leftToRight
+        var speaker = AttributedString(
+            ParagraphDirectionMarks.speakerPrefix(line.speaker, text: line.text, direction: direction),
+        )
         speaker.font = .system(size: PageStyle.textSize, weight: .semibold)
         speaker.foregroundColor = speakerColor(for: line.speaker)
         return speaker
