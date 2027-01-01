@@ -177,8 +177,9 @@ enum SubscriptionCLIRunner {
 
     // MARK: - Status command
 
-    /// Longest time a status command may take.
-    static let captureTimeout: TimeInterval = 10
+    /// Longest time a status command may take. On a busy Mac a tool can need
+    /// more than 10 seconds to start, and a stopped check reads as "not signed in".
+    static let captureTimeout: TimeInterval = 30
 
     /// Run a short command (a status check) and return what it printed.
     /// Both are empty when the command cannot start.

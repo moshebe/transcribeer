@@ -108,8 +108,8 @@ struct SessionTagStorageTests {
             name: "פגישה",
         )
         #expect(SessionTrash.movedMessage([one]) == "\u{201C}פגישה\u{201D} moved to Trash")
-        #expect(SessionTrash.movedMessage([one, one]) == "2 sessions moved to Trash")
-        #expect(SessionTrash.restoredMessage(restored: 1, failed: []) == "Session restored.")
+        #expect(SessionTrash.movedMessage([one, one]) == "2 meetings moved to Trash")
+        #expect(SessionTrash.restoredMessage(restored: 1, failed: []) == "Meeting restored.")
         #expect(SessionTrash.restoredMessage(restored: 0, failed: ["A"]).contains("A"))
     }
 }

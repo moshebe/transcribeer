@@ -55,13 +55,13 @@ enum SessionTrash {
     /// Toast text for sessions just moved to the Trash.
     static func movedMessage(_ items: [TrashedSession]) -> String {
         if items.count == 1, let item = items.first { return "\u{201C}\(item.name)\u{201D} moved to Trash" }
-        return "\(items.count) sessions moved to Trash"
+        return "\(items.count) meetings moved to Trash"
     }
 
     /// Toast text after Undo.
     static func restoredMessage(restored: Int, failed: [String]) -> String {
         guard !failed.isEmpty else {
-            return restored == 1 ? "Session restored." : "\(restored) sessions restored."
+            return restored == 1 ? "Meeting restored." : "\(restored) meetings restored."
         }
         return "Restore failed for \(failed.joined(separator: ", ")). Look in the Trash."
     }

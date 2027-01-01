@@ -4,9 +4,8 @@ import SwiftUI
 
 /// Rules for the History window's status toast.
 enum StatusToastPolicy {
-    /// Steps that the page, the sidebar row and the queue show as well.
+    /// The page, the sidebar row and the queue show this as well.
     static let queued = "Queued…"
-    static let summarizing = "Summarizing…"
 
     /// A meeting name does not count: "Error review: Summary done." is no error.
     static func isError(_ text: String) -> Bool {
@@ -14,6 +13,14 @@ enum StatusToastPolicy {
             .replacingOccurrences(of: "\u{2068}[^\u{2069}]*\u{2069}", with: "", options: .regularExpression)
             .lowercased()
         return lower.contains("failed") || lower.contains("error")
+    }
+
+    /// A step that waits or runs: a check mark would say that it is done.
+    static func isRunning(_ text: String) -> Bool { text.hasSuffix("…") }
+
+    static func symbol(for text: String) -> String {
+        if isError(text) { return "exclamationmark.triangle.fill" }
+        return isRunning(text) ? "clock" : "checkmark.circle.fill"
     }
 
     /// `text` with the name of the meeting it is about, for a job that ended
@@ -38,7 +45,7 @@ enum StatusToastPolicy {
     /// clear, and a text that ends in "…" is a running step a later text replaces.
     /// A step shown elsewhere clears too, so it does not stay on another page.
     static func clearDelay(for text: String) -> Duration? {
-        if text == queued || text == summarizing { return .seconds(3) }
+        if text == queued { return .seconds(3) }
         guard !text.isEmpty, !text.hasSuffix("…") else { return nil }
         return .seconds(isError(text) ? 6 : 3)
     }
@@ -63,9 +70,10 @@ struct SessionStatusToast: View {
 
     private var pill: some View {
         let isError = StatusToastPolicy.isError(statusText)
+        let isRunning = StatusToastPolicy.isRunning(statusText)
         return HStack(spacing: 8) {
-            Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(isError ? .red : .green)
+            Image(systemName: StatusToastPolicy.symbol(for: statusText))
+                .foregroundStyle(isError ? Color.red : isRunning ? .secondary : .green)
                 .accessibilityHidden(true)
             Text(statusText)
                 .font(.system(size: 12))

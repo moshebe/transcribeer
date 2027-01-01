@@ -39,7 +39,7 @@ struct MultiSelectionPanel: View {
                     .font(.system(size: 32))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                Text("\(count) Sessions Selected")
+                Text("\(count) Meetings Selected")
                     .font(.title2.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Text("Add or remove a tag for all of them. Press Delete to move them to the Trash.")

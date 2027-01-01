@@ -32,8 +32,8 @@ struct SessionDeletionFilterTests {
 
     @Test("Skipped message", arguments: [
         (0, nil),
-        (1, "1 session in use was not deleted."),
-        (3, "3 sessions in use were not deleted."),
+        (1, "1 meeting in use was not deleted."),
+        (3, "3 meetings in use were not deleted."),
     ] as [(Int, String?)])
     func skippedMessage(count: Int, expected: String?) {
         #expect(SessionDeletionFilter.skippedMessage(count: count) == expected)
@@ -102,9 +102,9 @@ struct SessionInUseTests {
 
 struct SessionDeletionConfirmTextTests {
     @Test(arguments: [
-        ([], "Delete session?"),
+        ([], "Delete meeting?"),
         (["Standup"], "Delete \"Standup\"?"),
-        (["A", "B", "C"], "Delete 3 sessions?"),
+        (["A", "B", "C"], "Delete 3 meetings?"),
     ] as [([String], String)])
     func title(names: [String], expected: String) {
         #expect(SessionDeletionFilter.confirmTitle(names: names) == expected)
@@ -113,8 +113,8 @@ struct SessionDeletionConfirmTextTests {
     @Test func messageUsesOneTermForOneAndMany() {
         let one = SessionDeletionFilter.confirmMessage(count: 1)
         let many = SessionDeletionFilter.confirmMessage(count: 2)
-        #expect(one.hasPrefix("The session folder"))
-        #expect(many.hasPrefix("The 2 session folders"))
+        #expect(one.hasPrefix("The meeting folder"))
+        #expect(many.hasPrefix("The 2 meeting folders"))
         #expect(one.hasSuffix("moved to the Trash."))
         #expect(many.hasSuffix("moved to the Trash."))
     }

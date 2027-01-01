@@ -12,7 +12,7 @@ extension SessionDetailView {
     var summaryEditButton: some View {
         if !detail.summary.isEmpty {
             Button {
-                startSummaryEdit(at: nil)
+                startSummaryEdit(at: 0)
             } label: {
                 Label("Edit", systemImage: "pencil")
             }

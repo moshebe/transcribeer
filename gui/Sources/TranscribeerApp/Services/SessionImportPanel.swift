@@ -18,7 +18,7 @@ enum SessionImportPanel {
     static func run(sessionsDir: String) -> Outcome? {
         let panel = NSOpenPanel()
         panel.title = "Import audio file(s)"
-        panel.message = "Select one or more audio recordings to import as sessions."
+        panel.message = "Select one or more audio recordings to import as meetings."
         panel.prompt = "Import"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false

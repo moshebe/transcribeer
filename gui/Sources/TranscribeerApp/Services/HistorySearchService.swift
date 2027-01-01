@@ -188,8 +188,11 @@ actor HistorySearchService {
             let head = String(text.prefix(limits.before + limits.after))
             return HistorySearchSnippet(prefix: head, match: "", suffix: "")
         }
-        let start = text.index(range.lowerBound, offsetBy: -limits.before, limitedBy: text.startIndex)
-            ?? text.startIndex
+        let start = Self.wordStart(
+            text.index(range.lowerBound, offsetBy: -limits.before, limitedBy: text.startIndex) ?? text.startIndex,
+            in: text,
+            before: range.lowerBound,
+        )
         let end = text.index(range.upperBound, offsetBy: limits.after, limitedBy: text.endIndex)
             ?? text.endIndex
         let before = String(text[start..<range.lowerBound])
@@ -200,6 +203,12 @@ actor HistorySearchService {
             match: String(text[range]),
             suffix: String(text[range.upperBound..<end]) + trailing,
         )
+    }
+
+    /// `index`, or the start of the next word when it is inside a word.
+    private static func wordStart(_ index: String.Index, in text: String, before end: String.Index) -> String.Index {
+        guard index > text.startIndex, !text[text.index(before: index)].isWhitespace else { return index }
+        return text[index..<end].firstIndex(where: \.isWhitespace) ?? index
     }
 
     /// Removes list/heading markers so a summary snippet reads as prose.
