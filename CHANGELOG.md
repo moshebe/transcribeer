@@ -7,6 +7,9 @@ All notable changes are documented here.
 New:
 - Opening the app from Spotlight, Finder or the Dock shows the main window, also when the app already runs. The "open app" hotkey does the same. A start at login stays in the menu bar.
 
+Changed:
+- New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
+
 ## 0.5.0 - 2027-01-01
 
 New:

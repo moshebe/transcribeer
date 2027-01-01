@@ -1,49 +1,42 @@
-<div align="center">
-  <img src="assets/logo-readme.png" width="120" alt="Transcribeer logo"/>
-  <h1>Transcribeer 🍺</h1>
-  <p><strong>Local-first meeting transcription and summarization for macOS</strong></p>
-  <p>
-    <img src="https://img.shields.io/badge/macOS-15%2B-blue?logo=apple" alt="macOS 15+"/>
-    <img src="https://img.shields.io/badge/Apple_Silicon-arm64-green" alt="Apple Silicon"/>
-    <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"/>
-  </p>
-</div>
+<p align="center">
+  <img src="assets/banner.png" alt="Transcribeer. Record a call. Read it, search it, ask it. On your Mac."/>
+</p>
 
----
+<p align="center">
+  <a href="https://github.com/moshebe/transcribeer/releases/latest"><img src="https://img.shields.io/github/v/release/moshebe/transcribeer?color=F0921E&label=release" alt="Latest release"/></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B-0A2A40?logo=apple" alt="macOS 15 or later"/>
+  <img src="https://img.shields.io/badge/Apple_Silicon-arm64-0A2A40" alt="Apple Silicon"/>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1F7A93" alt="MIT License"/></a>
+</p>
 
-Transcribeer captures both sides of any call, transcribes with speaker labels, and optionally summarizes with an LLM — all running locally on your Mac. No cloud required. Zero Python dependencies.
+Transcribeer records both sides of a call, writes down who said what, and summarizes it. It is a native Mac app. Recording and transcription run on your Mac by default, and you choose what, if anything, goes to a cloud service.
 
-## Features
+```bash
+brew install --cask moshebe/pkg/transcribeer
+```
 
-- **Dual-source audio capture** — records microphone and system audio separately via Core Audio process tap + AVAudioEngine, then mixes to a single timeline
-- **On-device transcription** — [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, Apple Silicon optimized), Hebrew and multilingual
-- **TinyASR** — a second on-device backend ([tinyasr](https://github.com/dkaraush/tinyasr)): 35 MB models for Hebrew and English, an hour of audio in less than a minute on the CPU (`[transcription] backend = "tinyasr"`). It labels your microphone and the other side of the call, with no further speaker separation
-- **Other transcription backends** — Apple SpeechAnalyzer (macOS 26 or later), or cloud transcription with OpenAI or Gemini (`[transcription] backend`). Each needs its own credential; see [API Keys](#api-keys)
-- **Speaker diarization** — who said what, via [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device)
-- **LLM summarization** — Ollama (local), OpenAI, Anthropic, or Gemini (via Google Cloud ADC)
-- **Summaries on your subscription** — use a Claude, ChatGPT or Cursor subscription through the Claude Code, Codex or Cursor Agent command-line tool: no API key and no cost for each summary
-- **Transcription on your Google plan** — `[transcription] backend = "gemini_subscription"` sends the audio to Gemini through the Antigravity CLI (`agy`), signed in with your Google account: no API key and no cost for each request. It counts against the plan's weekly Gemini limit, which a few hours of audio can use up; **Settings → Transcription** shows what remains
-- **Streaming summaries** — live markdown preview as the LLM generates output
-- **Custom summary profiles** — swap in a different prompt per session without touching config
-- **Native SwiftUI menubar app** — start/stop recording from the menu bar, session browser, settings UI
-- **Obsidian plugin** — auto-imports sessions into your vault as notes
-- **AI assistants (MCP)** — a read-only MCP server lets Claude Desktop, Claude Code or Cursor answer questions about your meetings
+Needs macOS 15 (Sequoia) or later and Apple Silicon. Then see [First Run](#first-run), or [other ways to install](#install).
 
-## Tech Stack
+## What you get
 
-| Layer | Technology |
-|-------|-----------|
-| Audio capture | Core Audio process tap + AVAudioEngine (Swift) |
-| Transcription | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (CoreML, on-device), [tinyasr](https://github.com/dkaraush/tinyasr) (Rust, on-device, Apache-2.0) |
-| Diarization | [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote, on-device) |
-| Summarization | [Ollama](https://ollama.ai) (local), [OpenAI](https://openai.com), [Anthropic](https://anthropic.com), [Gemini](https://cloud.google.com/vertex-ai) |
-| GUI | Native SwiftUI menubar app |
-| Credentials | macOS Keychain (API keys stored securely per-service) |
+**Record without a bot in the call.** The app records your microphone and the sound of your Mac as two tracks. It can start by itself when a meeting begins in Zoom, Teams, Slack, FaceTime and [other apps](#meeting-detection).
 
-## Requirements
+**Transcripts in Hebrew, English and more.** Each line has a time and a speaker. Click a time to hear that moment.
 
-- macOS 15 (Sequoia) or later
-- Apple Silicon (arm64)
+**Summaries your way.** Use a local model, your own API key, or the Claude, ChatGPT or Cursor subscription you already have. Write your own [summary profiles](#summary-profiles), for example one for interviews.
+
+**Your meetings as plain files.** Every session is a folder with audio, text and Markdown. Send it to [Obsidian](#obsidian-plugin), or let an [AI assistant](#ai-assistants-mcp) search it.
+
+## What leaves your Mac
+
+| Step | Stays on your Mac | Goes to a service you choose |
+|------|-------------------|------------------------------|
+| Recording | Always | Never |
+| Transcription | WhisperKit (default), TinyASR, Apple SpeechAnalyzer | OpenAI, Gemini, or Gemini on a Google plan: the audio |
+| Speaker labels | SpeakerKit | – |
+| Summary | Ollama (default) | OpenAI, Anthropic, Gemini, or a Claude, ChatGPT or Cursor subscription: the transcript, and the title, people and notes of the session |
+
+API keys stay in the macOS Keychain. An AI assistant that you connect through MCP can read all your sessions, and it can send what it reads to its own provider.
 
 ## Install
 
@@ -243,6 +236,18 @@ Tools:
 | `search_meetings` | Case-insensitive search in titles, summaries and transcripts. Returns short snippets with timestamps. |
 
 The server reads the app's sessions folder: `[paths] sessions_dir` in `~/.transcribeer/config.toml`, else `~/.transcribeer/sessions`. To use another folder, pass `--sessions-dir <folder>` or set `TRANSCRIBEER_SESSIONS_DIR`. Logs go to stderr. Run `transcribeer-mcp --help` for details.
+
+## How it is built
+
+| Part | Technology |
+|-------|-----------|
+| App | Native SwiftUI |
+| Audio capture | Core Audio process tap and AVAudioEngine, one track for each side |
+| Transcription | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) (Core ML); [TinyASR](https://github.com/dkaraush/tinyasr) (Rust, 35 MB models for Hebrew and English, an hour of audio in less than a minute on the CPU); Apple SpeechAnalyzer (macOS 26 or later) |
+| Speaker labels | [SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (Pyannote) |
+| Local summaries | [Ollama](https://ollama.ai) |
+
+TinyASR labels your microphone and the other side of the call, with no further speaker separation. Transcription on a Google plan (`gemini_subscription`) counts against the plan's weekly Gemini limit, which a few hours of audio can use up. **Settings → Transcription** shows what remains.
 
 ## Building from Source
 
