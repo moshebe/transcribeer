@@ -83,6 +83,9 @@ struct SessionDetail {
 
     /// The transcript as it is shown, copied and exported: with the speaker names.
     var namedTranscript: String { speakerNames.apply(to: transcript) }
+    /// When the user last edited the summary by hand; `nil` for a summary as
+    /// the AI wrote it.
+    var summaryEditedAt: Date?
 }
 
 // MARK: - Session Manager
@@ -195,6 +198,7 @@ enum SessionManager {
             speakerNames: SpeakerNames(meta: meta),
             people: people(in: meta),
             speakerFixUnavailable: speakerFixPlan(dir, otherLabel: otherLabel).failureValue,
+            summaryEditedAt: summaryEditedAt(in: meta),
         )
     }
 

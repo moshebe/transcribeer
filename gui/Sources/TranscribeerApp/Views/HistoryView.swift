@@ -19,6 +19,7 @@ struct HistoryView: View {
     @State private var rows = HistoryRows()
     @State private var selectedSessionIDs: Set<String> = []
     @State private var detail: SessionDetail?
+    @State private var summaryEditGate = SummaryEditGate()
     @State private var searchText = ""
     /// Content matches for `contentHitsQuery`. Title matches need no search
     /// and show at once; these arrive after the debounce and the index scan.
@@ -148,6 +149,7 @@ struct HistoryView: View {
             tagRules = TagRulesStore.load()
             refresh()
         }
+        .editedSummaryConfirmation($summaryEditGate.pending) { summarize(session: $0, request: $1, replacesEdit: true) }
     }
 
     /// Select the session another part of the app asked for (menu bar item,
@@ -491,6 +493,14 @@ struct HistoryView: View {
                     if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
                 },
                 onFixSpeakers: { pendingSpeakerFix = .make(session, config: config) },
+                onSaveSummary: SummaryEditGate.save(with: runner),
+                onFinishSummaryEdit: { folder, changed in
+                    guard changed else { return }
+                    runner.finishSummaryEdit(session: folder, config: config)
+                    rows.touch()
+                    if selectedSessionID == folder.path { loadDetail(sessionID: folder.path) }
+                },
+                onSummaryEditing: { summaryEditGate.editingSession = $0 }
             )
         } else if selectedSessionIDs.count > 1 {
             let selected = sessions.filter { selectedSessionIDs.contains($0.id) }
@@ -742,7 +752,11 @@ struct HistoryView: View {
         }
     }
 
-    private func summarize(session: Session, request: SessionDetailView.SummaryRequest) {
+    private func summarize(session: Session, request: SessionDetailView.SummaryRequest, replacesEdit: Bool = false) {
+        if let blocked = summaryEditGate.block(session, request, replacesEdit: replacesEdit) {
+            statusText = blocked
+            return
+        }
         statusText = runner.isProcessingActive ? "Queued…" : "Summarizing…"
         let target = session.path
         let overrides = PipelineRunner.SummarizeOverrides(
@@ -758,7 +772,7 @@ struct HistoryView: View {
                 profile: request.profile,
                 overrides: overrides
             )
-            statusText = StatusToastPolicy.text(for: result, stage: .summarization)
+            statusText = SummaryEditGate.statusText(for: result, replacesEdit: replacesEdit)
             reloadRows([target])
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
