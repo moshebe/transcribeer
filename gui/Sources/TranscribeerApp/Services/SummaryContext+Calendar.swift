@@ -36,10 +36,10 @@ extension SummaryContext {
 
     static func calendarSection(_ calendar: EventContext) -> String? {
         var lines: [String] = []
-        let title = withoutEmails(calendar.title).trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = oneLine(calendar.title)
         if !title.isEmpty { lines.append("Event title: \(title)") }
 
-        let invited = calendar.invited.prefix(maxInvited).map(withoutEmails).filter { !$0.isEmpty }
+        let invited = calendar.invited.prefix(maxInvited).map(oneLine).filter { !$0.isEmpty }
         if !invited.isEmpty {
             lines.append(
                 "Invited (the invitation does not prove who joined; use these spellings for names "
@@ -70,6 +70,12 @@ extension SummaryContext {
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count > maxAgendaLength else { return text }
         return String(text.prefix(maxAgendaLength)) + "…"
+    }
+
+    /// A title or a name on one line. Other people write them, and a line
+    /// break could start text that looks like an instruction of the app.
+    private static func oneLine(_ text: String) -> String {
+        withoutEmails(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private static func withoutEmails(_ text: String) -> String {

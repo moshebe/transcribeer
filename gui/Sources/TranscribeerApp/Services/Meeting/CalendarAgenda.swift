@@ -73,6 +73,9 @@ enum CalendarAgenda {
         "join by sip", "join by h.323", "join with a video conferencing device", "or call in",
         "invitation from google calendar", "you are receiving this email", "forwarding this invitation",
         "reply for ", "view all guest info", "invitation from", "to stop receiving",
+        // Hebrew invitations.
+        "קוד גישה", "קוד סודי", "סיסמה:", "מזהה פגישה", "מזהה הפגישה", "הצטרפות לפגישה", "הצטרפות באמצעות",
+        "להצטרפות לפגישה", "מספרי טלפון נוספים",
     ]
 
     private static let urlPattern = #"(?i)\b(?:https?://|www\.|[a-z0-9-]+\.(?:zoom\.us|webex\.com)/)\S+"#

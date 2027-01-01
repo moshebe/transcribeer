@@ -53,6 +53,12 @@ struct CalendarAgendaTests {
         #expect(CalendarAgenda.clean(raw) == "סדר יום:\n- תקציב\n- גיוס עובדים")
     }
 
+    @Test("Hebrew conference lines and passcodes are removed")
+    func hebrewConference() {
+        let raw = "סקירת התקציב\nהצטרפות באמצעות Google Meet\nמזהה פגישה: 123 456\nקוד גישה: 9988\nסיסמה: abc12"
+        #expect(CalendarAgenda.clean(raw) == "סקירת התקציב")
+    }
+
     @Test("HTML entities are decoded and tags removed")
     func html() {
         #expect(CalendarAgenda.clean("<b>R&amp;D</b>&nbsp;sync <a href=\"x\">notes</a>") == "R&D sync notes")
