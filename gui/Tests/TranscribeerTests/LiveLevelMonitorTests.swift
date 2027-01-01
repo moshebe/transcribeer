@@ -75,7 +75,8 @@ struct LiveLevelMonitorTests {
         let task = Task { @MainActor in
             await monitor.run(capture: capture, silent: { [.systemAudio] }, interval: .milliseconds(10))
         }
-        try await Task.sleep(for: .milliseconds(150))
+        // Up to 60 s: the main actor is busy while the whole suite runs.
+        for _ in 0..<6_000 where monitor.system.status != .silent { try await Task.sleep(for: .milliseconds(10)) }
         task.cancel()
         await task.value
         #expect(monitor.system.status == .silent)

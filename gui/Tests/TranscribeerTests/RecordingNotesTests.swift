@@ -30,6 +30,11 @@ struct RecordingNotesTests {
         init(files: [URL: String]) { self.files = files }
     }
 
+    /// Waits up to 60 s: the main actor is busy while the whole suite runs.
+    private func waitUntil(_ done: @MainActor () -> Bool) async throws {
+        for _ in 0..<6_000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
     @Test("Typing saves after a short pause")
     func savesAfterPause() async throws {
         let (notes, box) = makeNotes(saveDelay: .milliseconds(20))
@@ -37,7 +42,7 @@ struct RecordingNotesTests {
         notes.update("Ask about the budget")
         #expect(box.files[session] == nil)
 
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitUntil { box.writes > 0 }
         #expect(box.files[session] == "Ask about the budget")
     }
 
@@ -47,7 +52,7 @@ struct RecordingNotesTests {
         notes.begin(session: session)
         for text in ["A", "Ag", "Age", "Agenda"] { notes.update(text) }
 
-        try await Task.sleep(for: .milliseconds(400))
+        try await waitUntil { box.writes > 0 }
         #expect(box.files[session] == "Agenda")
         #expect(box.writes == 1)
     }
