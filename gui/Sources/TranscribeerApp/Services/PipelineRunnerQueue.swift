@@ -18,8 +18,11 @@ struct QueuedSession: Identifiable {
         case summarize(profile: String?, overrides: PipelineRunner.SummarizeOverrides)
         /// Label the speakers of the transcript again on this Mac ("Fix Speakers").
         case fixSpeakers
+        /// Separation left from before a quit (`PendingSpeakerSeparation`),
+        /// then the planned summary when `summarize`.
+        case separateSpeakers(summarize: Bool)
 
-        enum Kind { case recording, transcribe, summarize, fixSpeakers }
+        enum Kind { case recording, transcribe, summarize, fixSpeakers, separateSpeakers }
 
         var kind: Kind {
             switch self {
@@ -27,6 +30,7 @@ struct QueuedSession: Identifiable {
             case .transcribe: .transcribe
             case .summarize: .summarize
             case .fixSpeakers: .fixSpeakers
+            case .separateSpeakers: .separateSpeakers
             }
         }
 
@@ -220,6 +224,7 @@ extension PipelineRunner {
         )
         for job in wanting {
             job.blockReason = decision.blocked[job.id]
+            job.showSpeakerWait()
         }
         for id in decision.granted {
             guard let job = jobs.first(where: { $0.id == id }) else { continue }
@@ -272,6 +277,8 @@ extension PipelineRunner {
             return await runSummarizeJob(job, profile: profile, overrides: overrides)
         case .fixSpeakers:
             return await runFixSpeakersJob(job)
+        case .separateSpeakers(let summarize):
+            return await runSeparateSpeakersJob(job, summarize: summarize)
         }
     }
 

@@ -153,6 +153,14 @@ final class PipelineRunner {
     /// Sessions whose speakers were fixed after their summary was made:
     /// the detail offers "Summarize Again…". See `PipelineRunner+Speakers.swift`.
     var summaryOutdatedSessions: Set<String> = []
+    /// Local speaker separation for "Fix Speakers" and the separation after
+    /// a transcription. Only tests change it.
+    @ObservationIgnored var speakerDiarize: DualSourceTranscriber.Diarizer = { url, count in
+        try await DiarizationService.diarize(audioURL: url, numSpeakers: count)
+    }
+    /// Changes when a transcript is saved before its speakers are separated.
+    /// See `PipelineRunner+Separation.swift`.
+    var savedTranscript = SavedTranscript()
     @ObservationIgnored var nextJobOrder = 0
     @ObservationIgnored var isScheduleRequested = false
     /// Phase of the processing queue. Mirrored into `state` whenever no
@@ -401,7 +409,13 @@ final class PipelineRunner {
         let config = job.item.config
         let logger = SessionLogger(logPath: session.appendingPathComponent("run.log"))
 
-        guard await performTranscription(job, logger: logger) else { return }
+        guard await performTranscription(job, summarize: summarize, logger: logger) else { return }
+
+        // The transcript is saved; a stop here keeps it and skips the summary.
+        if let pending = job.pendingSeparation, await !separateSpeakers(job, pending: pending) {
+            await finishSession(session, config: config, outcome: .transcriptReady, job: job)
+            return
+        }
 
         guard summarize else {
             await finishSession(session, config: config, outcome: .transcriptReady, job: job)
@@ -411,6 +425,8 @@ final class PipelineRunner {
         await advance(job, to: .summary)
         // Summarize (LLM) — failure here is non-fatal
         let outcome = await performSummarization(job, logger: logger)
+        // The planned summary is done, failed or stopped: nothing is left for the next start.
+        PendingSpeakerSeparation.remove(from: session)
         await finishSession(session, config: config, outcome: outcome, job: job)
     }
 
@@ -496,7 +512,7 @@ final class PipelineRunner {
         NotificationManager.notifyError(userFacing)
     }
 
-    private func performTranscription(_ job: ProcessingJob, logger: SessionLogger) async -> Bool {
+    private func performTranscription(_ job: ProcessingJob, summarize: Bool, logger: SessionLogger) async -> Bool {
         let session = job.session
         let config = job.item.config
         job.isTranscribing = true
@@ -510,13 +526,15 @@ final class PipelineRunner {
                 config: config,
                 run: job.transcription,
             )
-            try commitTranscript(
+            job.pendingSeparation = try commitTranscript(
                 result.text,
                 segments: result.segments,
                 session: session,
                 config: config,
                 startedAt: startedAt,
                 detectedLanguage: job.transcription.detectedLanguage,
+                summarize: summarize,
+                promptProfile: job.item.promptProfile,
             )
             logger.log("transcription done")
             return true
@@ -541,7 +559,7 @@ final class PipelineRunner {
     /// Summarize the transcript. Never throws: the transcript is what
     /// matters. Returns `.summaryFailed` only for a real failure; a
     /// cancelled summary is `.transcriptReady`.
-    private func performSummarization(_ job: ProcessingJob, logger: SessionLogger) async -> CompletionOutcome {
+    func performSummarization(_ job: ProcessingJob, logger: SessionLogger) async -> CompletionOutcome {
         let session = job.session
         let config = job.item.config
         let profile = job.item.promptProfile
@@ -579,8 +597,12 @@ final class PipelineRunner {
             return .summaryFailed
         }
     }
+}
 
-    private func finishSession(
+// MARK: - Finish
+
+extension PipelineRunner {
+    func finishSession(
         _ session: URL,
         config: AppConfig,
         outcome: CompletionOutcome,

@@ -66,6 +66,69 @@ struct SpeakerPicturesTests {
         }
     }
 
+    @Test("Render the separation after a saved transcript: the status line and the summary tab")
+    func renderSeparation() async throws {
+        let folder = try #require(Self.folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        let english = """
+        [00:00 -> 00:06] You: Let's look at the plan for the new office.
+        [00:06 -> 00:14] You: I have the floor plans here. The second floor has room for twelve desks.
+        [00:19 -> 00:25] Them: From the remote side: please add a screen in that room.
+        """
+        let hebrew = """
+        [00:00 -> 00:06] You: בואו נעבור על התוכנית למשרד החדש.
+        [00:06 -> 00:14] You: יש לי כאן את תוכניות הקומה. בקומה השנייה יש מקום לשנים עשר שולחנות.
+        [00:19 -> 00:25] Them: מהצד המרוחק: בבקשה להוסיף מסך בחדר הזה.
+        """
+        for isHebrew in [false, true] {
+            let lines = TranscriptParser.parse(isHebrew ? hebrew : english)
+            for dark in [false, true] {
+                let suffix = "\(dark ? "dark" : "light")-\(isHebrew ? "he" : "en")"
+                for running in [false, true] {
+                    let name = running ? "separating" : "separation-waits"
+                    try await render(separationPage(lines, running: running), dark, folder, "\(name)-\(suffix)")
+                }
+            }
+        }
+        for dark in [false, true] {
+            try await render(summaryWaits(), dark, folder, "summary-after-speakers-\(dark ? "dark" : "light")")
+        }
+    }
+
+    /// The transcript tab status over the saved transcript, while the
+    /// separation of a recording job waits for the recording or runs.
+    private func separationPage(_ lines: [TranscriptLine], running: Bool) -> AnyView {
+        let runner = PipelineRunner()
+        let session = URL(fileURLWithPath: "/tmp/picture-session")
+        let item = QueuedSession(session: session, config: AppConfig(), job: .recording(summarize: true))
+        let job = ProcessingJob(item: item, order: 1)
+        job.stage = .separation
+        job.phase = running ? .running : .betweenStages
+        job.transcription.speakerStage = running ? .running : .waitingForRecording
+        runner.jobs = [job]
+        return AnyView(
+            VStack(alignment: .trailing, spacing: 8) {
+                FixSpeakersStatus(runner: runner, session: session)
+                    .padding(.horizontal, 20)
+                transcript(lines, names: SpeakerNames())
+            }
+            .padding(.top, 10)
+            .frame(width: 760),
+        )
+    }
+
+    /// The summary tab while the summary waits for the speakers.
+    private func summaryWaits() -> AnyView {
+        let message = SessionDetailLogic.message(.init(stage: .summarization, work: .speakersFirst, canRun: false))
+        return AnyView(
+            PanelMessage(title: message.title, detail: message.detail) {
+                ProgressView().controlSize(.small)
+            }
+            .frame(width: 760, height: 260),
+        )
+    }
+
     private func transcript(_ lines: [TranscriptLine], names: SpeakerNames) -> AnyView {
         AnyView(
             TranscriptView(

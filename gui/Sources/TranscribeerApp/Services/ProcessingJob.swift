@@ -10,6 +10,8 @@ final class ProcessingJob: Identifiable {
         case summary
         /// "Fix Speakers": speaker separation on this Mac.
         case speakers
+        /// Speaker separation after a transcript was saved, on this Mac.
+        case separation
     }
 
     enum Phase: Equatable {
@@ -40,8 +42,11 @@ final class ProcessingJob: Identifiable {
     var isTranscribing = false
     /// True while the summary streams for this job.
     var isSummarizing = false
-    /// True while this job labels the speakers again ("Fix Speakers").
+    /// True while this job labels the speakers again ("Fix Speakers"), or
+    /// separates them after the transcript was saved.
     var isFixingSpeakers = false
+    /// Separation left after the transcript of this job was saved.
+    var pendingSeparation: PendingSpeakerSeparation?
     /// Why a waiting job does not start yet; `nil` while it runs.
     var blockReason: LaneScheduler.BlockReason?
 
@@ -56,6 +61,7 @@ final class ProcessingJob: Identifiable {
         stage = switch item.job.kind {
         case .summarize: .summary
         case .fixSpeakers: .speakers
+        case .separateSpeakers: .separation
         case .recording, .transcribe: .transcription
         }
     }
@@ -67,8 +73,23 @@ final class ProcessingJob: Identifiable {
         switch stage {
         case .transcription: .transcription(transcriptionBackend)
         case .summary: .summary(summaryBackend)
-        case .speakers: .local
+        case .speakers, .separation: .local
         }
+    }
+
+    /// A summary follows in this job.
+    var plansSummary: Bool {
+        switch item.job {
+        case let .recording(summarize), let .separateSpeakers(summarize): summarize
+        case .transcribe, .summarize, .fixSpeakers: false
+        }
+    }
+
+    /// While the speaker separation waits for its place, show why: the
+    /// recording, or other work on this Mac.
+    func showSpeakerWait() {
+        guard stage == .separation, phase != .running else { return }
+        transcription.speakerStage = blockReason == .recording ? .waitingForRecording : .waitingForTurn
     }
 
     var transcriptionBackend: TranscriptionBackend {

@@ -78,7 +78,7 @@ extension PipelineRunner {
                 config: cfg,
                 run: job.transcription,
             )
-            try commitTranscript(
+            let pending = try commitTranscript(
                 result.text,
                 segments: result.segments,
                 session: session,
@@ -86,6 +86,11 @@ extension PipelineRunner {
                 startedAt: startedAt,
                 detectedLanguage: job.transcription.detectedLanguage,
             )
+            job.isTranscribing = false
+            // The new transcript is saved: a stop or a failure of the separation keeps it.
+            if let pending {
+                _ = await separateSpeakers(job, pending: pending)
+            }
             if let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
                 appendSessionLog(session, line)
             }
