@@ -117,6 +117,9 @@ struct AppConfig: Equatable {
 
     var retention = RetentionSettings()
 
+    /// The optional monthly limit on paid runs (`Config+Usage.swift`).
+    var usage = UsageSettings()
+
     var expandedSessionsDir: String {
         (sessionsDir as NSString).expandingTildeInPath
     }
@@ -148,6 +151,7 @@ struct TOMLFile: Decodable {
     var audio: AudioSection?
     var integrations: IntegrationsSection?
     var retention: RetentionSection?
+    var usage: UsageSection?
 }
 
 struct PipelineSection: Decodable {
@@ -300,6 +304,7 @@ enum ConfigManager {
         if let audio = toml.audio { applyAudio(audio, to: &cfg) }
         if let integrations = toml.integrations { applyIntegrations(integrations, to: &cfg) }
         if let retention = toml.retention { applyRetention(retention, to: &cfg) }
+        if let usage = toml.usage { applyUsage(usage, to: &cfg) }
         return cfg
     }
 
@@ -414,6 +419,17 @@ enum ConfigManager {
         cfg.retention.deleteTranscript = s.delete_transcript ?? cfg.retention.deleteTranscript
     }
 
+    /// The `[retention]` lines of config.toml.
+    private static func retentionTOML(_ cfg: AppConfig) -> String {
+        """
+        [retention]
+        enabled = \(cfg.retention.enabled)
+        days = \(cfg.retention.days)
+        delete_audio = \(cfg.retention.deleteAudio)
+        delete_transcript = \(cfg.retention.deleteTranscript)
+        """
+    }
+
     /// Path of the copy that `load` keeps when config.toml does not parse.
     static func backupPath(for path: URL) -> URL {
         path.appendingPathExtension("bak")
@@ -508,11 +524,9 @@ enum ConfigManager {
         export_include_audio = \(cfg.integrations.exportIncludeAudio)
         agent_index = \(cfg.integrations.agentIndexEnabled)
 
-        [retention]
-        enabled = \(cfg.retention.enabled)
-        days = \(cfg.retention.days)
-        delete_audio = \(cfg.retention.deleteAudio)
-        delete_transcript = \(cfg.retention.deleteTranscript)
+        \(retentionTOML(cfg))
+
+        \(usageTOML(cfg))
         """
         try? lines.write(to: path, atomically: true, encoding: .utf8)
     }

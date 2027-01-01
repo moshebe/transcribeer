@@ -11,6 +11,10 @@ New:
 - "Export Summary as PDF…" and "Export Transcript as PDF…" in the More actions menu: a clean page with the title, date, people and the text. Page breaks never cut a line, and Hebrew reads from the right.
 - Copy on the Transcript tab copies formatted lines with speakers and times; "Copy without Times" leaves the times out.
 - "Copy Summary" in the History list copies the summary formatted, too.
+- Settings → Usage shows this month and the last 12 months: meetings, hours transcribed, runs and tokens for each service, the estimated cost of paid runs, and the hours that ran free on this Mac. A subscription shows runs and hours, never a price. A chart shows the hours of each month. "Export CSV…" saves one row for each month, service and model.
+- Costs are always estimates from the public price of the model at run time ("≈"). Audio hours and token counts are exact. A paid run of a model with no price shows "No price" and is not added as zero.
+- A running record in `~/.transcribeer/usage.jsonl` keeps one line for each finished run (month, service, model, counts, tokens, estimated cost; no title, no session id). A re-run no longer replaces the cost of the run before it, and a deleted meeting still counts. The Usage page says from which date it is complete. Before that date it reads the last and the previous record of each meeting.
+- An optional monthly limit (off by default, `[usage]` in config.toml). When the estimated cost of the month passes it, a notice says so, and Transcribeer asks before the next paid run: "Continue This Month" or "Skip This Step". A recording never stops, the question waits until a recording ends, and work on this Mac and with a subscription never waits.
 
 ## 0.6.0 - 2027-01-01
 

@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         ShellEnvironment.load()
         NotificationManager.setup()
         UNUserNotificationCenter.current().delegate = self
+        UsageLedger.shared.start()
         SilentAudioWatcher.removeLeftoverNotifications()
         NSWorkspace.shared.notificationCenter.addObserver(
             self,

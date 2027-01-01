@@ -271,7 +271,7 @@ extension SessionManager {
         "\(stage.rawValue).json"
     }
 
-    private static func readStageMeta(_ stage: PipelineStage, in dir: URL) -> [String: Any] {
+    static func readStageMeta(_ stage: PipelineStage, in dir: URL) -> [String: Any] {
         let url = previousDir(dir).appendingPathComponent(stageMetaFile(stage))
         guard let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

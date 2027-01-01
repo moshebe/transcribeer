@@ -25,7 +25,7 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
 - `obsidian-plugin/` — TS plugin (esbuild, vanilla `main.ts`)
 - `docs/`, `assets/`, `test-samples/` — supporting material
 
-Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin/, log/).
+Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin/, log/, usage.jsonl). `usage.jsonl` is the running record of finished runs for Settings → Usage (`UsageLedger`): counts and estimated cost only, never a title or a session id.
 
 ## Stack
 

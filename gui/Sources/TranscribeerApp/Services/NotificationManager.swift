@@ -191,6 +191,15 @@ enum NotificationManager {
         postTransient(title: "Transcribeer error", body: message)
     }
 
+    /// The estimated cost of the month passed the user's limit.
+    static func notifyUsageLimit(spent: String, limit: String) {
+        postTransient(
+            title: "Monthly limit reached",
+            body: "Estimated cost this month: \(spent). Your limit: \(limit). "
+                + "Transcribeer asks before the next paid run.",
+        )
+    }
+
     static func notifyScheduledBatch(count: Int) {
         let body = count == 1
             ? "Processed 1 recording from yesterday."
