@@ -103,18 +103,14 @@ struct OnboardingStateTests {
     /// Creates a standalone `OnboardingState` backed by an isolated `UserDefaults` suite
     /// so tests don't pollute the real defaults or each other.
     private func makeState(completed: Bool, version: String) -> OnboardingState {
-        let suiteName = "com.transcribeer.test.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)
-        defaults?.set(completed, forKey: "hasCompletedOnboarding")
-        defaults?.set(version, forKey: "lastOnboardingVersion")
-        return OnboardingState(defaults: defaults ?? .standard)
+        let defaults = (try? MemoryDefaults.make()) ?? UserDefaults.standard
+        defaults.set(completed, forKey: "hasCompletedOnboarding")
+        defaults.set(version, forKey: "lastOnboardingVersion")
+        return OnboardingState(defaults: defaults)
     }
 
     private func makeDefaults() throws -> UserDefaults {
-        let suite = "com.transcribeer.test.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        try MemoryDefaults.make()
     }
 }
 
