@@ -24,6 +24,14 @@ struct SessionManagerRenameTests {
 
     // MARK: - setName / sessionDetail round-trip
 
+    @Test("The details say which session they belong to")
+    func detailNamesItsSession() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("detail-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(SessionManager.sessionDetail(dir).sessionID == SessionManager.sessionRow(dir).id)
+    }
+
     @Test("setName persists and is readable via sessionDetail",
           .bug(id: "5a64318", "debounce commit introduced stale detail.name"))
     func setNameRoundTripsThroughSessionDetail() throws {

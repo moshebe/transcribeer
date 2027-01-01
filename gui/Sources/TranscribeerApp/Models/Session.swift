@@ -39,6 +39,8 @@ struct Session: Identifiable, Equatable {
 
 /// Detailed data for a selected session.
 struct SessionDetail {
+    /// `Session.id` of the session these details belong to.
+    let sessionID: String
     let name: String
     let notes: String
     let date: String
@@ -155,6 +157,7 @@ enum SessionManager {
         let audio = audioURL(in: dir)
 
         return SessionDetail(
+            sessionID: dir.path,
             name: meta["name"] as? String ?? "",
             notes: meta["notes"] as? String ?? "",
             date: dateFormatter.string(from: parseDate(meta["startedAt"]) ?? creationDate(of: dir)),
@@ -450,7 +453,7 @@ enum SessionManager {
         }
         let summaryPath = dir.appendingPathComponent("summary.md")
         if let text = try? String(contentsOf: summaryPath, encoding: .utf8),
-           let first = firstNonEmptyLine(text) {
+           let first = SummaryPreviewLine.make(from: text) {
             return String(first.prefix(120))
         }
         let transcriptPath = dir.appendingPathComponent("transcript.txt")

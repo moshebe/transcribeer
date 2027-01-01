@@ -485,7 +485,10 @@ struct HistoryView: View {
                     refresh()
                 },
             )
-        } else if let session = selectedSession, let detail {
+        } else if let detail, selectedSessionID != nil,
+                  let session = sessions.first(where: { $0.id == detail.sessionID }) {
+            // The session comes from the loaded details, not from the selection: for a moment the
+            // selection is new and the details are old, and an edit must never mix the two.
             SessionDetailView(
                 session: session,
                 detail: detail,
@@ -618,10 +621,6 @@ struct HistoryView: View {
     /// headers.
     private var groupedSessions: [SessionGroup] {
         SessionGrouper.group(filteredSessions, now: Date())
-    }
-
-    private var selectedSession: Session? {
-        sessions.first { $0.id == selectedSessionID }
     }
 
     private func refresh() {
