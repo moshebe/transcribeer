@@ -108,8 +108,8 @@ struct SessionTagsRow: View {
                         showRules = true
                     }
                 }
-                .keyboardShortcut("t", modifiers: [.command, .shift])
-                .help("Add or remove tags (⇧⌘T)")
+                .keyboardShortcut("t", modifiers: [.command, .control])
+                .help("Add or remove tags (⌃⌘T)")
         }
         .sheet(isPresented: $showRules) { TagRulesSheet() }
     }
