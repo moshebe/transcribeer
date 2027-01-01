@@ -1,121 +1,182 @@
 import SwiftUI
-import TranscribeerCore
 
-// MARK: - Step enum
-
-enum OnboardingStep: CaseIterable {
-    case welcome
-    case language
-    case models
-    case permissions
-    case ready
-}
-
-// MARK: - Root sheet
-
-/// Root view for the first-run setup wizard.
+/// Root view of the first-run setup: six steps from the welcome to a sound
+/// test and the first recording.
 ///
-/// Presented as a `.sheet` over the app's main window. Owns step routing and
-/// the Back/Continue bottom bar. Each page is a separate view under
-/// `Views/Onboarding/`.
+/// Every choice is written to the config when the user goes on, and the step
+/// is saved, so a closed window opens where the user left. Each page is a
+/// separate view under `Views/Onboarding/`.
 struct OnboardingSheet: View {
     @Bindable var state: OnboardingState
+    @Binding var config: AppConfig
+    /// Kept in state: the app's scene body builds a new value each time it
+    /// runs, and a running sound test must keep its capture.
+    @State private var services: OnboardingServices
+    let saveConfig: (AppConfig) -> Void
+    /// Start a recording with the saved config. The setup closes first.
+    let startRecording: () -> Void
+
     @Environment(\.dismiss) private var dismiss
 
-    @State private var step: OnboardingStep = .welcome
-    private let downloader = HebrewModelDownloader.shared
-    @State private var probe = PermissionsProbe()
+    @State private var summaries: OnboardingSummariesModel
+
+    init(
+        state: OnboardingState,
+        config: Binding<AppConfig>,
+        services: OnboardingServices,
+        summaries: OnboardingSummariesModel? = nil,
+        saveConfig: @escaping (AppConfig) -> Void,
+        startRecording: @escaping () -> Void
+    ) {
+        self.state = state
+        _config = config
+        _services = State(initialValue: services)
+        _summaries = State(initialValue: summaries ?? OnboardingSummariesModel())
+        self.saveConfig = saveConfig
+        self.startRecording = startRecording
+    }
+
+    static let width: CGFloat = 640
+    static let height: CGFloat = 590
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Skip link pinned to the top-right corner
-            HStack {
-                Spacer()
-                Button("Skip setup") {
-                    state.markCompleted()
-                    dismiss()
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .font(.callout)
-                .padding([.top, .trailing], 16)
+        VStack(alignment: .leading, spacing: 0) {
+            topBar
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                page
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-
-            // Page content
-            pageContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            // Step indicator
-            stepDots
-                .padding(.bottom, 8)
-        }
-        .safeAreaInset(edge: .bottom) {
+            .padding(.horizontal, 32)
+            .padding(.top, 4)
             bottomBar
         }
-        .frame(width: 560)
+        .frame(width: Self.width, height: Self.height)
+        .onDisappear { Task { await services.sound.stop() } }
+    }
+
+    // MARK: - Header
+
+    private var topBar: some View {
+        HStack {
+            Text("Step \(state.step.number) of \(OnboardingStep.allCases.count)")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Spacer()
+            if state.step != .test {
+                Button("Skip setup") { finish() }
+                    .buttonStyle(.link)
+                    .font(.callout)
+                    .help("Close the setup. Run it again from Settings.")
+            }
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 20)
+        .padding(.bottom, 12)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(state.step.title)
+                .font(.system(size: 24, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var subtitle: String {
+        switch state.step {
+        case .welcome:
+            "Record a meeting, then read the transcript and a short summary. Setup takes about two minutes."
+        case .languages:
+            "Transcribeer uses a speech model made for each language."
+        case .models:
+            "They run on this Mac. You can continue while they download."
+        case .permissions:
+            "macOS asks you once for each. If you say no, the setup goes on and you can turn it on later."
+        case .summaries:
+            "Transcribeer sends the transcript only to the service you choose."
+        case .test:
+            "Say a few words and play a video or any sound. Both bars should move."
+        }
     }
 
     // MARK: - Page routing
 
     @ViewBuilder
-    private var pageContent: some View {
-        switch step {
+    private var page: some View {
+        switch state.step {
         case .welcome:
-            OnboardingWelcomeView(onGetStarted: { advance() })
-        case .language:
+            OnboardingWelcomeView()
+        case .languages:
             OnboardingLanguageView(state: state)
         case .models:
-            OnboardingModelsView(state: state, downloader: downloader)
+            OnboardingModelsView(
+                models: OnboardingPlan.speechModels(for: state.selectedLanguages, config: config),
+                backend: TranscriptionBackend(rawValue: config.transcriptionBackend) ?? .whisperkit,
+                installer: services.models
+            )
         case .permissions:
-            OnboardingPermissionsView(probe: probe)
-        case .ready:
-            OnboardingReadyView(state: state, dismiss: { dismiss() })
-        }
-    }
-
-    // MARK: - Step dots
-
-    private var stepDots: some View {
-        HStack(spacing: 6) {
-            ForEach(OnboardingStep.allCases, id: \.self) { s in
-                Circle()
-                    .fill(s == step ? Color.accentColor : Color.secondary.opacity(0.3))
-                    .frame(width: 6, height: 6)
-            }
+            OnboardingPermissionsView(permissions: services.permissions)
+        case .summaries:
+            OnboardingSummariesView(
+                model: summaries,
+                services: services,
+                config: config,
+                initial: { detection in
+                    OnboardingPlan.initialChoice(
+                        config: config,
+                        detection: detection,
+                        keepCurrent: state.hasCompletedOnboarding
+                    )
+                }
+            )
+        case .test:
+            OnboardingTestView(
+                config: config,
+                languages: state.selectedLanguages,
+                services: services
+            )
         }
     }
 
     // MARK: - Bottom bar
 
     private var bottomBar: some View {
-        HStack {
-            if step != .welcome {
-                Button("Back") { retreat() }
-                    .buttonStyle(.borderless)
+        HStack(spacing: 8) {
+            if let previous = state.step.previous {
+                Button("Back") { go(to: previous) }
+                    .keyboardShortcut(.cancelAction)
             }
             Spacer()
-            if step != .ready {
-                Button(continueLabel) { advance() }
+            if state.step == .test {
+                Button("Done") { finish() }
+                Button("Start your first recording") { finishAndRecord() }
                     .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button(continueTitle) { advance() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(!canContinue)
-                    .keyboardShortcut(.return)
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
-        .background(.bar)
+        .controlSize(.large)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 20)
     }
 
-    private var continueLabel: String {
-        switch step {
-        case .models: "Continue in background"
-        default: "Continue"
-        }
+    private var continueTitle: String {
+        state.step == .welcome ? "Get Started" : "Continue"
     }
 
     private var canContinue: Bool {
-        switch step {
-        case .language: !state.selectedLanguages.isEmpty
+        switch state.step {
+        case .languages: !state.selectedLanguages.isEmpty
+        case .summaries: summaries.canContinue
         default: true
         }
     }
@@ -123,18 +184,41 @@ struct OnboardingSheet: View {
     // MARK: - Navigation
 
     private func advance() {
-        let all = OnboardingStep.allCases
-        guard let idx = all.firstIndex(of: step), idx + 1 < all.count else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
-            step = all[idx + 1]
-        }
+        commit(state.step)
+        guard let next = state.step.next else { return }
+        go(to: next)
     }
 
-    private func retreat() {
-        let all = OnboardingStep.allCases
-        guard let idx = all.firstIndex(of: step), idx > 0 else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
-            step = all[idx - 1]
+    private func go(to step: OnboardingStep) {
+        withAnimation(.easeInOut(duration: 0.2)) { state.step = step }
+    }
+
+    /// Write what the step chose into the config.
+    private func commit(_ step: OnboardingStep) {
+        switch step {
+        case .languages:
+            config.language = OnboardingPlan.configLanguage(for: state.selectedLanguages)
+        case .summaries:
+            summaries.apply(to: &config, services: services)
+        default:
+            return
         }
+        saveConfig(config)
+    }
+
+    private func finish() {
+        state.markCompleted()
+        Task { await services.sound.stop() }
+        dismiss()
+    }
+
+    private func finishAndRecord() {
+        state.markCompleted()
+        Task {
+            // The test capture must end before the recorder takes the devices.
+            await services.sound.stop()
+            startRecording()
+        }
+        dismiss()
     }
 }

@@ -16,6 +16,12 @@ New:
 - The menu bar, the toolbar and the Dock menu show one line while several meetings process, for example "Processing 3 meetings".
 - A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
 - A subscription tool that prints nothing for 5 minutes (Codex: 15) is stopped, and the summary fails with an error that says so.
+- A new first-run setup in six steps: welcome, languages, speech models, permissions, summaries and a sound test. Each choice says if it runs on this Mac for free or sends data to a company.
+- The setup picks Hebrew when the Mac lists Hebrew, and starts the ivrit.ai model download at once. You can go on while it downloads.
+- Each permission is explained in one sentence before macOS asks. If you say no, the setup goes on and says what will not work and where to turn it on later.
+- The summaries step finds a signed-in Claude, ChatGPT or Cursor subscription and Ollama on this Mac. An API key goes to the Keychain.
+- The last step shows live levels of the microphone and the meeting audio, then "Start your first recording".
+- The setup keeps its step when you close it. Run it again from Settings; it starts at the top. Users who finished the old setup do not see it again.
 
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.

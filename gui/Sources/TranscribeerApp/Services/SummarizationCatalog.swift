@@ -120,7 +120,12 @@ enum SummarizationCatalog {
     /// Returns an empty array on any failure — the picker falls back to the
     /// default option, so a missing Ollama daemon doesn't block the UI.
     static func fetchOllamaModels(host: String) async -> [String] {
-        guard let base = OllamaHost.baseURL(host) else { return [] }
+        await ollamaModelsIfRunning(host: host) ?? []
+    }
+
+    /// The models in Ollama, or `nil` when Ollama does not answer.
+    static func ollamaModelsIfRunning(host: String) async -> [String]? {
+        guard let base = OllamaHost.baseURL(host) else { return nil }
         var request = URLRequest(url: base.appendingPathComponent("api/tags"))
         request.timeoutInterval = 2
 
@@ -129,10 +134,10 @@ enum SummarizationCatalog {
             guard
                 let http = response as? HTTPURLResponse,
                 (200..<300).contains(http.statusCode)
-            else { return [] }
+            else { return nil }
             return parseTags(data)
         } catch {
-            return []
+            return nil
         }
     }
 
