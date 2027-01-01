@@ -257,6 +257,11 @@ struct TranscribeerApp: App {
                 "gc: trashed \(trashed.count, privacy: .public) abandoned session(s) at launch",
             )
         }
+        // Rebuilds index.jsonl in the background, after the clean-up above.
+        SessionIndexWriter.shared.configure(
+            sessionsDir: sessionsDir,
+            enabled: config.integrations.agentIndexEnabled,
+        )
         Task { await runLaunchMaintenance(recovering: toRecover, sessionsDir: sessionsDir, ffmpegPath: ffmpegPath) }
         Task { await runRetentionPeriodically() }
         runner.transcriptionService.resourceGovernor = resourceGovernor

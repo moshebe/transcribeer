@@ -46,6 +46,7 @@ enum RetentionService {
             let removed = files.filter { (try? remove($0)) != nil }
                 .map(displayName)
             guard !removed.isEmpty else { continue }
+            SessionIndexWriter.shared.sessionChanged(session.path)
             appendRunLog(
                 session.path,
                 "retention: moved to Trash \(removed.joined(separator: ", ")) (older than \(settings.days) days)"

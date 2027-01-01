@@ -97,6 +97,9 @@ struct AppConfig: Equatable {
         var exportFolderPath: String = ""
         /// Also copy the recording's audio, making the folder a backup.
         var exportIncludeAudio: Bool = false
+        /// Keep `index.jsonl`, `AGENTS.md` and `CLAUDE.md` in the sessions
+        /// folder for AI agents (`SessionIndexWriter`).
+        var agentIndexEnabled: Bool = true
     }
 
     var integrations: IntegrationsConfig = .init()
@@ -217,6 +220,7 @@ struct IntegrationsSection: Decodable {
     var export_folder_path: String?
     var export_formats: [String]?
     var export_include_audio: Bool?
+    var agent_index: Bool?
 }
 
 struct RetentionSection: Decodable {
@@ -400,6 +404,7 @@ enum ConfigManager {
             cfg.integrations.exportFormats = formats
         }
         cfg.integrations.exportIncludeAudio = s.export_include_audio ?? cfg.integrations.exportIncludeAudio
+        cfg.integrations.agentIndexEnabled = s.agent_index ?? cfg.integrations.agentIndexEnabled
     }
 
     private static func applyRetention(_ s: RetentionSection, to cfg: inout AppConfig) {
@@ -501,6 +506,7 @@ enum ConfigManager {
         export_folder_enabled = \(cfg.integrations.exportFolderEnabled)
         export_folder_path = \(tomlString(cfg.integrations.exportFolderPath))
         export_include_audio = \(cfg.integrations.exportIncludeAudio)
+        agent_index = \(cfg.integrations.agentIndexEnabled)
 
         [retention]
         enabled = \(cfg.retention.enabled)

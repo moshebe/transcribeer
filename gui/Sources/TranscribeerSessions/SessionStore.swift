@@ -29,6 +29,8 @@ public struct SessionRecord: Equatable, Sendable {
     public let participants: [SessionParticipant]
     public let calendarTitle: String?
     public let calendarOrganizer: String?
+    /// `organizer_name`: the organizer's name, when the calendar gave one.
+    public let calendarOrganizerName: String?
     public let calendarAttendees: [Attendee]
     public let calendarStart: Date?
     public let calendarEnd: Date?
@@ -122,6 +124,7 @@ public struct SessionStore: Sendable {
             participants: SessionFiles.participants(from: meta),
             calendarTitle: event?["title"] as? String,
             calendarOrganizer: event?["organizer"] as? String,
+            calendarOrganizerName: Self.nonEmpty(event?["organizer_name"]),
             calendarAttendees: Self.attendees(event?["attendees"]),
             calendarStart: SessionFiles.parseDate(event?["start"]),
             calendarEnd: SessionFiles.parseDate(event?["end"]),

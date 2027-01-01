@@ -108,8 +108,13 @@ struct MeetingToolsTests {
         #expect(participants.first?["is_host"] as? Bool == true)
         #expect(participants.last?["is_me"] as? Bool == true)
         let event = try #require(json["calendar_event"] as? [String: Any])
-        #expect(event["organizer"] as? String == "dana@example.com")
-        #expect((event["attendees"] as? [[String: Any]])?.count == 2)
+        // A guest with a name comes without an email; the organizer by name.
+        #expect(event["organizer"] as? String == "Dana Levi")
+        let attendees = try #require(event["attendees"] as? [[String: Any]])
+        #expect(attendees.count == 2)
+        #expect(attendees.first?["name"] as? String == "Dana Levi")
+        #expect(attendees.first?["email"] == nil)
+        #expect(attendees.last?["email"] as? String == "sam@example.com")
     }
 
     @Test("get_meeting returns the picked event: time, invited names with the user's edits, location and agenda")

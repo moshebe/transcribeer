@@ -17,6 +17,23 @@ struct ToolOutput {
     }
 }
 
+/// The `people` and `tags` filters of `list_meetings` and `search_meetings`.
+/// Every entry must match: a person by part of the name, without case and
+/// accents; a tag without case and spaces at the ends.
+struct MeetingFilter {
+    let people: [String]
+    let tags: [String]
+
+    init(_ args: ToolArguments) throws {
+        people = try args.stringArray("people", maxCount: MeetingTools.Limits.filterMax)
+        tags = try args.stringArray("tags", maxCount: MeetingTools.Limits.filterMax)
+    }
+
+    func matches(_ record: SessionRecord) -> Bool {
+        record.matches(people: people, tags: tags)
+    }
+}
+
 /// The three read-only tools over a `SessionStore`. Every call reads the
 /// folder again, so new meetings show up without a restart.
 struct MeetingTools {
@@ -42,14 +59,16 @@ struct MeetingTools {
     // MARK: - list_meetings
 
     private func listMeetings(_ args: ToolArguments) throws -> JSONRPC.Object {
-        try args.allowOnly(["from", "to", "query", "limit", "cursor"])
+        try args.allowOnly(["from", "to", "query", "limit", "cursor", "people", "tags"])
         let range = try args.dateRange(in: timeZone)
         let query = try args.string("query")
+        let filter = try MeetingFilter(args)
         let limit = try args.int("limit", default: Limits.listDefault, in: 1...Limits.listMax)
         let cursor = try Cursor(args.string("cursor"))
 
         let matches = store.list().filter { record in
             range.contains(record.start)
+                && filter.matches(record)
                 && (query.map { record.title.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
                     ?? true)
         }
@@ -185,34 +204,52 @@ struct MeetingTools {
         event["agenda"] = record.calendarAgenda
         // Names only, with the user's edits. A guest with no name is left out here.
         event["invited"] = record.invited.compactMap(\.nameWithoutEmail)
-        event["organizer"] = record.calendarOrganizer
+        event["organizer"] = organizer(record)
+        // An email only for a guest with no name.
         event["attendees"] = record.calendarAttendees.map { attendee in
             var item: JSONRPC.Object = [:]
-            item["name"] = attendee.name
-            item["email"] = attendee.email
+            let name = attendee.name.flatMap(Self.nonBlank)
+            item["name"] = name
+            item["email"] = name == nil ? attendee.email : nil
             item["status"] = attendee.status
             return item
         }
         return event
     }
 
+    /// The organizer's name when the event or a guest with the same email
+    /// has one, else the email.
+    private func organizer(_ record: SessionRecord) -> String? {
+        guard let organizer = record.calendarOrganizer else { return nil }
+        if let name = record.calendarOrganizerName.flatMap(Self.nonBlank) { return name }
+        let guest = record.calendarAttendees.first { $0.email?.caseInsensitiveCompare(organizer) == .orderedSame }
+        return guest?.name.flatMap(Self.nonBlank) ?? organizer
+    }
+
+    private static func nonBlank(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     // MARK: - search_meetings
 
     private func searchMeetings(_ args: ToolArguments) throws -> JSONRPC.Object {
-        try args.allowOnly(["query", "from", "to", "limit", "match"])
+        try args.allowOnly(["query", "from", "to", "limit", "match", "people", "tags"])
         guard let query = try args.string("query"), query.count >= Limits.queryMinLength else {
             throw ToolInputError("query must have at least \(Limits.queryMinLength) characters.")
         }
         let range = try args.dateRange(in: timeZone)
         let limit = try args.int("limit", default: Limits.searchDefault, in: 1...Limits.searchMax)
         let match = try args.choice("match", from: ["phrase", "all", "any"], default: "phrase")
+        let filter = try MeetingFilter(args)
+        let records = store.list().filter { range.contains($0.start) && filter.matches($0) }
         if let mode = SessionSearch.WordMode(rawValue: match) {
-            return try searchWords(query: query, mode: mode, range: range, limit: limit)
+            return try searchWords(query: query, mode: mode, records: records, limit: limit)
         }
 
         var meetings: [JSONRPC.Object] = []
         var total = 0
-        for record in store.list() where range.contains(record.start) {
+        for record in records {
             guard let found = SessionSearch.search(
                 query: query,
                 title: record.title,
@@ -226,6 +263,8 @@ struct MeetingTools {
                 "id": record.id,
                 "title": record.title,
                 "start": timestamp(record.start),
+                "tags": record.tags.tags,
+                "people": Self.people(record),
                 "match_count": found.matchCount,
                 "snippets": found.hits.map(snippet),
             ])
@@ -239,7 +278,7 @@ struct MeetingTools {
     private func searchWords(
         query: String,
         mode: SessionSearch.WordMode,
-        range: DateFilter,
+        records: [SessionRecord],
         limit: Int,
     ) throws -> JSONRPC.Object {
         let wordQuery = SessionSearch.WordQuery(query, mode: mode)
@@ -251,7 +290,7 @@ struct MeetingTools {
             throw ToolInputError("query has more than \(Limits.queryMaxWords) words. Use fewer, more specific words.")
         }
         var found: [(record: SessionRecord, result: SessionSearch.WordResult)] = []
-        for record in store.list() where range.contains(record.start) {
+        for record in records {
             guard let result = SessionSearch.search(
                 wordQuery,
                 title: record.title,
@@ -272,6 +311,8 @@ struct MeetingTools {
                 "id": record.id,
                 "title": record.title,
                 "start": timestamp(record.start),
+                "tags": record.tags.tags,
+                "people": Self.people(record),
                 "match_count": result.matchCount,
                 "matched_words": result.matchedWords,
                 "snippets": result.hits.map(snippet),
@@ -313,6 +354,8 @@ struct MeetingTools {
             "title": record.title,
             "start": timestamp(record.start),
             "participants": record.participantNames,
+            "people": Self.people(record),
+            "tags": record.tags.tags,
             "has_transcript": record.hasTranscript,
             "has_summary": record.hasSummary,
         ]
@@ -320,6 +363,12 @@ struct MeetingTools {
         item["duration_seconds"] = store.durationSeconds(of: record).flatMap(Self.wholeSeconds)
         item["description"] = record.description
         return item
+    }
+
+    /// `people` of a meeting: name, `from` (`seen`, `invited`, `added`) and
+    /// `me` for the user. An email only for a guest with no name.
+    static func people(_ record: SessionRecord) -> [JSONRPC.Object] {
+        record.meetingPeople.map(\.jsonObject)
     }
 
     /// Rounded seconds, or `nil` for a value that isn't a valid time span.

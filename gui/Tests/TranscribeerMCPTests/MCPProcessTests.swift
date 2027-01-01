@@ -63,7 +63,7 @@ struct MCPProcessTests {
         #expect((String(bytes: errors, encoding: .utf8) ?? "").contains("transcribeer-mcp:"), "logs go to stderr")
     }
 
-    @Test("The binary answers the new lookup arguments over pipes: match all and a transcript range")
+    @Test("The binary answers the new lookup arguments over pipes: match all, a transcript range, people and tags")
     func lookupOverPipes() throws {
         let binary = Self.binary
         try #require(FileManager.default.isExecutableFile(atPath: binary.path))
@@ -84,6 +84,8 @@ struct MCPProcessTests {
                 + #""arguments":{"query":"friday budget","match":"all"}}}"#,
             #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_meeting","#
                 + #""arguments":{"id":"v0.3-two-source","transcript_from":"100:05"}}}"#,
+            #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_meetings","#
+                + #""arguments":{"people":["noa"],"tags":["1:1"]}}}"#,
         ]
         stdin.fileHandleForWriting.write(Data((requests.joined(separator: "\n") + "\n").utf8))
         try stdin.fileHandleForWriting.close()
@@ -94,7 +96,7 @@ struct MCPProcessTests {
         let replies = try (String(bytes: output, encoding: .utf8) ?? "").split(separator: "\n").map { line in
             try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
         }
-        try #require(replies.count == 3)
+        try #require(replies.count == 4)
         func structured(_ reply: [String: Any]) -> [String: Any]? {
             (reply["result"] as? [String: Any])?["structuredContent"] as? [String: Any]
         }
@@ -104,5 +106,9 @@ struct MCPProcessTests {
         #expect(meeting?["matched_words"] as? [String] == ["friday", "budget"])
         let transcript = try #require(structured(replies[2])?["transcript"] as? [String: Any])
         #expect(transcript["text"] as? String == "[100:05] Them: Please send it to me before Friday.")
+        let filtered = try #require(structured(replies[3])?["meetings"] as? [[String: Any]])
+        #expect(filtered.map { $0["id"] as? String } == ["v0.4-tags"])
+        let people = filtered.first?["people"] as? [[String: Any]]
+        #expect(people?.map { $0["from"] as? String } == ["seen", "seen"])
     }
 }

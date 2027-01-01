@@ -20,6 +20,7 @@ extension MeetingTools {
         static let transcriptMax = 100_000
         static let queryMinLength = 2
         static let queryMaxWords = 20
+        static let filterMax = 10
     }
 
     /// In a fixed order, so clients can cache the list.
@@ -43,14 +44,33 @@ extension MeetingTools {
             + "an ISO 8601 date-time is inclusive.",
     ]
 
+    private static let peopleProperty: JSONRPC.Object = [
+        "type": "array",
+        "items": ["type": "string", "minLength": 1],
+        "maxItems": Limits.filterMax,
+        "description": "Only meetings with every one of these people. A person matches by part of the name, "
+            + "without case and accents (\"dana\" finds \"Dana Levi\"). Seen, invited and added people all count.",
+    ]
+
+    private static let tagsProperty: JSONRPC.Object = [
+        "type": "array",
+        "items": ["type": "string", "minLength": 1],
+        "maxItems": Limits.filterMax,
+        "description": "Only meetings with every one of these tags (\"1:1\", \"Interview\", or the user's own). "
+            + "Case doesn't matter.",
+    ]
+
     private static let listMeetings: JSONRPC.Object = [
         "name": Name.list,
         "title": "List meetings",
         "description": """
-        List the user's recorded meetings, newest first. Filter by start date and by text in the title. \
-        Each meeting has: id, title, start and end (local time, ISO 8601), duration_seconds, participants \
-        (names seen in the call, else the calendar invitees), a one-line description when one exists, and \
-        has_transcript / has_summary. Fields that are unknown are left out. Returns at most `limit` meetings; \
+        List the user's recorded meetings, newest first. Filter by start date, by text in the title, by \
+        people and by tags. Each meeting has: id, title, start and end (local time, ISO 8601), \
+        duration_seconds, participants (names seen in the call, else the calendar invitees), people, tags, \
+        a one-line description when one exists, and has_transcript / has_summary. Each entry of people has \
+        name and from: seen (in the call), invited (on the calendar invitation only: it does not mean the \
+        person joined) or added (by the user); the user has me: true. A name is an email only when the \
+        invitation has no name. Fields that are unknown are left out. Returns at most `limit` meetings; \
         when there are more, pass `nextCursor` back as `cursor` for the next page.
         """,
         "inputSchema": [
@@ -62,6 +82,8 @@ extension MeetingTools {
                     "type": "string",
                     "description": "Case-insensitive text to find in the meeting title.",
                 ],
+                "people": peopleProperty,
+                "tags": tagsProperty,
                 "limit": [
                     "type": "integer",
                     "minimum": 1,
@@ -151,7 +173,8 @@ extension MeetingTools {
         says its matched_words. Returns match_count and up to \(Limits.snippetsPerMeeting) short snippets \
         for each meeting, the lines with the most words first; a transcript snippet has its timestamp \
         (MM:SS from the recording start), start_seconds and speaker. Pass start_seconds to get_meeting as \
-        transcript_from to read around it.
+        transcript_from to read around it. people and tags limit the search to meetings with every one of \
+        them, and each meeting returns its tags and people as list_meetings does.
         """,
         "inputSchema": [
             "type": "object",
@@ -167,6 +190,8 @@ extension MeetingTools {
                     "default": "phrase",
                     "description": "phrase: the query as one phrase. all: every word. any: one word or more.",
                 ],
+                "people": peopleProperty,
+                "tags": tagsProperty,
                 "from": fromProperty,
                 "to": toProperty,
                 "limit": [

@@ -172,6 +172,7 @@ extension SessionManager {
             }
             try txn.overwrite(dir.appendingPathComponent("meta.json"), with: metaData)
         }
+        SessionIndexWriter.shared.sessionChanged(dir)
     }
 
     /// Swap the current result of `stage` with its previous version, so a
@@ -202,6 +203,7 @@ extension SessionManager {
             try txn.overwrite(previous.appendingPathComponent(stageMetaFile(stage)), with: currentStageMeta)
             try txn.overwrite(dir.appendingPathComponent("meta.json"), with: metaData)
         }
+        SessionIndexWriter.shared.sessionChanged(dir)
     }
 
     /// Delete the previous version of `stage`, e.g. when the current

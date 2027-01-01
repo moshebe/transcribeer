@@ -115,6 +115,7 @@ enum SessionManager {
             path = dir.appendingPathComponent("\(name)-\(suffix)")
         }
         try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+        SessionIndexWriter.shared.sessionChanged(path)
         return path
     }
 
@@ -201,6 +202,7 @@ enum SessionManager {
         do {
             let jsonData = try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys])
             try jsonData.write(to: path, options: .atomic)
+            SessionIndexWriter.shared.sessionChanged(dir)
         } catch {
             logger.error(
                 "meta.json write failed: \(path.path, privacy: .public): \(error.localizedDescription, privacy: .public)"
@@ -323,7 +325,9 @@ enum SessionManager {
     /// Move a session directory to the Trash. Returns `true` on success.
     @discardableResult
     static func deleteSession(_ dir: URL) -> Bool {
-        (try? FileManager.default.trashItem(at: dir, resultingItemURL: nil)) != nil
+        guard (try? FileManager.default.trashItem(at: dir, resultingItemURL: nil)) != nil else { return false }
+        SessionIndexWriter.shared.sessionRemoved(dir)
+        return true
     }
 
     /// Sweep abandoned session directories. Moves to Trash any session that:
@@ -360,6 +364,7 @@ enum SessionManager {
                   isAbandoned(sessionDir: entry, now: now, minAge: minAge)
             else { continue }
             if (try? FileManager.default.trashItem(at: entry, resultingItemURL: nil)) != nil {
+                SessionIndexWriter.shared.sessionRemoved(entry)
                 trashed.append(entry)
             }
         }

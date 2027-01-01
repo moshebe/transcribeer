@@ -55,6 +55,19 @@ struct ToolArguments {
         return number.intValue
     }
 
+    /// A list of non-blank strings, trimmed. Empty when absent. At most
+    /// `maxCount` entries, so one call can't make the server do unbounded work.
+    func stringArray(_ name: String, maxCount: Int) throws -> [String] {
+        guard let value = raw[name], !(value is NSNull) else { return [] }
+        let message = "\(name) must be an array of at most \(maxCount) non-empty strings."
+        guard let array = value as? [Any], array.count <= maxCount else { throw ToolInputError(message) }
+        return try array.map { item in
+            guard let text = (item as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
+            else { throw ToolInputError(message) }
+            return text
+        }
+    }
+
     /// Whether the call gives `name` a value other than null.
     func has(_ name: String) -> Bool {
         guard let value = raw[name] else { return false }
