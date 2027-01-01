@@ -4,6 +4,9 @@ All notable changes are documented here.
 
 ## Unreleased
 
+Changed:
+- New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
+
 ## 0.5.0 - 2027-01-01
 
 New:
