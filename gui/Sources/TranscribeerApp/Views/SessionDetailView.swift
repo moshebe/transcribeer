@@ -212,7 +212,7 @@ struct SessionDetailView: View {
             }
         }
         .padding(.top, 20)
-        .padding(.bottom, 14)
+        .padding(.bottom, 6)
         .pageColumn()
     }
 
@@ -224,6 +224,8 @@ struct SessionDetailView: View {
             if activeTab == .summary, summaryEdit.isEditing { summaryFormatBar }
             if activeTab == .summary, summaryEdit.summaryReplaced { summaryReplacedBanner }
         }
+        // Space under the line that shows where the top part is cut.
+        .padding(.top, 8)
         .padding(.bottom, 14)
         .pageColumn()
         .background {
