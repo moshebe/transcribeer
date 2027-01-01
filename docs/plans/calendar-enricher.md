@@ -8,6 +8,9 @@ Status (checked 2026-12-20):
   to the summarizer. The calendar attendees do not feed it, and there is no `MeetingContext`, no 1:1 speaker label
   and no Whisper prompt.
 - The design discussion is issue #40, which is still open.
+- 2027-01-01: the session page has "Find calendar event" (manual match for any session, `matched_at: user`),
+  editable invited people (`people_edits`), and the event in the summary context ("Use in summary"). The export
+  frontmatter of PR 2 and the 1:1 speaker label and Whisper prompt of PR 3 are still open.
 
 ## Goal
 
