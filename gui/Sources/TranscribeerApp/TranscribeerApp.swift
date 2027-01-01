@@ -178,9 +178,7 @@ struct TranscribeerApp: App {
 
         case .transcribing:
             statusLine
-            Button(ProcessingCancel.title(for: runner.state) ?? "Cancel") {
-                ProcessingCancel.cancel(runner)
-            }
+            ProcessingMenuItem(runner: runner, showQueue: showQueue)
             recordWhileProcessingItems
 
         case .awaitingLongRecordingConfirmation:
@@ -193,9 +191,7 @@ struct TranscribeerApp: App {
 
         case .summarizing:
             statusLine
-            Button(ProcessingCancel.title(for: runner.state) ?? "Cancel") {
-                ProcessingCancel.cancel(runner)
-            }
+            ProcessingMenuItem(runner: runner, showQueue: showQueue)
             recordWhileProcessingItems
 
         case .done(let path, _):
@@ -601,9 +597,16 @@ extension TranscribeerApp {
         // Read the progress only while transcribing: the menu must not observe
         // a value that changes in other states (see `RecordingMenuItems`).
         let progress = runner.state == .transcribing ? runner.transcriptionProgress : nil
-        if let line = MenuStatusLine.forState(runner.state, progress: progress) {
+        if let line = MenuStatusLine.forState(runner.state, progress: progress, summary: runner.processingSummary) {
             line.label
         }
+    }
+
+    /// Open History with the Queue selected.
+    private func showQueue() {
+        historyFocus.request(sessionPath: QueueView.selectionTag)
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: "history")
     }
 
     /// Open the pipeline-sheet window when the runner enters a state that

@@ -7,9 +7,13 @@ struct MenuStatusLine: Equatable {
     let symbol: String
 
     /// The status row for the pipeline state. `nil` for states whose menu
-    /// section has no status row (idle, recording).
-    static func forState(_ state: AppState, progress: Double?) -> Self? {
-        switch state {
+    /// section has no status row (idle, recording). `summary` is the one
+    /// line for several running jobs ("Processing 3 meetings").
+    static func forState(_ state: AppState, progress: Double?, summary: String? = nil) -> Self? {
+        if let summary, state == .transcribing || state == .summarizing {
+            return Self(title: summary, symbol: "square.stack.3d.up")
+        }
+        return switch state {
         case .idle, .recording:
             nil
         case .awaitingPostRecordingChoice:
