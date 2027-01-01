@@ -82,7 +82,7 @@ struct OutlineToolsTests {
         #expect(items.last?["timestamp"] as? String == "100:05")
         #expect(json["total"] as? Int == 2)
         #expect(json["truncated"] as? Bool == false)
-        #expect(json["meetings_without_outline"] as? Int == 4)
+        #expect(json["meetings_without_outline"] as? Int == 5)
     }
 
     @Test(

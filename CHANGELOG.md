@@ -11,6 +11,16 @@ New:
 - Outlines for older meetings: Settings → Summarization → "Make Outlines…" shows the number of meetings and the estimated tokens and cost first (for a subscription: that it uses the plan's limit, with no price). The jobs go through the queue, and Stop ends them. Nothing starts by itself.
 - `transcribeer-mcp`: `get_meeting` returns the outline, `list_meetings` returns the outline status and topics and its `query` also finds topics and keywords, and the new `list_action_items` lists action items over meetings with `from`, `to`, `owner`, `people`, `tags` and `limit`. `index.jsonl` gets `topics`, `keywords`, `action_items` and `outline` (`fresh`, `stale` or `missing`).
 
+## Unreleased
+
+New:
+- Copy on the Summary tab puts the summary on the clipboard formatted: headings, lists, check boxes, tables, links and bold paste correctly into mail, document and chat apps. Apps that read only plain text get clean text with • bullets, numbers and ☐ ☑, without `##` or `**`. Hebrew paragraphs, lists and tables keep their right-to-left direction.
+- The arrow next to Copy has "Copy as Markdown" and "Copy for Slack" (`*bold*`, `_italic_`, • bullets, links as "text (address)").
+- A Share button on the Summary and Transcript tabs opens the macOS share menu (Mail, Messages, Notes, AirDrop and more).
+- "Export Summary as PDF…" and "Export Transcript as PDF…" in the More actions menu: a clean page with the title, date, people and the text. Page breaks never cut a line, and Hebrew reads from the right.
+- Copy on the Transcript tab copies formatted lines with speakers and times; "Copy without Times" leaves the times out.
+- "Copy Summary" in the History list copies the summary formatted, too.
+
 ## 0.6.0 - 2027-01-01
 
 New:
@@ -48,6 +58,11 @@ New:
 - The setup keeps its step when you close it. Run it again from Settings; it starts at the top. Users who finished the old setup do not see it again.
 - `list_meetings` and `search_meetings` in `transcribeer-mcp` filter by `people` and `tags` (every entry must match; a person by part of the name, without case and accents). Their results have `tags` and `people`, and each person says `seen` (in the call), `invited` (calendar only) or `added` (by you), with your edits. `get_meeting` no longer returns the email of a guest who has a name, and gives the organizer by name when it is known.
 - A meeting index for AI agents in the sessions folder. `index.jsonl` has one JSON line for each meeting, newest first: id, start, duration, title, tags, people (`seen`, `invited` or `added`), language, description and what files it has. `AGENTS.md` (and a one-line `CLAUDE.md`) tells an agent to search the index with grep or jq and then read only the files it needs. Only the app writes these files, with mode 0600 and an atomic rename. The index is rebuilt at app start in the background, changes that come close together cause one write, and a deleted meeting leaves the index at once. The app never replaces an `AGENTS.md` or `CLAUDE.md` you edited. Settings → Integrations → "Keep a meeting index for AI agents" turns it off; then the app removes only the files it wrote (`agent_index` under `[integrations]` in config.toml).
+- Each new transcript saves its segments in `segments.json` next to `transcript.txt`: the source (microphone or meeting audio), start, end and text of each segment, before the speakers are labelled and the lines joined. The file has a `version` field. It moves with the transcript into the previous version, is split with a session, and is deleted with the transcript by the clean-up of old sessions. Tools that do not know the file ignore it.
+- "Fix Speakers…" in the transcript menu and in the right-click menu of the History list labels the speakers of a meeting again, free and on this Mac. With `segments.json` it uses the current rules; without it, it runs the speaker separation on the microphone audio and splits the saved lines where the voice changes. "Them" lines stay. It runs as a job in the queue and can be stopped. The old transcript becomes the previous version, so Restore Previous brings it back. SRT and VTT files are made again when they are on. After it, the summary page offers "Summarize Again…". It is off, with the reason, when the transcript was edited so that its lines cannot be mapped.
+- Click a speaker label in the transcript ("Speaker 0") to give it a name for the whole transcript: type one or pick a person of the meeting. The names are saved as `speaker_names` in meta.json; transcript.txt keeps its labels. The names show on the page and in copy, search, exports, the MCP server, the Obsidian plugin and the text that the summary gets. Undo works, and two labels can have the same name.
+- Edit the summary on its page: click Edit or double-click the text. A small format bar and shortcuts (⌘B, ⌘I, ⌘K, ⇧⌘7 bullets, ⇧⌘9 numbers, ⇧⌘L checklist) change the style, Return goes on with a list, and a click on a task box checks it. Markdown marks (`##`, `**`, link addresses) show only in the line with the caret; other lines show the formatted text, a bullet "•" for a list mark, and a check box that a click checks. Changes are saved as you type and when you quit the app, and Undo takes them back. Each paragraph keeps its own direction while you type in Hebrew or English. The file stays Markdown: text you do not touch stays the same, tables stay as they are, and no direction marks go into the file.
+- "Summarize Again…" on an edited summary asks first. Your edit becomes the previous version, so Restore Previous brings it back. `meta.json` records the edit time as `summary_edited_at`.
 
 Changed:
 - A new Settings window: pages in a sidebar on the left, a wide page on the right. You can resize, minimise and zoom the window, and it keeps its size and the last page. The arrow keys move between pages.
@@ -57,6 +72,7 @@ Changed:
 - "Edit Profiles…" opens the Prompts page with that profile, the queue's "Change" opens the limits, and a model install failure has a "Transcription Settings…" button.
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
 - New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
+- The History list stays fast with thousands of meetings. It reads a meeting folder again only when its files changed, reads in the background, and an edit updates only its own row. The audio length is read once. A change made by hand in a folder shows when you come back to the app.
 
 Fixed:
 - In a Hebrew summary, a list item, quote or table cell that starts with an English word now reads from the right, with its full stops at the end. An English paragraph that starts with a Hebrew word reads from the left. The transcript does the same for a Hebrew line that starts with an English word.
@@ -74,6 +90,7 @@ Fixed:
   - Existing transcripts keep their labels. To correct one, transcribe it again.
 - A title or a note typed just before you open another meeting, close the window or quit is no longer lost.
 - The preview line in the sidebar shows plain text, without marks such as "##" and "**", and skips a heading such as "Summary".
+  - Existing transcripts keep their labels. To correct one, use Fix Speakers… or transcribe it again.
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.
 - A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost. A `meta.json` that cannot be read or copied is not written over.
 - Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.

@@ -65,7 +65,8 @@ enum IntegrationDispatcher {
         if integ.clipboardCopyTranscript {
             let transcriptURL = session.appendingPathComponent("transcript.txt")
             do {
-                let text = try String(contentsOf: transcriptURL, encoding: .utf8)
+                let text = SessionManager.speakerNames(session)
+                    .apply(to: try String(contentsOf: transcriptURL, encoding: .utf8))
                 pasteboard.setString(text, forType: .string)
                 log("clipboard: copied transcript (\(text.count) chars)")
             } catch {

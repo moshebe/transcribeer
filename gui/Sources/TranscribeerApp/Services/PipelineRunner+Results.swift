@@ -20,14 +20,16 @@ enum PipelineResultError: LocalizedError {
 /// `SessionManager.commitResult`. A failed, cancelled or empty run commits
 /// nothing, so the previous result stays on disk.
 extension PipelineRunner {
-    /// Commit a finished transcription: `transcript.txt`, the language
-    /// fields and `transcription_meta`.
+    /// Commit a finished transcription: `transcript.txt`, `segments.json`
+    /// (when given), the language fields and `transcription_meta`. An older
+    /// `segments.json` never stays next to a transcript it does not belong to.
     ///
     /// Checks for cancellation first: the transcriber can return a result
     /// after the user pressed Stop, and that result must not replace anything.
     /// `detectedLanguage` comes from the job's own run, never from another job.
     func commitTranscript(
         _ text: String,
+        segments: SessionSegments? = nil,
         session: URL,
         config: AppConfig,
         startedAt: Date,
@@ -51,9 +53,15 @@ extension PipelineRunner {
             // doesn't show a stale value.
             meta.updateValue(nil, forKey: "detected_language")
         }
-        try SessionManager.commitResult(.transcription, in: session, files: ["transcript.txt": text], meta: meta)
+        var files = [SessionFiles.transcriptFile: text]
+        if let segments {
+            files[SessionSegments.fileName] = try segments.encoded()
+        }
+        let names = SessionManager.speakerNames(session, forNewTranscript: text)
+        meta.updateValue(names.metaValue, forKey: SpeakerNames.metaKey)
+        try SessionManager.commitResult(.transcription, in: session, files: files, meta: meta)
         for line in SubtitleExporter.export(
-            transcript: text,
+            transcript: names.apply(to: text),
             to: session,
             formatNames: config.integrations.exportFormats,
         ) {
@@ -84,7 +92,8 @@ extension PipelineRunner {
 
         let startedAt = Date()
         let userMessage = SummaryContext.userMessage(
-            transcript: transcript,
+            // The summary gets the names the user gave the speakers.
+            transcript: SessionManager.speakerNames(session).apply(to: transcript),
             meeting: SummaryContext.meeting(in: session),
         )
         let (accumulated, tokenUsage) = try await SummaryRetry.run(
@@ -203,8 +212,11 @@ extension PipelineRunner {
             .summarization,
             in: session,
             files: files,
-            meta: ["summarization_meta": usage.dict()],
+            // A new summary is not the user's edit.
+            meta: ["summarization_meta": usage.dict(), SessionManager.summaryEditedKey: nil],
         )
+        // A new summary uses the fixed speakers: no need to offer another.
+        dismissSummaryOutdated(session)
     }
 
     /// Record a failed history run on the session, unless it was cancelled.
@@ -241,7 +253,8 @@ extension PipelineRunner {
     /// Paths of sessions a job transcribes or summarizes now. A path that
     /// leaves the set marks a finished run.
     var activeSessionPaths: Set<String> {
-        Set(jobs.filter { $0.isTranscribing || $0.isSummarizing }.map { Self.pathKey($0.session) })
+        let active = jobs.filter { $0.isTranscribing || $0.isSummarizing || $0.isFixingSpeakers }
+        return Set(active.map { Self.pathKey($0.session) })
     }
 
     /// True while `session` is recorded, waits for a post-recording answer,
@@ -266,7 +279,7 @@ extension PipelineRunner {
         if stage == .transcription {
             // Subtitles must match the restored transcript. With no readable
             // transcript, no subtitle file stays.
-            let text = try? String(contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8)
+            let text = SessionManager.namedTranscript(session)
             for line in SubtitleExporter.export(
                 transcript: text ?? "",
                 to: session,

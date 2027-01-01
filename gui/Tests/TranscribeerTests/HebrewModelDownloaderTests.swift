@@ -122,7 +122,7 @@ private final class DownloadURLProtocol: URLProtocol, @unchecked Sendable {
         transfer.withLock { task in
             task = Task {
                 do {
-                    for _ in 0..<500 {
+                    for _ in 0..<12_000 {
                         try Task.checkCancellation()
                         if FileManager.default.fileExists(atPath: gate.appendingPathComponent("continue").path) {
                             client?.urlProtocol(self, didLoad: data.suffix(from: midpoint))
@@ -154,7 +154,7 @@ private func makeMockSession(
 }
 
 private func waitForFile(_ url: URL) async throws {
-    for _ in 0..<200 {
+    for _ in 0..<6_000 {
         if FileManager.default.fileExists(atPath: url.path) { return }
         try await Task.sleep(for: .milliseconds(10))
     }
@@ -375,7 +375,7 @@ struct HebrewModelDownloaderTests {
         let task = Task { try await downloader.download(entry) }
         defer { task.cancel() }
 
-        for _ in 0..<200 {
+        for _ in 0..<6_000 {
             if let progress = downloader.progress, progress > 0, progress < 1 { break }
             try await Task.sleep(for: .milliseconds(10))
         }

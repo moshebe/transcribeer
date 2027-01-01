@@ -1,5 +1,6 @@
 import Foundation
 import os.log
+import TranscribeerSessions
 
 private let resultsLogger = Logger(subsystem: "com.transcribeer", category: "session-results")
 
@@ -21,7 +22,7 @@ enum PipelineStage: String, CaseIterable, Sendable {
     /// Every file a run of this stage writes, result file first.
     var files: [String] {
         switch self {
-        case .transcription: [resultFile]
+        case .transcription: [resultFile, SessionSegments.fileName]
         case .summarization: [resultFile, "description.txt", "outline.json"]
         }
     }
@@ -29,8 +30,10 @@ enum PipelineStage: String, CaseIterable, Sendable {
     /// The `meta.json` keys a run of this stage writes.
     var metaKeys: [String] {
         switch self {
-        case .transcription: ["language", "detected_language", "transcription_meta"]
-        case .summarization: ["summarization_meta"]
+        // The speaker names belong to the labels of one transcript: they go
+        // into the previous version with it and come back on restore.
+        case .transcription: ["language", "detected_language", "transcription_meta", SpeakerNames.metaKey]
+        case .summarization: ["summarization_meta", SessionManager.summaryEditedKey]
         }
     }
 }

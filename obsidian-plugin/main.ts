@@ -21,6 +21,25 @@ function readFileOptional(filePath: string): string | null {
 interface SessionMeta {
   name?: string;
   participants?: { name?: string; isMe?: boolean }[];
+  /** Names the user gave to speaker labels ("Speaker 0" -> "Dana"). */
+  speaker_names?: Record<string, string>;
+}
+
+const TRANSCRIPT_HEADER = /^(\s*\[\d+(?::\d{2}){1,2} -> \d+(?::\d{2}){1,2}\]\s+)([^:]+?)(\s*:)/;
+
+/** The transcript with each speaker label replaced by the name the user gave it. */
+function applySpeakerNames(transcript: string, names: Record<string, string> | undefined): string {
+  if (!names || Object.keys(names).length === 0) return transcript;
+  return transcript
+    .split("\n")
+    .map((line) => {
+      const match = TRANSCRIPT_HEADER.exec(line);
+      if (!match) return line;
+      const name = names[match[2].trim()];
+      if (typeof name !== "string" || name.length === 0) return line;
+      return match[1] + name + match[3] + line.slice(match[0].length);
+    })
+    .join("\n");
 }
 
 const FORBIDDEN_FILENAME_CHARS = /[\\/:|?*<>"\n\r\t]/g;
@@ -346,7 +365,7 @@ export default class TranscribeerPlugin extends Plugin {
     lines.push(summary);
 
     if (transcript) {
-      const blockquoted = transcript
+      const blockquoted = applySpeakerNames(transcript, meta?.speaker_names)
         .split("\n")
         .map((l) => `> ${l}`)
         .join("\n");

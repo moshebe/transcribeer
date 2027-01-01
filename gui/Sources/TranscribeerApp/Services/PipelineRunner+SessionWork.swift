@@ -40,6 +40,7 @@ extension PipelineRunner {
             // An outline job changes neither tab: the summary and the
             // transcript stay readable while it runs.
             case .outline: return .none
+            case .speakers: return isSummary ? .none : .running
             }
         }
 

@@ -245,8 +245,8 @@ final class TranscriptionService {
     ///
     /// Cancel the calling task to stop it: every backend stops on cancellation.
     ///
-    /// - Returns: Formatted transcript text.
-    func transcribe(session: URL, config: AppConfig, run: TranscriptionRun) async throws -> String {
+    /// - Returns: The transcript text and its `segments.json` content.
+    func transcribe(session: URL, config: AppConfig, run: TranscriptionRun) async throws -> TranscriptResult {
         let timing = try readTiming(from: session)
         let backend = TranscriptionBackend.from(config.transcriptionBackend)
         if backend.isLocal {
@@ -280,7 +280,7 @@ final class TranscriptionService {
         config: AppConfig,
         timing: DualSourceTranscriber.TimingInfo,
         run: TranscriptionRun,
-    ) async throws -> String {
+    ) async throws -> TranscriptResult {
         disarmIdleTimer()
         run.detectedLanguage = nil
 
@@ -335,7 +335,7 @@ final class TranscriptionService {
         }
 
         run.liveSegments = output.segments.map(Self.toLiveSegment)
-        return TranscriptFormatter.formatDual(output.segments)
+        return TranscriptResult(output.segments)
     }
 
     /// Unload the current model and free memory.

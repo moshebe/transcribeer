@@ -10,6 +10,8 @@ final class ProcessingJob: Identifiable {
         case summary
         /// An outline for an older session. Uses the summary's lane.
         case outline
+        /// "Fix Speakers": speaker separation on this Mac.
+        case speakers
     }
 
     enum Phase: Equatable {
@@ -40,6 +42,8 @@ final class ProcessingJob: Identifiable {
     var isTranscribing = false
     /// True while the summary streams for this job.
     var isSummarizing = false
+    /// True while this job labels the speakers again ("Fix Speakers").
+    var isFixingSpeakers = false
     /// Why a waiting job does not start yet; `nil` while it runs.
     var blockReason: LaneScheduler.BlockReason?
 
@@ -54,6 +58,7 @@ final class ProcessingJob: Identifiable {
         stage = switch item.job.kind {
         case .summarize: .summary
         case .outline: .outline
+        case .fixSpeakers: .speakers
         case .recording, .transcribe: .transcription
         }
     }
@@ -65,6 +70,7 @@ final class ProcessingJob: Identifiable {
         switch stage {
         case .transcription: .transcription(transcriptionBackend)
         case .summary, .outline: .summary(summaryBackend)
+        case .speakers: .local
         }
     }
 
@@ -84,7 +90,10 @@ final class ProcessingJob: Identifiable {
 
     /// The pipeline phase this job shows when it is the only one running.
     var appState: AppState {
-        stage == .transcription ? .transcribing : .summarizing
+        switch stage {
+        case .transcription, .speakers: .transcribing
+        case .summary, .outline: .summarizing
+        }
     }
 
     /// Give the job a place, or resume it when it waits for its next stage.

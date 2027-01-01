@@ -2,6 +2,7 @@ import Foundation
 import os
 import Testing
 import TranscribeerCore
+import TranscribeerSessions
 @testable import TranscribeerApp
 
 /// Pipeline gate for speaker labels on the cloud path: the microphone is
@@ -105,5 +106,43 @@ extension PipelineE2ETests {
     static func transcriptLines(_ session: URL) throws -> [(speaker: String, text: String)] {
         let transcript = try String(contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8)
         return TranscriptFormatter.parse(transcript).map { (speaker: $0.speaker, text: $0.text) }
+    }
+}
+
+// MARK: - segments.json
+
+extension PipelineE2ETests {
+    @Test("A transcription saves segments.json: source, times and text of each segment, before joining")
+    func transcriptionSavesSegments() async throws {
+        let mock = try await MockCloud()
+        defer { mock.stop() }
+        let session = try Self.makeSession(from: "en_two_source_call")
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+
+        let result = await PipelineRunner().transcribeSession(session, config: mock.config)
+
+        #expect(result.ok, "\(result.error)")
+        let file = try #require(SessionSegments.read(session))
+        #expect(file.version == SessionSegments.currentVersion)
+        #expect(Set(file.segments.map(\.source)) == [.mic, .sys])
+        #expect(file.segments.allSatisfy { $0.text == Self.segmentText })
+        #expect(file.segments.allSatisfy { $0.end > $0.start })
+    }
+
+    @Test("A second transcription moves segments.json into the previous version with the transcript")
+    func segmentsFollowPreviousVersion() async throws {
+        let mock = try await MockCloud()
+        defer { mock.stop() }
+        let session = try Self.makeMicOnlySession()
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+        let runner = PipelineRunner()
+
+        #expect(await runner.transcribeSession(session, config: mock.config).ok)
+        let first = try #require(SessionSegments.read(session))
+        #expect(await runner.transcribeSession(session, config: mock.config).ok)
+
+        let previous = SessionManager.previousDir(session)
+        #expect(SessionSegments.read(previous) == first)
+        #expect(SessionSegments.read(session) != nil)
     }
 }

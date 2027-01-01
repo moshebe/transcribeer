@@ -94,7 +94,8 @@ enum CloudTranscriptionCoordinator {
                 start: seg.start,
                 end: seg.end,
                 speaker: "Speaker",
-                text: seg.text
+                text: seg.text,
+                source: .mixed
             )
         }
     }

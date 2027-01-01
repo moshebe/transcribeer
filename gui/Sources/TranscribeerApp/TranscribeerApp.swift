@@ -264,6 +264,8 @@ struct TranscribeerApp: App {
         )
         Task { await runLaunchMaintenance(recovering: toRecover, sessionsDir: sessionsDir, ffmpegPath: ffmpegPath) }
         Task { await runRetentionPeriodically() }
+        // Read the History rows once now, so the first History window opens at once.
+        Task.detached(priority: .utility) { _ = SessionListCache.shared.load(sessionsDir: sessionsDir) }
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
         runner.concurrencyLimits = config.concurrency
@@ -328,17 +330,6 @@ struct TranscribeerApp: App {
             }
         }
         arm()
-    }
-
-    private func showFirstRunOnboardingIfNeeded() {
-        guard onboardingState.shouldShowOnboarding else { return }
-        openWindow(id: "onboarding")
-    }
-
-    /// Show History, or the setup wizard while setup is not finished.
-    private func showMainWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        openWindow(id: onboardingState.shouldShowOnboarding ? "onboarding" : "history")
     }
 
     // MARK: - Meeting integration
@@ -688,9 +679,20 @@ extension TranscribeerApp {
     }
 }
 
-// MARK: - First recording
+// MARK: - Main window and first recording
 
 private extension TranscribeerApp {
+    func showFirstRunOnboardingIfNeeded() {
+        guard onboardingState.shouldShowOnboarding else { return }
+        openWindow(id: "onboarding")
+    }
+
+    /// Show History, or the setup wizard while setup is not finished.
+    func showMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: onboardingState.shouldShowOnboarding ? "onboarding" : "history")
+    }
+
     /// The last step of the setup: record, and show the recording page, so
     /// the user sees that it works.
     func startFirstRecording() {

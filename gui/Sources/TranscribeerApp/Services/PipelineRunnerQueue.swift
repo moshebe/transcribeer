@@ -19,8 +19,10 @@ struct QueuedSession: Identifiable {
         /// Make `outline.json` for an older session from its transcript
         /// (Settings → Summarization → Older meetings).
         case outline
+        /// Label the speakers of the transcript again on this Mac ("Fix Speakers").
+        case fixSpeakers
 
-        enum Kind { case recording, transcribe, summarize, outline }
+        enum Kind { case recording, transcribe, summarize, outline, fixSpeakers }
 
         var kind: Kind {
             switch self {
@@ -28,6 +30,7 @@ struct QueuedSession: Identifiable {
             case .transcribe: .transcribe
             case .summarize: .summarize
             case .outline: .outline
+            case .fixSpeakers: .fixSpeakers
             }
         }
 
@@ -273,6 +276,8 @@ extension PipelineRunner {
             return await runSummarizeJob(job, profile: profile, overrides: overrides)
         case .outline:
             return await runOutlineJob(job)
+        case .fixSpeakers:
+            return await runFixSpeakersJob(job)
         }
     }
 

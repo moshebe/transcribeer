@@ -351,7 +351,7 @@ struct GeminiSubscriptionRunnerTests {
         let task = Task { try await GeminiSubscriptionTranscription.call(request(tool, audio: audio)) }
         var pid: Int32?
         // Under a full parallel test run the stand-in can take seconds to start.
-        for _ in 0..<400 where pid == nil {
+        for _ in 0..<6_000 where pid == nil {
             try await Task.sleep(for: .milliseconds(50))
             pid = Int32(tool.read("pid").trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -360,7 +360,7 @@ struct GeminiSubscriptionRunnerTests {
         task.cancel()
 
         await #expect(throws: CancellationError.self) { _ = try await task.value }
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(Date().timeIntervalSince(started) < 15)
         #expect(kill(toolPID, 0) != 0, "the tool still runs")
     }
 

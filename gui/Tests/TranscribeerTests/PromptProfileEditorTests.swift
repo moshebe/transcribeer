@@ -93,7 +93,7 @@ struct PromptProfileEditorTests {
         let editor = PromptProfileEditor(directory: directory, saveDelay: .milliseconds(20), usesTrash: false)
         editor.reload(select: "standup")
         editor.edit("Saved after a pause")
-        for _ in 0..<100 where editor.saveState != .saved {
+        for _ in 0..<6_000 where editor.saveState != .saved {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(onDisk("standup") == "Saved after a pause")
