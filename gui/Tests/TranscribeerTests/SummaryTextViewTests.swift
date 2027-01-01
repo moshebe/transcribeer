@@ -8,7 +8,7 @@ import Testing
 @MainActor
 struct SummaryTextViewTests {
     @MainActor
-    private final class Host {
+    final class Host {
         let scrollView: NSScrollView
         let textView: SummaryTextView
         let coordinator: SummaryEditorView.Coordinator
@@ -21,15 +21,17 @@ struct SummaryTextViewTests {
             let binding = Binding(get: { box }, set: { box = $0 })
             let view = SummaryEditorView(text: binding, controller: controller)
             coordinator = view.makeCoordinator()
-            textView = SummaryTextView(usingTextLayoutManager: false)
+            textView = SummaryTextView.make()
             textView.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
             textView.isRichText = false
             textView.allowsUndo = true
             scrollView = NSScrollView()
             scrollView.documentView = textView
+            textView.isVerticallyResizable = true
             textView.delegate = coordinator
             textView.textStorage?.delegate = coordinator
             textView.string = text
+            textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
             coordinator.restyle(textView)
             coordinator.text = Binding(
                 get: { [weak self] in self?.text ?? "" },

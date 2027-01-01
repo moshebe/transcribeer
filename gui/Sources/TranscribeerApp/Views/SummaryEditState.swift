@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os.log
 
@@ -39,6 +40,28 @@ final class SummaryEditState {
     @ObservationIgnored private var didSave = false
     /// Wait after the last key before a save.
     @ObservationIgnored var delay = Duration.milliseconds(700)
+    /// The save of the last change, kept for a save when the app quits.
+    @ObservationIgnored private var lastSave: Save?
+    @ObservationIgnored nonisolated(unsafe) private var quitObserver: NSObjectProtocol?
+    @ObservationIgnored private let center: NotificationCenter
+
+    /// `center` is the notification center that tells when the app quits.
+    init(center: NotificationCenter = .default) {
+        self.center = center
+        quitObserver = center.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: nil,
+        ) { [weak self] _ in
+            // AppKit posts it on the main thread, before the app ends: the
+            // save must run now, not after the save delay.
+            MainActor.assumeIsolated { self?.saveBeforeQuit() }
+        }
+    }
+
+    deinit {
+        if let quitObserver { center.removeObserver(quitObserver) }
+    }
 
     var isEditing: Bool { session != nil }
     var hasUnsavedText: Bool { isEditing && text != savedText }
@@ -54,6 +77,7 @@ final class SummaryEditState {
 
     /// Saves after a short pause in typing.
     func textDidChange(save: @escaping Save) {
+        lastSave = save
         guard hasUnsavedText else { return }
         saveTask?.cancel()
         status = .saving
@@ -83,6 +107,12 @@ final class SummaryEditState {
         return true
     }
 
+    /// Quit within the save delay: save now, so the last words are kept.
+    func saveBeforeQuit() {
+        guard let lastSave else { return }
+        flush(save: lastSave)
+    }
+
     /// Saves, then ends the edit.
     @discardableResult
     func finish(save: Save) -> FinishOutcome {
@@ -93,6 +123,7 @@ final class SummaryEditState {
         text = ""
         savedText = ""
         initialCaret = nil
+        lastSave = nil
         status = .unchanged
         didSave = false
         return .closed(changed: changed)

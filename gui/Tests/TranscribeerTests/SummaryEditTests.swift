@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import TranscribeerApp
@@ -157,6 +158,42 @@ struct SummaryEditTests {
             return nil
         }
         #expect(outcome == .closed(changed: false))
+        #expect(calls == 0)
+    }
+
+    @Test("Quit within the save delay saves the last words")
+    func saveOnQuit() {
+        let center = NotificationCenter()
+        let state = SummaryEditState(center: center)
+        state.delay = .seconds(60)
+        let folder = URL(fileURLWithPath: "/tmp/s")
+        var saved: [(URL, String)] = []
+        let save: SummaryEditState.Save = { url, text in
+            saved.append((url, text))
+            return nil
+        }
+        state.start(session: folder, text: "Notes", caret: nil)
+        state.text = "Notes and the last words"
+        state.textDidChange(save: save)
+        #expect(saved.isEmpty)
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        #expect(saved.map(\.1) == ["Notes and the last words"])
+        #expect(saved.map(\.0) == [folder])
+        #expect(state.status == .saved)
+    }
+
+    @Test("Quit with nothing new saves nothing")
+    func quitWithoutChange() {
+        let center = NotificationCenter()
+        let state = SummaryEditState(center: center)
+        var calls = 0
+        state.start(session: URL(fileURLWithPath: "/tmp/s"), text: "A", caret: nil)
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        state.textDidChange { _, _ in
+            calls += 1
+            return nil
+        }
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
         #expect(calls == 0)
     }
 

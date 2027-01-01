@@ -52,8 +52,9 @@ struct SummaryEditorView: NSViewRepresentable {
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
-        // TextKit 1: the find highlight and the task box use the layout manager.
-        let textView = SummaryTextView(usingTextLayoutManager: false)
+        // TextKit 1: the hidden marks, the find highlight and the task box
+        // use the layout manager.
+        let textView = SummaryTextView.make()
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
@@ -65,10 +66,14 @@ struct SummaryEditorView: NSViewRepresentable {
         textView.delegate = context.coordinator
         textView.textStorage?.delegate = context.coordinator
         textView.string = text
-        context.coordinator.restyle(textView)
-        controller.textView = textView
         let caret = min(initialCaret ?? (text as NSString).length, (text as NSString).length)
         textView.setSelectedRange(NSRange(location: caret, length: 0))
+        context.coordinator.restyle(textView)
+        textView.onFocusOrMouseUp = { [weak coordinator = context.coordinator, weak textView] in
+            guard let textView else { return }
+            coordinator?.updateMarks(textView)
+        }
+        controller.textView = textView
         DispatchQueue.main.async {
             textView.window?.makeFirstResponder(textView)
             textView.scrollRangeToVisible(textView.selectedRange())
@@ -115,6 +120,10 @@ struct SummaryEditorView: NSViewRepresentable {
         var text: Binding<String>
         let controller: SummaryEditorController
         private var lockedRanges: [NSRange] = []
+        private var analysis: MarkdownEditorAnalysis.Result?
+        /// The text `analysis` was made from. A selection change can come
+        /// before `textDidChange`; then the analysis is old and waits.
+        private var analyzedText = ""
 
         init(text: Binding<String>, controller: SummaryEditorController) {
             self.text = text
@@ -124,10 +133,28 @@ struct SummaryEditorView: NSViewRepresentable {
         func restyle(_ textView: SummaryTextView) {
             guard let storage = textView.textStorage else { return }
             let analysis = MarkdownEditorAnalysis.analyze(storage.string)
+            self.analysis = analysis
+            analyzedText = storage.string
             lockedRanges = analysis.lockedRanges
             textView.lockedRanges = analysis.lockedRanges
             SummaryEditorStyler.apply(analysis, to: storage)
             updateTypingAttributes(textView)
+            updateMarks(textView)
+        }
+
+        /// Shows the marks in the lines with the caret or the selection and
+        /// hides them in all other lines. Waits while the mouse is down.
+        func updateMarks(_ textView: SummaryTextView) {
+            guard !textView.isTrackingMouse, let analysis, let layoutManager = textView.summaryLayoutManager,
+                  let storage = textView.textStorage
+            else { return }
+            guard storage.string == analyzedText else { return }
+            let source = storage.string as NSString
+            // Without the focus there is no caret, so every line hides its marks.
+            let active = textView.hasFocus
+                ? MarkdownDisplayRules.activeLines(analysis.lines, selection: textView.selectedRange())
+                : []
+            layoutManager.apply(MarkdownDisplayRules.rules(analysis, source: source, active: active))
         }
 
         func textView(
@@ -150,6 +177,7 @@ struct SummaryEditorView: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView = notification.object as? SummaryTextView else { return }
             updateTypingAttributes(textView)
+            updateMarks(textView)
         }
 
         /// New text takes the direction of the paragraph it goes into.

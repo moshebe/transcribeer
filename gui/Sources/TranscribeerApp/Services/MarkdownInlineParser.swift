@@ -84,7 +84,7 @@ enum MarkdownInlineParser {
             Span(range: NSRange(location: match.range.location, length: 1), style: .syntax),
             Span(range: text, style: .linkText),
             Span(range: NSRange(location: NSMaxRange(text), length: 2), style: .syntax),
-            Span(range: address, style: .linkAddress),
+            Span(range: address, style: .linkTarget),
             Span(range: NSRange(location: NSMaxRange(address), length: 1), style: .syntax),
         ]
     }

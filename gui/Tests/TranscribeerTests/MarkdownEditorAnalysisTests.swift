@@ -96,7 +96,7 @@ struct MarkdownEditorAnalysisTests {
         let found = spans.map { "\($0.style):" + (text as NSString).substring(with: $0.range) }
         #expect(Set(found) == [
             "bold:bold", "italic:italic", "code:co**de**", "linkText:link",
-            "linkAddress:https://example.com", "strike:old",
+            "linkTarget:https://example.com", "strike:old",
         ])
     }
 

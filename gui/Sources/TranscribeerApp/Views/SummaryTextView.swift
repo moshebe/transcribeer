@@ -50,6 +50,47 @@ final class SummaryTextView: NSTextView {
     /// Tables, which the user cannot change here.
     var lockedRanges: [NSRange] = []
     var onEscape: (() -> Void)?
+    /// True while the mouse button is down in the text. The hidden marks do
+    /// not change then, so the text does not move under a drag.
+    private(set) var isTrackingMouse = false
+    /// The mouse button went up, or the focus came or went: the marks
+    /// follow the selection again.
+    var onFocusOrMouseUp: (() -> Void)?
+
+    /// The caret is shown: the view has the focus. A view outside a window
+    /// (in tests) counts as focused.
+    var hasFocus: Bool {
+        guard let window else { return true }
+        return window.firstResponder === self
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { DispatchQueue.main.async { [weak self] in self?.onFocusOrMouseUp?() } }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { DispatchQueue.main.async { [weak self] in self?.onFocusOrMouseUp?() } }
+        return accepted
+    }
+
+    /// A TextKit 1 text view with `SummaryLayoutManager`, which hides the
+    /// Markdown marks outside the line with the caret.
+    static func make() -> SummaryTextView {
+        let storage = NSTextStorage()
+        let layoutManager = SummaryLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layoutManager.addTextContainer(container)
+        return SummaryTextView(frame: .zero, textContainer: container)
+    }
+
+    var summaryLayoutManager: SummaryLayoutManager? {
+        layoutManager as? SummaryLayoutManager
+    }
 
     // MARK: - Commands
 
@@ -165,7 +206,11 @@ final class SummaryTextView: NSTextView {
             apply(edit, undoName: "Checklist")
             return
         }
+        // `super` runs the drag loop and returns at mouse up.
+        isTrackingMouse = true
         super.mouseDown(with: event)
+        isTrackingMouse = false
+        onFocusOrMouseUp?()
     }
 
     /// The task box under the mouse. The insertion index can be on either

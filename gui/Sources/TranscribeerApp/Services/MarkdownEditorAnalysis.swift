@@ -43,6 +43,8 @@ enum MarkdownEditorAnalysis {
 
     enum InlineStyle: Equatable {
         case bold, italic, boldItalic, strike, code, linkText, linkAddress
+        /// The address inside `[text](address)`. A bare address is `.linkAddress`.
+        case linkTarget
         /// Markup characters, such as `**`, `[`, `](` and `)`.
         case syntax
     }

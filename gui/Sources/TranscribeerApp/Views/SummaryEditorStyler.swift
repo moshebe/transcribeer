@@ -110,7 +110,7 @@ enum SummaryEditorStyler {
         case .linkText:
             storage.addAttribute(.foregroundColor, value: NSColor.linkColor, range: range)
             storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-        case .linkAddress:
+        case .linkAddress, .linkTarget:
             storage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
         case .syntax:
             storage.addAttribute(.foregroundColor, value: NSColor.tertiaryLabelColor, range: range)
