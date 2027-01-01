@@ -26,6 +26,9 @@ enum CalendarEnricher {
         events: EventsSource? = nil,
     ) async -> String? {
         guard config.calendarEnricherEnabled else { return nil }
+        if SessionManager.isCalendarChosenByUser(SessionManager.readMeta(session)) {
+            return "calendar(\(stage.rawValue)): skipped, the user chose the event"
+        }
         let source = events ?? eventsSource(for: config)
         guard let candidates = await source(CalendarEventMatcher.recordingWindow(start: start, end: end)) else {
             return "calendar(\(stage.rawValue)): skipped, no calendar access"
@@ -33,6 +36,10 @@ enum CalendarEnricher {
         // A cancelled start match (the recording stopped) leaves the stop match alone.
         if stage == .start, Task.isCancelled {
             return "calendar(start): cancelled, recording stopped"
+        }
+        // The user can pick an event while the calendar read runs.
+        if SessionManager.isCalendarChosenByUser(SessionManager.readMeta(session)) {
+            return "calendar(\(stage.rawValue)): skipped, the user chose the event"
         }
         guard let match = CalendarEventMatcher.bestMatch(candidates, start: start, end: end) else {
             // A full-window match is authoritative: drop a start-time guess it does not confirm.

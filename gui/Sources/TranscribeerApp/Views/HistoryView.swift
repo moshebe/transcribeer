@@ -526,7 +526,8 @@ struct HistoryView: View {
                     SessionManager.clearFailure(session.path)
                     refresh()
                     loadDetail(sessionID: session.id)
-                }
+                },
+                calendarHooks: calendarHooks(for: session)
             )
         } else if selectedSessionIDs.count > 1 {
             ContentUnavailableView(
@@ -609,6 +610,20 @@ struct HistoryView: View {
     /// headers.
     private var groupedSessions: [SessionGroup] {
         SessionGrouper.group(filteredSessions, now: Date())
+    }
+
+    private func calendarHooks(for session: Session) -> SessionCalendarHooks {
+        SessionCalendarHooks(
+            autoMatchEnabled: config.calendarEnricherEnabled,
+            enableAutoMatch: {
+                config.calendarEnricherEnabled = true
+                ConfigManager.save(config)
+            },
+            metaChanged: {
+                refresh()
+                if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
+            },
+        )
     }
 
     private var selectedSession: Session? {

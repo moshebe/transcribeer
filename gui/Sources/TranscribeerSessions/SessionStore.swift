@@ -30,14 +30,22 @@ public struct SessionRecord: Equatable, Sendable {
     public let calendarTitle: String?
     public let calendarOrganizer: String?
     public let calendarAttendees: [Attendee]
+    public let calendarStart: Date?
+    public let calendarEnd: Date?
+    public let calendarLocation: String?
+    /// The cleaned event description. The app removes join links, phone
+    /// numbers, passcodes and emails before it saves it.
+    public let calendarAgenda: String?
+    /// The invited people with the user's edits (`SessionPeople`).
+    public let invited: [SessionPeople.Person]
     /// `transcription_meta.audio_seconds`: a duration that needs no audio file.
     let transcribedAudioSeconds: Double?
 
     /// Names of the people in the meeting: participants seen during the
-    /// recording, else the calendar invitees (name, else email).
+    /// recording, else the calendar invitees with the user's edits (name, else email).
     public var participantNames: [String] {
         if !participants.isEmpty { return participants.map(\.name) }
-        return calendarAttendees.compactMap { $0.name ?? $0.email }
+        return invited.compactMap { $0.name.isEmpty ? $0.email : $0.name }
     }
 }
 
@@ -111,6 +119,11 @@ public struct SessionStore: Sendable {
             calendarTitle: event?["title"] as? String,
             calendarOrganizer: event?["organizer"] as? String,
             calendarAttendees: Self.attendees(event?["attendees"]),
+            calendarStart: SessionFiles.parseDate(event?["start"]),
+            calendarEnd: SessionFiles.parseDate(event?["end"]),
+            calendarLocation: Self.nonEmpty(event?["location"]),
+            calendarAgenda: Self.nonEmpty(event?["agenda"]),
+            invited: SessionPeople.people(in: meta),
             transcribedAudioSeconds: (transcription?["audio_seconds"] as? NSNumber)?.doubleValue,
         )
     }
@@ -198,6 +211,11 @@ public struct SessionStore: Sendable {
         guard let resolved = realpath(url.path, nil) else { return nil }
         defer { free(resolved) }
         return URL(fileURLWithPath: String(cString: resolved))
+    }
+
+    private static func nonEmpty(_ raw: Any?) -> String? {
+        guard let text = raw as? String, !text.isEmpty else { return nil }
+        return text
     }
 
     private static func attendees(_ raw: Any?) -> [SessionRecord.Attendee] {

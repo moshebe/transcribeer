@@ -5,6 +5,12 @@ All notable changes are documented here.
 ## 0.6.0 - 2027-01-01
 
 New:
+- A "Find calendar event" button on every session page, old sessions too, also when the automatic match is off. It lists the events of the macOS Calendar (Google accounts included) near the recording time, best match first, with the time, how much of the recording each covers, the calendar and the guests, and says why the first one is suggested. Search ±4 hours or another day. Declined events go lower and all-day events last.
+- An event you pick is saved as your choice: an automatic match never replaces or removes it. After a pick, the panel shows only the chosen event and its questions; "Choose Another Event" opens the list again. Change the event, remove the match, or undo. The event title names an unnamed session; a name you wrote stays unless you choose "Use Title". After a good pick, the app offers to turn on the automatic match.
+- The session page shows the meeting context: time, organizer, location, agenda and the invited people with their answers. Add, remove and rename people; a later match keeps your edits. Invited people are kept apart from the people the app saw in the call.
+- "Use in summary" (on for an event you pick) sends the event title, the names of the invited people and the agenda to the next summary. Join links, phone numbers, passcodes, conference text and email addresses are removed, and the agenda goes in a marked block as data. "What the summary gets" shows the exact text. After a change on a session with a summary, "Summarize Again…" is offered; it never starts alone.
+- The first press asks for calendar access with a short reason. Without access, the panel links to System Settings; without a Google account in Calendar, it shows how to add one.
+- The MCP server's `get_meeting` returns the event start and end, location, agenda and the invited names with your edits.
 - Opening the app from Spotlight, Finder or the Dock shows the main window, also when the app already runs. The "open app" hotkey does the same. A start at login stays in the menu bar.
 - A new session page: a comfortable text width, larger text, and the player with its waveform at the bottom.
 - Hebrew and English in one summary: each paragraph and list reads from its own side.

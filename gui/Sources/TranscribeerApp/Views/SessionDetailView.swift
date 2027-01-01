@@ -26,6 +26,7 @@ struct SessionDetailView: View {
     /// Swap the current transcript or summary with its previous version.
     let onRestore: (PipelineStage) -> Void
     let onDismissFailure: () -> Void
+    var calendarHooks = SessionCalendarHooks()
 
     /// Everything the detail view wants to override for a single regenerate:
     /// prompt profile, model, and one-shot "focus on X" instructions. A nil
@@ -86,6 +87,8 @@ struct SessionDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 SessionHeaderView(
                     detail: detail,
+                    folder: session.path,
+                    calendarHooks: calendarHooksWithSummary,
                     name: $name,
                     onSubmitName: {
                         nameSaveTask?.cancel()
@@ -190,6 +193,12 @@ struct SessionDetailView: View {
         .onChange(of: isSummarizingThisSession) { _, isActive in
             summaryStartedAt = isActive ? (summaryStartedAt ?? Date()) : nil
         }
+    }
+
+    private var calendarHooksWithSummary: SessionCalendarHooks {
+        var hooks = calendarHooks
+        hooks.summarizeAgain = { onSummarize(SummaryRequest()) }
+        return hooks
     }
 
     /// Reset per-session editable state. Called on first load and whenever

@@ -6,12 +6,16 @@ import TranscribeerSessions
 /// the transcript and the summary were made.
 struct SessionHeaderView: View {
     let detail: SessionDetail
+    /// The session folder, for the calendar event and the invited people.
+    let folder: URL
+    var calendarHooks = SessionCalendarHooks()
     @Binding var name: String
     /// Return was pressed in the name field.
     let onSubmitName: () -> Void
     let onTranscribe: (SessionDetailView.TranscribeRequest) -> Void
 
     @State private var showUsage = false
+    @State private var calendar: SessionCalendarModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -28,8 +32,21 @@ struct SessionHeaderView: View {
             .foregroundStyle(.secondary)
 
             provenance
+
+            if let calendar, calendar.event != nil || !calendar.people.isEmpty {
+                SessionMeetingContextCard(model: calendar)
+                    .padding(.top, 8)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear(perform: makeCalendarModel)
+        .onChange(of: folder) { _, _ in makeCalendarModel() }
+        // A rename or an automatic match (recording stop) changes meta.json.
+        .onChange(of: detail.name) { _, _ in calendar?.reload() }
+    }
+
+    private func makeCalendarModel() {
+        calendar = SessionCalendarModel(folder: folder, hooks: calendarHooks)
     }
 
     @ViewBuilder
@@ -42,6 +59,10 @@ struct SessionHeaderView: View {
         if !detail.participants.isEmpty {
             if separator { dot }
             SessionParticipantsRow(participants: detail.participants)
+        }
+        if let calendar {
+            if separator { dot }
+            SessionCalendarButton(model: calendar)
         }
     }
 
