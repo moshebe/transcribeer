@@ -119,7 +119,16 @@ struct TranscribeerApp: App {
         .defaultSize(width: 900, height: 600)
 
         Window("Setup", id: "onboarding") {
-            OnboardingSheet(state: onboardingState)
+            OnboardingSheet(
+                state: onboardingState,
+                config: $config,
+                services: .live(transcription: runner.transcriptionService),
+                saveConfig: { ConfigManager.save($0) },
+                startRecording: { [runner] in
+                    guard !runner.state.isRecording else { return }
+                    runner.startRecording(config: ConfigManager.load())
+                }
+            )
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)

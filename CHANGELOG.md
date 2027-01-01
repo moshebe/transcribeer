@@ -31,6 +31,12 @@ New:
 - Notes written during a recording are saved as you type, when the recording stops and when the app quits.
 - The level meter reads the audio only while the window is on screen. With Reduce Motion the meter moves in steps, without animation.
 - Hebrew notes sit on the right side of the notes editor.
+- A new first-run setup in six steps: welcome, languages, speech models, permissions, summaries and a sound test. Each choice says if it runs on this Mac for free or sends data to a company.
+- The setup picks Hebrew when the Mac lists Hebrew, and starts the ivrit.ai model download at once. You can go on while it downloads.
+- Each permission is explained in one sentence before macOS asks. If you say no, the setup goes on and says what will not work and where to turn it on later.
+- The summaries step finds a signed-in Claude, ChatGPT or Cursor subscription and Ollama on this Mac. An API key goes to the Keychain.
+- The last step shows live levels of the microphone and the meeting audio, then "Start your first recording".
+- The setup keeps its step when you close it. Run it again from Settings; it starts at the top. Users who finished the old setup do not see it again.
 
 Changed:
 - A new Settings window: pages in a sidebar on the left, a wide page on the right. You can resize, minimise and zoom the window, and it keeps its size and the last page. The arrow keys move between pages.
