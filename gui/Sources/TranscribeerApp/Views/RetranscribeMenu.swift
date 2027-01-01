@@ -16,6 +16,9 @@ struct RetranscribeMenu: View {
     let canTranscribe: Bool
     let hasTranscript: Bool
     let onTranscribe: (SessionDetailView.TranscribeRequest) -> Void
+    /// Why "Fix Speakers…" is off, or `nil` when it can run.
+    var fixSpeakersUnavailable: String? = SpeakerFixText.noTranscript
+    var onFixSpeakers: () -> Void = {}
 
     @State private var availability = TranscriptionBackendAvailability.localOnly
 
@@ -55,6 +58,13 @@ struct RetranscribeMenu: View {
                 }
                 .disabled(!isAvailable(backend))
             }
+            Divider()
+            Button(action: onFixSpeakers) {
+                Text("Fix Speakers…")
+                Text(fixSpeakersUnavailable ?? SpeakerFixText.menuSubtitle)
+            }
+            .disabled(fixSpeakersUnavailable != nil)
+            .help(fixSpeakersUnavailable ?? SpeakerFixText.menuSubtitle)
         } label: {
             Label(title, systemImage: "waveform.badge.magnifyingglass")
         } primaryAction: {

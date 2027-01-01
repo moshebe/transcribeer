@@ -32,6 +32,8 @@ public struct SessionRecord: Equatable, Sendable {
     public let calendarAttendees: [Attendee]
     /// `transcription_meta.audio_seconds`: a duration that needs no audio file.
     let transcribedAudioSeconds: Double?
+    /// Names the user gave to the speaker labels (`speaker_names`).
+    public var speakerNames = SpeakerNames()
 
     /// Names of the people in the meeting: participants seen during the
     /// recording, else the calendar invitees (name, else email).
@@ -112,13 +114,15 @@ public struct SessionStore: Sendable {
             calendarOrganizer: event?["organizer"] as? String,
             calendarAttendees: Self.attendees(event?["attendees"]),
             transcribedAudioSeconds: (transcription?["audio_seconds"] as? NSNumber)?.doubleValue,
+            speakerNames: SpeakerNames(meta: meta),
         )
     }
 
     // MARK: - Artifacts
 
+    /// `transcript.txt` with the speaker names applied.
     public func transcript(of record: SessionRecord) -> String? {
-        readText(SessionFiles.transcriptFile, in: record.folder)
+        readText(SessionFiles.transcriptFile, in: record.folder).map(record.speakerNames.apply(to:))
     }
 
     public func summary(of record: SessionRecord) -> String? {

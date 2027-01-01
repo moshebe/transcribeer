@@ -57,9 +57,13 @@ extension PipelineRunner {
         if let segments {
             files[SessionSegments.fileName] = try segments.encoded()
         }
+        // Names stay only for labels the new transcript still has.
+        let labels = Set(TranscriptParser.parse(text).map(\.speaker))
+        let names = SpeakerNames(SessionManager.speakerNames(session).byLabel.filter { labels.contains($0.key) })
+        meta[SpeakerNames.metaKey] = names.metaValue
         try SessionManager.commitResult(.transcription, in: session, files: files, meta: meta)
         for line in SubtitleExporter.export(
-            transcript: text,
+            transcript: names.apply(to: text),
             to: session,
             formatNames: config.integrations.exportFormats,
         ) {
@@ -90,7 +94,8 @@ extension PipelineRunner {
 
         let startedAt = Date()
         let userMessage = SummaryContext.userMessage(
-            transcript: transcript,
+            // The summary gets the names the user gave the speakers.
+            transcript: SessionManager.speakerNames(session).apply(to: transcript),
             meeting: SummaryContext.meeting(in: session),
         )
         let (accumulated, tokenUsage) = try await SummaryRetry.run(
@@ -153,6 +158,8 @@ extension PipelineRunner {
             files: files,
             meta: ["summarization_meta": usage.dict()],
         )
+        // A new summary uses the fixed speakers: no need to offer another.
+        dismissSummaryOutdated(session)
     }
 
     /// Record a failed history run on the session, unless it was cancelled.
@@ -189,7 +196,8 @@ extension PipelineRunner {
     /// Paths of sessions a job transcribes or summarizes now. A path that
     /// leaves the set marks a finished run.
     var activeSessionPaths: Set<String> {
-        Set(jobs.filter { $0.isTranscribing || $0.isSummarizing }.map { Self.pathKey($0.session) })
+        let active = jobs.filter { $0.isTranscribing || $0.isSummarizing || $0.isFixingSpeakers }
+        return Set(active.map { Self.pathKey($0.session) })
     }
 
     /// True while `session` is recorded, waits for a post-recording answer,
@@ -214,7 +222,7 @@ extension PipelineRunner {
         if stage == .transcription {
             // Subtitles must match the restored transcript. With no readable
             // transcript, no subtitle file stays.
-            let text = try? String(contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8)
+            let text = SessionManager.namedTranscript(session)
             for line in SubtitleExporter.export(
                 transcript: text ?? "",
                 to: session,

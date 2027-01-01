@@ -54,12 +54,16 @@ extension SessionFormatContractTests {
         #expect(try Self.json(written) == Self.json(pinned.appendingPathComponent(SessionSegments.fileName)))
     }
 
-    @Test("The MCP reader ignores segments.json: the transcript is transcript.txt")
-    func mcpReaderIgnoresSegments() throws {
+    @Test("The MCP reader ignores segments.json and applies speaker_names to transcript.txt")
+    func mcpReaderAppliesNames() throws {
         let session = try Self.copySession(Self.speakers)
         defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
         let store = SessionStore(root: session.deletingLastPathComponent())
         let record = try store.session(id: Self.speakers)
-        #expect(store.transcript(of: record)?.hasPrefix("[00:00 -> 00:04] Speaker 0:") == true)
+        #expect(record.speakerNames.byLabel == ["Speaker 0": "Noa", "Speaker 1": "Eli"])
+        let lines = TranscriptParser.parse(store.transcript(of: record) ?? "")
+        #expect(lines.map(\.speaker) == ["Noa", "Eli", "Noa"])
+        let onDisk = try String(contentsOf: session.appendingPathComponent("transcript.txt"), encoding: .utf8)
+        #expect(onDisk.hasPrefix("[00:00 -> 00:04] Speaker 0:"), "transcript.txt keeps its labels")
     }
 }

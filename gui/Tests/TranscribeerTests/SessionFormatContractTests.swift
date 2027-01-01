@@ -158,7 +158,8 @@ struct SessionFormatContractTests {
         #expect(record.notes == detail.notes)
         #expect(record.participants == detail.participants)
         #expect(store.summary(of: record) == detail.summary)
-        #expect(store.transcript(of: record) == detail.transcript)
+        // The MCP server applies the speaker names, as the page does.
+        #expect(store.transcript(of: record) == detail.namedTranscript)
         #expect(store.list().map(\.id) == [name])
     }
 

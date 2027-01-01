@@ -138,6 +138,9 @@ final class PipelineRunner {
     var concurrencyLimits = ConcurrencyLimits() {
         didSet { requestSchedule() }
     }
+    /// Sessions whose speakers were fixed after their summary was made:
+    /// the detail offers "Summarize Again…". See `PipelineRunner+Speakers.swift`.
+    var summaryOutdatedSessions: Set<String> = []
     @ObservationIgnored var nextJobOrder = 0
     @ObservationIgnored var isScheduleRequested = false
     /// Phase of the processing queue. Mirrored into `state` whenever no

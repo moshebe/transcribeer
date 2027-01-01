@@ -66,6 +66,15 @@ struct SessionDetail {
     var lastFailure: SessionFailure?
     /// Stages with a previous result the user can restore.
     var restorableStages: Set<PipelineStage> = []
+    /// Names the user gave to the speaker labels (`speaker_names`).
+    var speakerNames = SpeakerNames()
+    /// People of the session to pick a speaker name from.
+    var people: [String] = []
+    /// Why "Fix Speakers" is off for this session; `nil` when it can run.
+    var speakerFixUnavailable: SpeakerFix.Unavailable? = .noTranscript
+
+    /// The transcript as it is shown, copied and exported: with the speaker names.
+    var namedTranscript: String { speakerNames.apply(to: transcript) }
 }
 
 // MARK: - Session Manager
@@ -148,7 +157,9 @@ enum SessionManager {
         )
     }
 
-    static func sessionDetail(_ dir: URL) -> SessionDetail {
+    /// - Parameter otherLabel: the label of the other side in a call, whose
+    ///   lines "Fix Speakers" keeps.
+    static func sessionDetail(_ dir: URL, otherLabel: String = "Them") -> SessionDetail {
         let meta = readMeta(dir)
         let txPath = dir.appendingPathComponent("transcript.txt")
         let smPath = dir.appendingPathComponent("summary.md")
@@ -173,6 +184,9 @@ enum SessionManager {
                 .flatMap(PipelineUsage.init(dict:)),
             lastFailure: failure(in: meta),
             restorableStages: Set(PipelineStage.allCases.filter { hasPrevious($0, in: dir) }),
+            speakerNames: SpeakerNames(meta: meta),
+            people: people(in: meta),
+            speakerFixUnavailable: speakerFixPlan(dir, otherLabel: otherLabel).failureValue,
         )
     }
 

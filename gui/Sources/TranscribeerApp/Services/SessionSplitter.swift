@@ -201,8 +201,15 @@ enum SessionSplitter {
             try? right.write(to: newPath, atomically: true, encoding: .utf8)
         }
         // The subtitle files in the original folder cover the whole recording.
-        refreshSubtitles(in: originalDir, transcript: left, exportFormats: exportFormats)
-        refreshSubtitles(in: newDir, transcript: right, exportFormats: exportFormats)
+        // Both halves keep the speaker names of the recording.
+        let names = SessionManager.speakerNames(originalDir)
+        if let value = names.metaValue {
+            var meta = SessionManager.readMeta(newDir)
+            meta[SpeakerNames.metaKey] = value
+            SessionManager.writeMeta(newDir, meta)
+        }
+        refreshSubtitles(in: originalDir, transcript: names.apply(to: left), exportFormats: exportFormats)
+        refreshSubtitles(in: newDir, transcript: names.apply(to: right), exportFormats: exportFormats)
     }
 
     /// Split `segments.json` with the same rule as the transcript, so each

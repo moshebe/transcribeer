@@ -17,6 +17,8 @@ New:
 - A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
 - A subscription tool that prints nothing for 5 minutes (Codex: 15) is stopped, and the summary fails with an error that says so.
 - Each new transcript saves its segments in `segments.json` next to `transcript.txt`: the source (microphone or meeting audio), start, end and text of each segment, before the speakers are labelled and the lines joined. The file has a `version` field. It moves with the transcript into the previous version, is split with a session, and is deleted with the transcript by the clean-up of old sessions. Tools that do not know the file ignore it.
+- "Fix Speakers…" in the transcript menu and in the right-click menu of the History list labels the speakers of a meeting again, free and on this Mac. With `segments.json` it uses the current rules; without it, it runs the speaker separation on the microphone audio and splits the saved lines where the voice changes. "Them" lines stay. It runs as a job in the queue and can be stopped. The old transcript becomes the previous version, so Restore Previous brings it back. SRT and VTT files are made again when they are on. After it, the summary page offers "Summarize Again…". It is off, with the reason, when the transcript was edited so that its lines cannot be mapped.
+- Click a speaker label in the transcript ("Speaker 0") to give it a name for the whole transcript: type one or pick a person of the meeting. The names are saved as `speaker_names` in meta.json; transcript.txt keeps its labels. The names show on the page and in copy, search, exports, the MCP server, the Obsidian plugin and the text that the summary gets. Undo works, and two labels can have the same name.
 
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
@@ -28,7 +30,7 @@ Fixed:
   - In a meeting in a room (no speech on the meeting audio), microphone lines are labelled "Speaker".
   - With "Run diarization on mic when multiple speakers share it" on, the voices on the microphone are separated on this Mac as "Speaker 0", "Speaker 1", and so on. In a call with only you at the microphone, your lines stay "You". Before, only the WhisperKit backend used this setting. The separation runs on this Mac one meeting at a time and waits while you record, as other work on this Mac does. The progress row shows when it waits for the recording.
   - If the separation fails, the transcript is kept with the labels above. Before, the WhisperKit backend lost the transcript.
-  - Existing transcripts keep their labels. To correct one, transcribe it again.
+  - Existing transcripts keep their labels. To correct one, use Fix Speakers… or transcribe it again.
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.
 - A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost. A `meta.json` that cannot be read or copied is not written over.
 - Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.
