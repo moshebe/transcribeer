@@ -9,6 +9,7 @@ struct QueueView: View {
 
     let runner: PipelineRunner
     let sessions: [Session]
+    let config: AppConfig
     let onOpenSettings: () -> Void
     let onTryAgain: (Session) -> Void
 
@@ -68,7 +69,11 @@ struct QueueView: View {
                 .font(.title.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 6) {
-                Text(QueueText.limitsLine(runner.concurrencyLimits))
+                Text(QueueText.limitsLine(
+                    runner.concurrencyLimits,
+                    transcription: TranscriptionBackend.from(config.transcriptionBackend),
+                    summary: LLMBackend.from(config.llmBackend),
+                ))
                 Button("Change", action: onOpenSettings)
                     .buttonStyle(.link)
                     .accessibilityLabel("Change how many run at once")

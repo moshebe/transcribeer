@@ -16,7 +16,7 @@ enum QueueText {
 
     static func summaryPlace(_ backend: LLMBackend) -> String {
         switch backend {
-        case .ollama: "Ollama on this Mac"
+        case .ollama: "Ollama"
         case .openai: "OpenAI"
         case .anthropic: "Anthropic"
         case .gemini: "Gemini"
@@ -59,15 +59,20 @@ enum QueueText {
         return "\(what) \(why)"
     }
 
-    /// Header line: "Runs up to 2 transcriptions and 3 summaries at once."
-    /// Uses the API limits, the common case.
-    static func limitsLine(_ limits: ConcurrencyLimits) -> String {
-        let safe = limits.clamped
-        let transcriptions = safe.apiTranscriptions == 1
-            ? "1 transcription"
-            : "\(safe.apiTranscriptions) transcriptions"
-        let summaries = safe.apiSummaries == 1 ? "1 summary" : "\(safe.apiSummaries) summaries"
-        return "Runs up to \(transcriptions) and \(summaries) at once."
+    /// Header line for the services set in Settings: "At once: up to 2
+    /// transcriptions with OpenAI and 3 summaries with Claude."
+    static func limitsLine(
+        _ limits: ConcurrencyLimits,
+        transcription: TranscriptionBackend,
+        summary: LLMBackend,
+    ) -> String {
+        let lanes = (ProcessingLane.transcription(transcription), ProcessingLane.summary(summary))
+        if lanes == (.local, .local) { return "This Mac runs one job at a time." }
+        let transcriptions = limits.limit(for: lanes.0)
+        let summaries = limits.limit(for: lanes.1)
+        return "At once: up to \(transcriptions) \(transcriptions == 1 ? "transcription" : "transcriptions") "
+            + "with \(transcriptionPlace(transcription)) "
+            + "and \(summaries) \(summaries == 1 ? "summary" : "summaries") with \(summaryPlace(summary))."
     }
 
     /// "Summarization failed: <message>".

@@ -148,10 +148,13 @@ extension PipelineRunner {
         requestSchedule()
     }
 
-    /// Move a waiting job to the front of the queue.
+    /// Move a waiting job to the front of the queue. Older waiting jobs of
+    /// its session go with it: a summary must not pass its own transcript.
     func runNext(_ job: ProcessingJob) {
         guard !job.isStarted else { return }
-        job.order = (jobs.map(\.order).min() ?? 0) - 1
+        let moved = waitingJobs.filter { $0.order <= job.order && Self.samePath($0.session, job.session) }
+        let first = (jobs.map(\.order).min() ?? 0) - moved.count
+        for (offset, one) in moved.enumerated() { one.order = first + offset }
         requestSchedule()
     }
 

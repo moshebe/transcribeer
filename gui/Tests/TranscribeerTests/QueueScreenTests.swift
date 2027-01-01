@@ -28,6 +28,21 @@ struct QueueScreenTests {
         #expect(!runner.isProcessingActive)
     }
 
+    @Test("Run next on a summary takes its waiting transcript along, first")
+    func runNextKeepsTranscriptFirst() throws {
+        let runner = PipelineRunner()
+        let summarize = QueuedSession.Job.summarize(profile: nil, overrides: .init())
+        runner.enqueueProcessing(QueuedSession(session: session("a"), config: AppConfig(), job: transcribe))
+        runner.enqueueProcessing(QueuedSession(session: session("b"), config: AppConfig(), job: transcribe))
+        runner.enqueueProcessing(QueuedSession(session: session("b"), config: AppConfig(), job: summarize))
+
+        runner.runNext(try #require(runner.waitingJobs.last))
+
+        #expect(runner.waitingJobs.map(\.session) == [session("b"), session("b"), session("a")])
+        #expect(runner.waitingJobs.map(\.item.job.kind) == [.transcribe, .summarize, .transcribe])
+        for job in runner.waitingJobs { runner.remove(job) }
+    }
+
     @Test("Remove takes one waiting job out and reports it cancelled")
     func removeOne() {
         let runner = PipelineRunner()
@@ -91,13 +106,15 @@ struct QueueScreenTests {
             == "Transcribing with WhisperKit on this Mac")
     }
 
-    @Test("The header names the API limits")
+    @Test("The header names the limits of the services in Settings")
     func limitsLine() {
-        #expect(QueueText.limitsLine(ConcurrencyLimits()) == "Runs up to 2 transcriptions and 3 summaries at once.")
-        var one = ConcurrencyLimits()
-        one.apiTranscriptions = 1
-        one.apiSummaries = 1
-        #expect(QueueText.limitsLine(one) == "Runs up to 1 transcription and 1 summary at once.")
+        let limits = ConcurrencyLimits()
+        #expect(QueueText.limitsLine(limits, transcription: .openai, summary: .claudeSubscription)
+            == "At once: up to 2 transcriptions with OpenAI and 2 summaries with Claude.")
+        #expect(QueueText.limitsLine(limits, transcription: .tinyasr, summary: .openai)
+            == "At once: up to 1 transcription with TinyASR on this Mac and 3 summaries with OpenAI.")
+        #expect(QueueText.limitsLine(limits, transcription: .whisperkit, summary: .ollama)
+            == "This Mac runs one job at a time.")
     }
 
     @Test("Several jobs show one status line")

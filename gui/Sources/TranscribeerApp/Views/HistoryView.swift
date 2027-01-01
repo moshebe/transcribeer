@@ -476,6 +476,7 @@ struct HistoryView: View {
             QueueView(
                 runner: runner,
                 sessions: sessions,
+                config: config,
                 onOpenSettings: {
                     NSApp.activate(ignoringOtherApps: true)
                     openSettingsEnv()
@@ -703,7 +704,7 @@ struct HistoryView: View {
                 languageOverride: request.language,
                 backendOverride: request.backend
             )
-            statusText = result.ok ? "Transcription done." : "Transcription failed: \(result.error)"
+            statusText = StatusToastPolicy.text(for: result, stage: .transcription)
             refresh()
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
@@ -725,7 +726,7 @@ struct HistoryView: View {
                 profile: request.profile,
                 overrides: overrides
             )
-            statusText = result.ok ? "Summary done." : "Summarization failed: \(result.error)"
+            statusText = StatusToastPolicy.text(for: result, stage: .summarization)
             refresh()
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
