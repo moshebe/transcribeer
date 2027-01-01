@@ -100,23 +100,20 @@ struct HistoryView: View {
         .onDisappear {
             DockVisibility.windowDidDisappear()
         }
-        .onChange(of: runner.state) { _, newState in
-            handleStateChange(newState)
+        .onChange(of: runner.state) { oldState, newState in
+            handleStateChange(from: oldState, to: newState)
         }
         // When a pipeline run (record → transcribe → summarize, or a
         // re-transcribe / re-summarize from this view) finishes for the
         // currently-selected session, reload its detail from disk so the
         // transcript and summary tabs pick up the freshly-written content
         // without waiting on a Task continuation. Closes a race where
-        // `transcribingSession` (or `summarizingSession`) flips to nil a
+        // the session leaves `activeSessionPaths` a
         // render-tick before the Task that launched the run gets to call
         // `loadDetail`, leaving the view showing the pre-run text until
         // the next user action. See tr-9d76.
-        .onChange(of: runner.transcribingSession) { _, newValue in
-            reloadOnPipelineFinish(newValue: newValue)
-        }
-        .onChange(of: runner.summarizingSession) { _, newValue in
-            reloadOnPipelineFinish(newValue: newValue)
+        .onChange(of: runner.activeSessionPaths) { old, new in
+            if !old.subtracting(new).isEmpty { reloadOnPipelineFinish() }
         }
         .onChange(of: selectedSessionIDs) { _, _ in
             reloadForSelectionChange()
@@ -136,6 +133,10 @@ struct HistoryView: View {
     /// `onAppear` has just refreshed, so it passes `refreshFirst: false`.
     private func applyFocusRequest(refreshFirst: Bool = true) {
         guard let path = focus.take() else { return }
+        if path == QueueView.selectionTag {
+            selectedSessionIDs = [path]
+            return
+        }
         if refreshFirst { refresh() }
         guard let target = sessions.first(where: { $0.id == path }) else { return }
         // An active search could hide the session. Clear it only then.
@@ -148,11 +149,8 @@ struct HistoryView: View {
         loadDetail(sessionID: path)
     }
 
-    /// Shared handler for the transcribing/summarizing-session observers.
-    /// Runs the on-disk reload only when the session just transitioned to
-    /// `nil` (the pipeline finished) for the currently selected row.
-    private func reloadOnPipelineFinish(newValue: URL?) {
-        guard newValue == nil else { return }
+    /// Runs the on-disk reload when a session's run just finished.
+    private func reloadOnPipelineFinish() {
         // Also without a selection: the row shows a failure of any session.
         refresh()
         if let id = selectedSessionID { loadDetail(sessionID: id) }
@@ -186,7 +184,7 @@ struct HistoryView: View {
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            toolbarStateLabel
+            ToolbarStatusLabel(runner: runner)
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
             primaryActionButton
@@ -195,53 +193,8 @@ struct HistoryView: View {
         }
     }
 
-    /// Compact single-line state label for the toolbar.
-    /// The full `stateIndicator` with multi-line VStack is too tall for a
-    /// toolbar item — this surfaces just the essential status text.
-    @ViewBuilder
-    private var toolbarStateLabel: some View {
-        switch runner.state {
-        case .idle:
-            EmptyView()
-        case .recording(let startTime):
-            TimelineView(.periodic(from: startTime, by: 1)) { context in
-                let elapsed = Int(context.date.timeIntervalSince(startTime))
-                Label(
-                    "Recording  \(String(format: "%02d:%02d", elapsed / 60, elapsed % 60))",
-                    systemImage: "record.circle.fill",
-                )
-                .foregroundStyle(.red)
-            }
-        case .transcribing:
-            if let pct = runner.transcriptionProgress {
-                Label("Transcribing  \(Int(pct * 100))%", systemImage: "waveform")
-            } else {
-                Label("Transcribing…", systemImage: "waveform")
-            }
-        case .summarizing:
-            Label("Summarizing…", systemImage: "sparkles")
-        case .done(_, let outcome):
-            Label(
-                outcome.title,
-                systemImage: outcome.isFailure ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
-            )
-            .foregroundStyle(outcome.isFailure ? .orange : .green)
-        case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
-            // A button, not a label: the prompt window may be closed or hidden.
-            Button {
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: PendingPrompt.windowID)
-            } label: {
-                Label(PendingPrompt.buttonTitle(for: runner.state) ?? "", systemImage: "questionmark.circle")
-            }
-            .help("Open the prompt for the recording that just stopped")
-        case .error(let msg):
-            Label(msg, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-                .lineLimit(1)
-                .help(msg)
-        }
-    }
+    /// Several jobs run: the toolbar shows one line and links to the queue.
+    private var runsSeveral: Bool { runner.processingSummary != nil }
 
     /// Tray-icon next to the primary action — lets users import an existing
     /// audio file (Voice Memos export, Zoom recording, WhatsApp .m4a, anything
@@ -356,6 +309,13 @@ struct HistoryView: View {
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(".", modifiers: .command)
             .help("Stop recording (⌘.)")
+        case .transcribing where runsSeveral, .summarizing where runsSeveral:
+            Button {
+                selectedSessionIDs = [QueueView.selectionTag]
+            } label: {
+                Label("Show Queue", systemImage: "list.bullet.rectangle")
+            }
+            .help("Several meetings are processing. Stop one in the queue.")
         case .transcribing, .summarizing:
             let title = ProcessingCancel.title(for: runner.state) ?? "Cancel"
             Button {
@@ -371,17 +331,15 @@ struct HistoryView: View {
         }
     }
 
-    private func handleStateChange(_ newState: AppState) {
+    private func handleStateChange(from old: AppState, to new: AppState) {
         // Whenever the pipeline transitions — recording starts, recording
         // ends, transcription finishes — refresh the sidebar list so newly
         // produced sessions and artifacts show up immediately.
         refresh()
 
-        // Auto-select the session the runner is actively working on so the
-        // user sees its detail without having to click the new row manually.
-        if let current = runner.currentSession, !selectedSessionIDs.contains(current.path) {
-            selectedSessionIDs = [current.path]
-            loadDetail(sessionID: current.path)
+        if let id = HistorySelection.afterStateChange(from: old, to: new, currentSession: runner.currentSession) {
+            selectedSessionIDs = [id]
+            loadDetail(sessionID: id)
         }
     }
 
@@ -389,6 +347,8 @@ struct HistoryView: View {
 
     private var sidebar: some View {
         List(selection: $selectedSessionIDs) {
+            QueueSidebarRow(jobCount: runner.jobs.count)
+                .tag(QueueView.selectionTag)
             ForEach(groupedSessions, id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.sessions) { session in
@@ -463,8 +423,8 @@ struct HistoryView: View {
             profiles: profiles,
             defaultBackend: TranscriptionBackend.from(config.transcriptionBackend),
             availability: transcriptionAvailability,
-            isTranscribingThis: runner.transcribingSession == session.path,
-            isSummarizingThis: runner.summarizingSession == session.path,
+            isTranscribingThis: runner.isTranscribing(session.path),
+            isSummarizingThis: runner.isSummarizing(session.path),
             onTranscribe: { transcribe(session: session, request: $0) },
             onSummarize: { summarize(session: session, request: $0) }
         )
@@ -510,7 +470,22 @@ struct HistoryView: View {
 
     @ViewBuilder
     private var detailPanel: some View {
-        if let session = selectedSession, let detail {
+        if selectedSessionIDs == [QueueView.selectionTag] {
+            QueueView(
+                runner: runner,
+                sessions: sessions,
+                config: config,
+                onOpenSettings: {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openSettingsEnv()
+                },
+                onTryAgain: tryAgain,
+                onDismissFailure: { session in
+                    SessionManager.clearFailure(session.path)
+                    refresh()
+                },
+            )
+        } else if let session = selectedSession, let detail {
             SessionDetailView(
                 session: session,
                 detail: detail,
@@ -654,14 +629,14 @@ struct HistoryView: View {
         sessions = SessionManager.listSessions(sessionsDir: config.expandedSessionsDir)
         // Drop selections for sessions that no longer exist (e.g. deleted
         // from disk) so the detail pane doesn't show stale rows.
-        let existing = Set(sessions.map(\.id))
+        let existing = Set(sessions.map(\.id)).union([QueueView.selectionTag])
         let pruned = selectedSessionIDs.intersection(existing)
         if pruned != selectedSessionIDs { selectedSessionIDs = pruned }
     }
 
     private func loadDetail(sessionID: String?) {
         lastLoadedDetailID = sessionID
-        guard let sessionID else {
+        guard let sessionID, sessionID != QueueView.selectionTag else {
             detail = nil
             return
         }
@@ -731,7 +706,7 @@ struct HistoryView: View {
                 languageOverride: request.language,
                 backendOverride: request.backend
             )
-            statusText = result.ok ? "Transcription done." : "Transcription failed: \(result.error)"
+            statusText = StatusToastPolicy.text(for: result, stage: .transcription)
             refresh()
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
@@ -753,9 +728,18 @@ struct HistoryView: View {
                 profile: request.profile,
                 overrides: overrides
             )
-            statusText = result.ok ? "Summary done." : "Summarization failed: \(result.error)"
+            statusText = StatusToastPolicy.text(for: result, stage: .summarization)
             refresh()
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
+        }
+    }
+
+    /// Run the failed stage of `session` again with the current settings.
+    private func tryAgain(_ session: Session) {
+        if session.lastFailure?.stage == .summarization {
+            summarize(session: session, request: .init())
+        } else {
+            transcribe(session: session, request: .init())
         }
     }
 

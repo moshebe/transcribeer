@@ -9,30 +9,24 @@ extension TranscriptionService {
     func transcribeSpeechAnalyzer(
         session: URL,
         config: AppConfig,
-        timing: DualSourceTranscriber.TimingInfo
+        timing: DualSourceTranscriber.TimingInfo,
+        run: TranscriptionRun,
     ) async throws -> String {
         guard #available(macOS 26.0, *) else {
             throw SpeechAnalyzerError.unsupportedOS
         }
         disarmIdleTimer()
-
-        progress = 0
-        micProgress = 0
-        sysProgress = 0
-        liveSegments = []
-        lastDetectedLanguage = nil
+        run.begin()
 
         let onMicProgress: @Sendable (Double) -> Void = { value in
-            Task { @MainActor in self.applyMicProgress(value) }
+            Task { @MainActor in self.applyMicProgress(value, to: run) }
         }
         let onSysProgress: @Sendable (Double) -> Void = { value in
-            Task { @MainActor in self.applySysProgress(value) }
+            Task { @MainActor in self.applySysProgress(value, to: run) }
         }
 
         defer {
-            progress = nil
-            micProgress = nil
-            sysProgress = nil
+            run.end()
             // The run stopped the timer. Start it again, or a WhisperKit model
             // from an earlier run stays in memory until the app quits.
             armIdleTimer(minutes: config.idleUnloadMinutes)
@@ -47,10 +41,10 @@ extension TranscriptionService {
         )
 
         if config.language == "auto", let detected = output.detectedLanguage, !detected.isEmpty {
-            lastDetectedLanguage = detected
+            run.detectedLanguage = detected
         }
 
-        liveSegments = output.segments.map(Self.toLiveSegment)
+        run.liveSegments = output.segments.map(Self.toLiveSegment)
         return TranscriptFormatter.formatDual(output.segments)
     }
 

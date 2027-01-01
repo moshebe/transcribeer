@@ -9,6 +9,17 @@ enum StatusToastPolicy {
         return lower.contains("failed") || lower.contains("error")
     }
 
+    /// The result of a run. A run the user stopped or took out of the queue
+    /// did not fail, so it does not say so.
+    static func text(for result: PipelineRunner.CLIResult, stage: PipelineStage) -> String {
+        let isSummary = stage == .summarization
+        if result.ok { return isSummary ? "Summary done." : "Transcription done." }
+        if result.error == PipelineRunner.cancelledError {
+            return isSummary ? "Summary stopped." : "Transcription stopped."
+        }
+        return "\(isSummary ? "Summarization" : "Transcription") failed: \(result.error)"
+    }
+
     /// How long the toast stays. `nil` keeps it: an empty text has nothing to
     /// clear, and a text that ends in "…" is a running step a later text replaces.
     static func clearDelay(for text: String) -> Duration? {

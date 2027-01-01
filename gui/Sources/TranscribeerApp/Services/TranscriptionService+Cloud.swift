@@ -14,7 +14,8 @@ extension TranscriptionService {
         session: URL,
         config: AppConfig,
         timing: DualSourceTranscriber.TimingInfo,
-        backend: TranscriptionBackend
+        backend: TranscriptionBackend,
+        run: TranscriptionRun,
     ) async throws -> String {
         disarmIdleTimer()
 
@@ -27,19 +28,14 @@ extension TranscriptionService {
 
         let model = config.cloudTranscriptionModel(for: backend)
 
-        progress = 0
-        micProgress = hasMic ? 0 : nil
-        sysProgress = hasSys ? 0 : nil
-        micSnapshot = nil
-        sysSnapshot = nil
-        cloudBackendName = backend.displayName
-        liveSegments = []
+        run.begin(mic: hasMic, sys: hasSys)
+        run.cloudBackendName = backend.displayName
 
         let onMicProgress: @Sendable (CloudProgressTracker.Snapshot) -> Void = { snap in
-            Task { @MainActor in self.applyMicSnapshot(snap) }
+            Task { @MainActor in run.applyMicSnapshot(snap) }
         }
         let onSysProgress: @Sendable (CloudProgressTracker.Snapshot) -> Void = { snap in
-            Task { @MainActor in self.applySysSnapshot(snap) }
+            Task { @MainActor in run.applySysSnapshot(snap) }
         }
         let dualCfg = CloudTranscriptionCoordinator.DualConfig(
             backend: backend,
@@ -67,17 +63,7 @@ extension TranscriptionService {
                 onProgress: onMicProgress
             )
         }
-        cloudTask = task
-
-        defer {
-            progress = nil
-            micProgress = nil
-            sysProgress = nil
-            micSnapshot = nil
-            sysSnapshot = nil
-            cloudBackendName = nil
-            cloudTask = nil
-        }
+        defer { run.end() }
 
         let appSegments: [LabeledSegment]
         do {
@@ -93,7 +79,7 @@ extension TranscriptionService {
             throw error
         }
 
-        liveSegments = appSegments.map(Self.toLiveSegment)
+        run.liveSegments = appSegments.map(Self.toLiveSegment)
         armIdleTimer(minutes: config.idleUnloadMinutes)
         return TranscriptFormatter.formatDual(appSegments)
     }

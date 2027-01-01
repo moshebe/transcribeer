@@ -151,6 +151,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         closeAlertForSystemQuit()
     }
 
+    /// The Dock menu shows the processing status in one line, like the menu bar.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard let runner, let line = MenuStatusLine.forState(
+            runner.state,
+            progress: runner.transcriptionProgress,
+            summary: runner.processingSummary,
+        ) else { return nil }
+        let menu = NSMenu()
+        let item = NSMenuItem(title: line.title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        menu.addItem(item)
+        return menu
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         GlobalHotkeyManager.shared.unregisterAll()
         SubscriptionCLIRunner.stopAll()

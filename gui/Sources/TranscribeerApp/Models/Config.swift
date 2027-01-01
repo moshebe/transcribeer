@@ -58,6 +58,8 @@ struct AppConfig: Equatable {
     /// Warn before summarizing recordings longer than this many minutes.
     /// 0 = disabled (Track 4.5).
     var longRecordingThresholdMinutes: Int = 30
+    /// How many jobs run at once in each lane (`[pipeline]` `*_at_once`).
+    var concurrency = ConcurrencyLimits()
     /// When true, a daily background job processes the previous day's
     /// recordings (transcribe + summarize) at `scheduledTranscriptionHour`.
     var scheduledTranscriptionEnabled: Bool = false
@@ -160,6 +162,10 @@ struct PipelineSection: Decodable {
     var keep_screen_awake_while_recording: Bool?
     var long_recording_threshold_minutes: Int?
     var open_app_hotkey: String?
+    var api_transcriptions_at_once: Int?
+    var api_summaries_at_once: Int?
+    var subscription_transcriptions_at_once: Int?
+    var subscription_summaries_at_once: Int?
 }
 
 struct TranscriptionSection: Decodable {
@@ -330,6 +336,13 @@ enum ConfigManager {
         if let threshold = s.long_recording_threshold_minutes, threshold >= 0 {
             cfg.longRecordingThresholdMinutes = threshold
         }
+        cfg.concurrency = ConcurrencyLimits(
+            apiTranscriptions: s.api_transcriptions_at_once ?? cfg.concurrency.apiTranscriptions,
+            apiSummaries: s.api_summaries_at_once ?? cfg.concurrency.apiSummaries,
+            subscriptionTranscriptions: s.subscription_transcriptions_at_once
+                ?? cfg.concurrency.subscriptionTranscriptions,
+            subscriptionSummaries: s.subscription_summaries_at_once ?? cfg.concurrency.subscriptionSummaries,
+        ).clamped
     }
 
     private static func applyTranscription(_ s: TranscriptionSection, to cfg: inout AppConfig) {
@@ -422,6 +435,7 @@ enum ConfigManager {
         let autoRecordApps = tomlArray(cfg.meetingAutoRecordApps.sorted())
         let calendarNames = tomlArray(cfg.calendarNames)
         let exportFormats = tomlArray(cfg.integrations.exportFormats)
+        let limits = cfg.concurrency.clamped
         let lines = """
         [pipeline]
         mode = \(tomlString(cfg.pipelineMode))
@@ -438,6 +452,10 @@ enum ConfigManager {
         prompt_on_stop = \(cfg.promptOnStop)
         keep_screen_awake_while_recording = \(cfg.keepScreenAwakeWhileRecording)
         long_recording_threshold_minutes = \(cfg.longRecordingThresholdMinutes)
+        api_transcriptions_at_once = \(limits.apiTranscriptions)
+        api_summaries_at_once = \(limits.apiSummaries)
+        subscription_transcriptions_at_once = \(limits.subscriptionTranscriptions)
+        subscription_summaries_at_once = \(limits.subscriptionSummaries)
 
         [transcription]
         language = \(tomlString(cfg.language))

@@ -36,6 +36,8 @@ final class PipelineRunner {
     var state: AppState = .idle {
         didSet {
             if !state.isRecording { displaySleepBlocker.release() }
+            // Work on this Mac waits for the recording; start it when it ends.
+            if oldValue.isRecording != state.isRecording { requestSchedule() }
         }
     }
     var currentSession: URL?
@@ -61,27 +63,6 @@ final class PipelineRunner {
 
     /// True when the current recording was auto-started by meeting detection.
     var meetingAutoStarted: Bool { meetingAutoStartContext != nil }
-
-    /// Which session is actively being transcribed right now, if any.
-    /// Set for both new recordings and re-transcribe-from-history flows so
-    /// the detail view can decide whether to render the live preview.
-    var transcribingSession: URL?
-
-    /// Which session is actively being summarized right now, if any. Drives
-    /// the live markdown preview while the LLM streams deltas.
-    var summarizingSession: URL?
-
-    /// Running accumulator of streamed summary text for `summarizingSession`.
-    /// Cleared when the stream finishes or a new summary starts.
-    var liveSummary = ""
-
-    /// Transcription progress (0..1), driven by WhisperKit.
-    var transcriptionProgress: Double? { transcriptionService.progress }
-
-    /// True between a user clicking Stop and the pipeline actually tearing
-    /// down. Drives a "Cancelling…" UI state so the button feels responsive
-    /// even while WhisperKit finishes a non-cancellable CoreML load.
-    var isCancelling = false
 
     let transcriptionService = TranscriptionService()
 
@@ -133,21 +114,18 @@ final class PipelineRunner {
 
     // MARK: - Processing queue
 
-    /// Finished recordings waiting to be transcribed / summarized, oldest
-    /// first. A new recording can start while these are processed.
-    var processingQueue: [QueuedSession] = []
-    /// Processes `processingQueue` one session at a time; nil when drained.
-    var queueWorker: Task<Void, Never>?
-    /// The job currently running, and its task (cancelled by `cancelProcessing`).
-    var processingItem: QueuedSession?
-    var processingItemTask: Task<CLIResult, Never>?
+    /// Queued and running jobs. See `PipelineRunnerQueue.swift`.
+    var jobs: [ProcessingJob] = []
+    /// How many jobs run at once in each lane. Set from config by the app.
+    var concurrencyLimits = ConcurrencyLimits() {
+        didSet { requestSchedule() }
+    }
+    @ObservationIgnored var nextJobOrder = 0
+    @ObservationIgnored var isScheduleRequested = false
     /// Phase of the processing queue. Mirrored into `state` whenever no
     /// recording is in progress, and restored when one ends.
     var processingState: AppState = .idle
 
-    /// Number of recordings still waiting behind the one being processed.
-    var queuedSessionCount: Int { processingQueue.count }
-    var summarizeTask: Task<CLIResult, Never>?
     /// Active participants recorder for the current session, `nil` when idle.
     private var participantsRecorder: SessionParticipantsRecorder?
     private var titlePollTask: Task<Void, Never>?
@@ -173,7 +151,6 @@ final class PipelineRunner {
         currentSession = session
         recordingLaneSessions.insert(session)
         promptProfile = nil
-        isCancelling = false
         let startTime = Date()
         // Persist start time immediately so it’s visible in the sidebar
         // while the recording is still in progress.
@@ -199,23 +176,19 @@ final class PipelineRunner {
         CaptureService.stop()
     }
 
-    /// Cancel an in-flight transcription or summarization. Does nothing while
-    /// recording (use `stopRecording` for that).
+    /// Cancel the running job when it is the only one, or answer a pending
+    /// question about the recording that just ended. Does nothing while
+    /// recording (use `stopRecording` for that). With several jobs, stop one
+    /// with `cancel(_:)` or `cancelProcessing(_:)`.
     ///
-    /// Cancellation is cooperative: `processingItemTask.cancel()` propagates through
-    /// the structured task tree, and WhisperKit / HubApi check
-    /// `Task.isCancelled` at various checkpoints. The CoreML model compile +
-    /// prewarm step has no cancellation hook, so during that phase the pipeline
-    /// keeps running until it reaches the next checkpoint — we set
-    /// `isCancelling` immediately so the UI can reflect that a stop is pending.
+    /// Cancellation is cooperative: WhisperKit and the network calls check
+    /// `Task.isCancelled` at checkpoints. The CoreML compile step has no
+    /// hook, so the job's `isCancelling` flag shows the stop is pending.
     func cancelProcessing() {
         switch state {
         case .transcribing, .summarizing:
-            isCancelling = true
-            transcriptionService.cancel()
-            processingItemTask?.cancel()
-            summarizeTask?.cancel()
-            summarizeTask = nil
+            let running = runningJobs
+            if running.count == 1, let job = running.first { cancel(job) }
         case .awaitingPostRecordingChoice:
             resolvePostRecordingChoice(.saveOnly)
         case .awaitingLongRecordingConfirmation:
@@ -318,10 +291,15 @@ final class PipelineRunner {
             // Don't replace the queue's phase with "done" for this one.
             await finishSession(session, config: config, outcome: .recordingSaved, showDone: !isProcessingActive)
         case .transcribe(let summarize):
-            if queueWorker != nil {
-                logger.log("queued behind \(processingQueue.count + 1) job(s) still processing")
+            if isProcessingActive {
+                logger.log("queued with \(jobs.count) job(s) still processing")
             }
-            enqueueProcessing(QueuedSession(session: session, config: config, job: .recording(summarize: summarize)))
+            enqueueProcessing(QueuedSession(
+                session: session,
+                config: config,
+                job: .recording(summarize: summarize),
+                promptProfile: promptProfile,
+            ))
         }
     }
 
@@ -369,31 +347,29 @@ final class PipelineRunner {
     }
 
     /// Transcribe, and summarize when `summarize`, one finished recording.
+    /// Goes through the queue like a recording, and returns when it is done.
     func processSession(_ session: URL, config: AppConfig, summarize: Bool) async {
-        let transcriptPath = session.appendingPathComponent("transcript.txt")
+        _ = await runQueued(session, config: config, job: .recording(summarize: summarize))
+    }
+
+    /// Body of a queued recording job: transcribe, then summarize in the
+    /// summary lane. The transcription place is free while it waits.
+    func processRecording(_ job: ProcessingJob, summarize: Bool) async {
+        let session = job.session
+        let config = job.item.config
         let logger = SessionLogger(logPath: session.appendingPathComponent("run.log"))
 
-        // Transcribe (WhisperKit + SpeakerKit)
-        guard await performTranscription(
-            config: config,
-            session: session,
-            logger: logger
-        ) else { return }
+        guard await performTranscription(job, logger: logger) else { return }
 
         guard summarize else {
-            await finishSession(session, config: config, outcome: .transcriptReady)
+            await finishSession(session, config: config, outcome: .transcriptReady, job: job)
             return
         }
 
+        await advance(job, to: .summary)
         // Summarize (LLM) — failure here is non-fatal
-        let outcome = await performSummarization(
-            config: config,
-            transcriptPath: transcriptPath,
-            session: session,
-            logger: logger
-        )
-
-        await finishSession(session, config: config, outcome: outcome)
+        let outcome = await performSummarization(job, logger: logger)
+        await finishSession(session, config: config, outcome: outcome, job: job)
     }
 
     // MARK: - Track 4.3 post-recording prompt
@@ -456,9 +432,9 @@ final class PipelineRunner {
 
     /// Log a processing failure, flip the queue's state to `.error`, and post
     /// a user notification.
-    private func reportFailure(_ logMessage: String, userFacing: String, logger: SessionLogger) {
+    private func reportFailure(_ logMessage: String, userFacing: String, logger: SessionLogger, job: ProcessingJob) {
         logger.log(logMessage)
-        setProcessingState(.error(userFacing))
+        publishOutcome(.error(userFacing), of: job)
         NotificationManager.notifyError(userFacing)
     }
 
@@ -478,41 +454,43 @@ final class PipelineRunner {
         NotificationManager.notifyError(userFacing)
     }
 
-    private func performTranscription(
-        config: AppConfig,
-        session: URL,
-        logger: SessionLogger
-    ) async -> Bool {
-        await waitForRecordingToEnd(
-            if: TranscriptionBackend.from(config.transcriptionBackend).isLocal,
-            logger: logger
-        )
-        setProcessingState(.transcribing)
-        transcribingSession = session
-        defer { transcribingSession = nil }
+    private func performTranscription(_ job: ProcessingJob, logger: SessionLogger) async -> Bool {
+        let session = job.session
+        let config = job.item.config
+        job.isTranscribing = true
+        defer { job.isTranscribing = false }
         logger.log("transcription started")
 
         let startedAt = Date()
         do {
             let result = try await transcriptionService.transcribe(
                 session: session,
-                config: config
+                config: config,
+                run: job.transcription,
             )
-            try commitTranscript(result, session: session, config: config, startedAt: startedAt)
+            try commitTranscript(
+                result,
+                session: session,
+                config: config,
+                startedAt: startedAt,
+                detectedLanguage: job.transcription.detectedLanguage,
+            )
             logger.log("transcription done")
             return true
         } catch is CancellationError {
             logger.log("transcription cancelled")
-            isCancelling = false
-            setProcessingState(.idle)
             return false
         } catch {
+            if Task.isCancelled {
+                logger.log("transcription cancelled")
+                return false
+            }
             SessionManager.recordFailure(
                 session,
                 SessionFailure(stage: .transcription, message: error.localizedDescription),
             )
             let message = "Transcription failed: \(error.localizedDescription)"
-            reportFailure(message, userFacing: message, logger: logger)
+            reportFailure(message, userFacing: message, logger: logger, job: job)
             return false
         }
     }
@@ -520,23 +498,21 @@ final class PipelineRunner {
     /// Summarize the transcript. Never throws: the transcript is what
     /// matters. Returns `.summaryFailed` only for a real failure; a
     /// cancelled summary is `.transcriptReady`.
-    private func performSummarization(
-        config: AppConfig,
-        transcriptPath: URL,
-        session: URL,
-        logger: SessionLogger
-    ) async -> CompletionOutcome {
-        await waitForRecordingToEnd(if: config.llmBackend == LLMBackend.ollama.rawValue, logger: logger)
-        setProcessingState(.summarizing)
-        logger.log("summarization started backend=\(config.llmBackend) model=\(config.llmModel) profile=\(promptProfile ?? "default")")
+    private func performSummarization(_ job: ProcessingJob, logger: SessionLogger) async -> CompletionOutcome {
+        let session = job.session
+        let config = job.item.config
+        let profile = job.item.promptProfile
+        let transcriptPath = session.appendingPathComponent("transcript.txt")
+        logger.log("summarization started backend=\(config.llmBackend) model=\(config.llmModel) profile=\(profile ?? "default")")
         do {
             let transcript = try String(contentsOf: transcriptPath, encoding: .utf8)
-            let customPrompt = SummarizationService.loadPromptProfile(promptProfile)
+            let customPrompt = SummarizationService.loadPromptProfile(profile)
             _ = try await streamSummary(
                 session: session,
                 transcript: transcript,
                 config: config,
-                prompt: customPrompt
+                prompt: customPrompt,
+                job: job,
             )
             logger.log("summarization done")
             return .summaryReady
@@ -565,14 +541,16 @@ final class PipelineRunner {
         _ session: URL,
         config: AppConfig,
         outcome: CompletionOutcome,
-        showDone: Bool = true
+        showDone: Bool = true,
+        job: ProcessingJob? = nil,
     ) async {
         // Compact the raw capture sidecars before announcing `.done`, so a
         // re-transcribe triggered off the finished session never resolves a
         // raw `.caf` that compaction is about to delete.
         await compactSourceSidecars(in: session, ffmpegPath: config.audio.ffmpegPath)
         if showDone {
-            setProcessingState(.done(sessionPath: session.path, outcome: outcome))
+            let done = AppState.done(sessionPath: session.path, outcome: outcome)
+            if let job { publishOutcome(done, of: job) } else { setProcessingState(done) }
         }
         let description = try? String(
             contentsOf: session.appendingPathComponent(SessionFiles.descriptionFile),

@@ -69,9 +69,9 @@ final class ScheduledTranscriptionService {
         }
     }
 
-    private func runBatch(referenceDate: Date, config: AppConfig) async {
+    func runBatch(referenceDate: Date, config: AppConfig) async {
         guard let runner else { return }
-        if runner.state.isBusy || runner.queueWorker != nil {
+        if runner.state.isBusy || runner.isProcessingActive {
             logger.info("scheduler skipped — runner busy at fire time")
             lastRunDate = Calendar.current.startOfDay(for: referenceDate)
             lastRunSessionCount = 0
@@ -82,13 +82,28 @@ final class ScheduledTranscriptionService {
         let pending = Self.sessionsToProcess(sessions: all, referenceDate: referenceDate)
         logger.info("batch start: \(pending.count, privacy: .public) session(s) to process")
 
-        var processed = 0
-        for session in pending {
-            if Task.isCancelled { break }
-            // A meeting may start mid-batch; leave the Mac to it.
-            await runner.waitForRecordingToEnd(if: true)
-            await processSession(session, runner: runner, config: config)
-            processed += 1
+        // Queue every session at once: the queue runs them with the same
+        // limits as any other job, and work on this Mac still waits for a
+        // recording that starts mid-batch.
+        let processed = pending.count
+        await withTaskCancellationHandler {
+            await withTaskGroup(of: Void.self) { group in
+                for session in pending {
+                    group.addTask { @MainActor in
+                        await self.processSession(session, runner: runner, config: config)
+                    }
+                }
+            }
+        } onCancel: {
+            // The user turned the schedule off or moved it. Running jobs end;
+            // the rest must not go on and cost money.
+            Task { @MainActor in
+                for session in pending { runner.removeFromQueue(session.path) }
+            }
+        }
+        guard !Task.isCancelled else {
+            logger.info("batch stopped: the schedule changed")
+            return
         }
 
         lastRunDate = Calendar.current.startOfDay(for: referenceDate)
@@ -100,6 +115,7 @@ final class ScheduledTranscriptionService {
     }
 
     private func processSession(_ session: Session, runner: PipelineRunner, config: AppConfig) async {
+        guard !Task.isCancelled else { return }
         if !session.hasTranscript, session.hasAudio {
             let result = await runner.transcribeSession(session.path, config: config)
             if !result.ok {
@@ -107,6 +123,7 @@ final class ScheduledTranscriptionService {
                 return
             }
         }
+        guard !Task.isCancelled else { return }
         let txExists = FileManager.default.fileExists(
             atPath: session.path.appendingPathComponent("transcript.txt").path,
         )

@@ -159,6 +159,16 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
     /// 1 MB for all arguments and the environment together.
     static let maxArgumentMessageBytes = 800_000
 
+    /// A run that prints nothing for this long is stopped. Claude Code and
+    /// Cursor Agent print while they write. Codex prints its text at the end,
+    /// so a long meeting can be silent for minutes.
+    var idleTimeout: TimeInterval {
+        switch self {
+        case .claude, .cursor: 300
+        case .codex: 900
+        }
+    }
+
     /// Arguments for one summary. Claude Code and Codex read the transcript
     /// from standard input; Cursor Agent gets it as the last argument.
     ///
@@ -347,6 +357,8 @@ enum SubscriptionCLIError: LocalizedError, Equatable {
     case failed(SubscriptionCLI, String)
     case emptyReply(SubscriptionCLI)
     case tooLong(SubscriptionCLI)
+    /// The tool printed nothing for `seconds` and was stopped.
+    case noOutput(SubscriptionCLI, seconds: TimeInterval)
 
     var errorDescription: String? {
         switch self {
@@ -364,6 +376,9 @@ enum SubscriptionCLIError: LocalizedError, Equatable {
         case let .tooLong(tool):
             "The transcript is too long for \(tool.productName), which takes it as a command-line argument. "
                 + "Select another backend in Settings → Summarization for this meeting."
+        case let .noOutput(tool, seconds):
+            "\(tool.productName) printed nothing for \(Int((seconds / 60).rounded())) minutes, so it was stopped. "
+                + "Try again, or select another backend in Settings → Summarization."
         case let .emptyReply(tool):
             "\(tool.productName) returned no text. Try again, or select another model in Settings → Summarization."
         }

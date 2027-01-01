@@ -12,6 +12,8 @@ enum StageWork: Equatable {
     case running
     /// This stage is in the queue, behind `ahead` other jobs.
     case waiting(ahead: Int)
+    /// The transcript is done and the summary waits for a free place.
+    case waitingForPlace
     /// The summary has no text to read before the transcript is done.
     case transcriptFirst
 }
@@ -27,25 +29,26 @@ extension PipelineRunner {
         }
 
         let isSummary = stage == .summarization
-        if isSame(isSummary ? summarizingSession : transcribingSession) { return .running }
+        // A started job owns its session until it ends. Its current stage says
+        // which tab runs; a job that waits for a recording to end counts too.
+        if let job = runningJob(for: session) {
+            switch job.stage {
+            case .summary:
+                guard isSummary else { return .none }
+                return job.phase == .betweenStages ? .waitingForPlace : .running
+            case .transcription: return isSummary ? .transcriptFirst : .running
+            }
+        }
 
-        func position(_ kinds: [QueuedSession.Job.Kind]) -> Int? {
-            processingQueue.firstIndex { isSame($0.session) && kinds.contains($0.job.kind) }
-        }
-        // The job that runs is ahead of every waiting one.
-        let running = processingItem == nil ? 0 : 1
+        let waiting = waitingJobs
         let transcriptKinds: [QueuedSession.Job.Kind] = [.recording, .transcribe]
+        func position(_ kinds: [QueuedSession.Job.Kind]) -> Int? {
+            waiting.firstIndex { isSame($0.session) && kinds.contains($0.item.job.kind) }
+        }
+        // Every started job is ahead of every waiting one.
         if let index = position(isSummary ? [.summarize] : transcriptKinds) {
-            return .waiting(ahead: index + running)
+            return .waiting(ahead: index + runningJobs.count)
         }
-        // A job that runs for this session but has not reached this stage yet,
-        // for example while it waits for a recording to end.
-        let ownKind = processingItem.flatMap { isSame($0.session) ? $0.job.kind : nil }
-        let runsTranscript = ownKind.map(transcriptKinds.contains) ?? false
-        if isSummary {
-            if ownKind == .summarize { return .running }
-            return runsTranscript || position(transcriptKinds) != nil ? .transcriptFirst : .none
-        }
-        return runsTranscript && transcribingSession == nil && !isSame(summarizingSession) ? .running : .none
+        return isSummary && position(transcriptKinds) != nil ? .transcriptFirst : .none
     }
 }

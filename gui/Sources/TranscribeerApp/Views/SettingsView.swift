@@ -154,6 +154,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            ConcurrencySettingsSection(config: $config, save: save)
+
             ScheduledTranscriptionSection(config: $config, save: save)
 
             if onboardingState != nil {

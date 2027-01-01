@@ -10,6 +10,12 @@ New:
 - Hebrew and English in one summary: each paragraph and list reads from its own side.
 - An empty Summary or Transcript tab says why it is empty and has the button for the next step. A failure shows its reason there.
 - The header says where the transcript and the summary were made. Click it for the model, tokens and cost.
+- Several meetings are processed at the same time. Cloud transcriptions and summaries run in parallel up to a limit for each place where they run; work on this Mac still runs one at a time and waits while you record. Two jobs never run for the same meeting, and each result goes to its own meeting with its own language and usage. Stop cancels one job and leaves the others running. The nightly batch uses the same limits.
+- Settings → Pipeline has a section "How many run at once": a limit for transcriptions and for summaries with an API key (1 to 6, default 2 and 3) and with a subscription (1 to 2 and 1 to 3, default 1 and 2). The limits are saved under `[pipeline]` in config.toml.
+- A Queue row at the top of the History sidebar opens the queue: what runs now and where, with progress and Stop; what waits and why, with Run next and Remove; and meetings whose last run failed, with Try again.
+- The menu bar, the toolbar and the Dock menu show one line while several meetings process, for example "Processing 3 meetings".
+- A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
+- A subscription tool that prints nothing for 5 minutes (Codex: 15) is stopped, and the summary fails with an error that says so.
 
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
@@ -24,6 +30,8 @@ Fixed:
 - A recording now stops with a notification when its audio cannot be saved for about 5 seconds, for example when the sessions drive is removed. Before, the audio was lost with no warning. If the drive was removed, connect it and open Transcribeer again: the app recovers the audio saved before the stop.
 - When the microphone or the meeting audio cannot be saved after a device change, a notification says so. The recording continues with the other audio.
 - The app no longer crashes when a Bluetooth headset changes its audio format while the microphone starts. The microphone tries again instead.
+- A cloud transcription no longer saves the language that an earlier on-device run detected.
+- A meeting that is still transcribing after its recording no longer accepts a second transcription from History, so one call is not transcribed and paid for twice.
 
 ## 0.5.0 - 2027-01-01
 

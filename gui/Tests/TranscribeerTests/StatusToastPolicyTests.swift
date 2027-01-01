@@ -26,6 +26,18 @@ struct StatusToastPolicyTests {
     }
 }
 
+struct RunResultTextTests {
+    @Test("A run the user stopped is not a failure")
+    func stopped() {
+        let stopped = PipelineRunner.CLIResult(ok: false, error: PipelineRunner.cancelledError)
+        #expect(StatusToastPolicy.text(for: stopped, stage: .transcription) == "Transcription stopped.")
+        #expect(!StatusToastPolicy.isError(StatusToastPolicy.text(for: stopped, stage: .summarization)))
+
+        let failed = PipelineRunner.CLIResult(ok: false, error: "No API key")
+        #expect(StatusToastPolicy.text(for: failed, stage: .summarization) == "Summarization failed: No API key")
+    }
+}
+
 struct DeletedMessageTests {
     @Test(arguments: [
         (0, [], ""),
