@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import Accelerate
+import CaptureObjC
 import CoreAudio
 import Foundation
 import os
@@ -147,7 +148,17 @@ public final class MicCapture: @unchecked Sendable {
         }
 
         generation += 1
-        installTap(inputNode: inputNode, tapFormat: tapFormat, generation: generation, continuation: continuation)
+        let installedFormat: AVAudioFormat
+        let installed = installTap(
+            inputNode: inputNode, tapFormat: tapFormat, generation: generation, continuation: continuation
+        )
+        switch installed {
+        case .success(let format):
+            installedFormat = format
+        case .failure(let failure):
+            teardownEngine()
+            return failure.message
+        }
 
         do {
             try engine.start()
@@ -159,7 +170,7 @@ public final class MicCapture: @unchecked Sendable {
             return msg
         }
 
-        activeRoute = (Self.currentDevice(of: inputNode), tapFormat.sampleRate)
+        activeRoute = (Self.currentDevice(of: inputNode), installedFormat.sampleRate)
         observeConfigurationChanges(of: engine)
         return nil
     }
@@ -327,15 +338,21 @@ public final class MicCapture: @unchecked Sendable {
         return nil
     }
 
+    /// A tap AVFoundation refused. `message` is user-facing.
+    struct TapInstallFailure: Error, Equatable {
+        let message: String
+    }
+
+    /// Install the tap and return the format it uses.
     private func installTap(
         inputNode: AVAudioInputNode,
         tapFormat: AVAudioFormat,
         generation: Int,
         continuation: AsyncStream<CapturedBuffer>.Continuation
-    ) {
+    ) -> Result<AVAudioFormat, TapInstallFailure> {
         let level = _audioLevel
         let counter = TapCounter()
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: tapFormat) { buffer, _ in
+        let block: AVAudioNodeTapBlock = { buffer, _ in
             let count = counter.increment()
             let rms = Self.normalizedRMS(from: buffer)
             level.value = min(rms * 25, 1.0)
@@ -346,7 +363,41 @@ public final class MicCapture: @unchecked Sendable {
             }
             continuation.yield(CapturedBuffer(buffer: buffer, generation: generation))
         }
-        hasTapInstalled = true
+        let result = Self.installTapWithRetry(
+            format: tapFormat,
+            currentFormat: { inputNode.outputFormat(forBus: 0) },
+            install: { format in
+                installTapCatchingException(on: inputNode, bus: 0, bufferSize: 4096, format: format, block: block)
+            }
+        )
+        if case .success = result { hasTapInstalled = true }
+        return result
+    }
+
+    /// Install with `format`. A Bluetooth headset can change its format
+    /// between the read and the install, and AVFoundation then refuses the
+    /// tap. Read the format again and, if it changed and is usable, retry
+    /// once. Otherwise fail: the restart loop tries again later.
+    static func installTapWithRetry(
+        format: AVAudioFormat,
+        currentFormat: () -> AVAudioFormat,
+        install: (AVAudioFormat) -> Error?
+    ) -> Result<AVAudioFormat, TapInstallFailure> {
+        guard let firstError = install(format) else { return .success(format) }
+        logger.error("mic tap refused: \(firstError.localizedDescription, privacy: .public)")
+
+        let fresh = currentFormat()
+        guard fresh != format, validateTapFormat(fresh) == nil else {
+            return .failure(TapInstallFailure(message: "Mic failed: \(firstError.localizedDescription)"))
+        }
+        logger.info(
+            "mic tap retry: sr=\(fresh.sampleRate, privacy: .public) ch=\(fresh.channelCount, privacy: .public)"
+        )
+        if let retryError = install(fresh) {
+            logger.error("mic tap retry refused: \(retryError.localizedDescription, privacy: .public)")
+            return .failure(TapInstallFailure(message: "Mic failed: \(retryError.localizedDescription)"))
+        }
+        return .success(fresh)
     }
 
     /// Finish the async stream so consumers exit their for-await loop.

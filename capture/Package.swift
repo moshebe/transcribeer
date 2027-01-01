@@ -8,8 +8,15 @@ let package = Package(
         .library(name: "CaptureCore", targets: ["CaptureCore"]),
     ],
     targets: [
+        // Objective-C, so an NSException from AVAudioEngine can be caught.
+        // A static part of CaptureCore: no new file in the app bundle.
+        .target(
+            name: "CaptureObjC",
+            path: "Sources/CaptureObjC"
+        ),
         .target(
             name: "CaptureCore",
+            dependencies: ["CaptureObjC"],
             path: "Sources/CaptureCore",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

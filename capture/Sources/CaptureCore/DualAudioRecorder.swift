@@ -34,18 +34,30 @@ public final class DualAudioRecorder: @unchecked Sendable {
     /// Signal activity of each stream, for the live silent-audio warning.
     public let micActivity: SignalActivityMonitor
     public let sysActivity: SignalActivityMonitor
+    /// Failed file writes of both streams, for the stop on a lost drive.
+    public let writeHealth: WriteHealthMonitor
 
     public init(
         sessionDir: URL,
         micActivity: SignalActivityMonitor = SignalActivityMonitor(),
-        sysActivity: SignalActivityMonitor = SignalActivityMonitor()
+        sysActivity: SignalActivityMonitor = SignalActivityMonitor(),
+        writeHealth: WriteHealthMonitor = WriteHealthMonitor()
     ) {
         self.sessionDir = sessionDir
         self.micActivity = micActivity
         self.sysActivity = sysActivity
+        self.writeHealth = writeHealth
         stateLock = OSAllocatedUnfairLock(uncheckedState: State(
-            mic: SourceTrackWriter(url: sessionDir.appendingPathComponent("audio.mic.caf")),
-            sys: SourceTrackWriter(url: sessionDir.appendingPathComponent("audio.sys.caf"))
+            mic: SourceTrackWriter(
+                url: sessionDir.appendingPathComponent("audio.mic.caf"),
+                health: writeHealth,
+                source: WriteHealthMonitor.micSource
+            ),
+            sys: SourceTrackWriter(
+                url: sessionDir.appendingPathComponent("audio.sys.caf"),
+                health: writeHealth,
+                source: WriteHealthMonitor.systemSource
+            )
         ))
     }
 
@@ -100,6 +112,7 @@ public final class DualAudioRecorder: @unchecked Sendable {
     public func stop() async -> TimingMetadata {
         micActivity.disarm()
         sysActivity.disarm()
+        writeHealth.disarm()
         micCapture.finishStream()
         sysCapture.finishStream()
 

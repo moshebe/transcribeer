@@ -91,6 +91,9 @@ final class PipelineRunner {
     /// Warns, then stops the recording, when the sessions volume runs low.
     let lowDiskGuard = LowDiskGuard()
 
+    /// Stops the recording when the capture files cannot be written.
+    let writeFailureGuard = WriteFailureGuard()
+
     /// Observable source of meeting participants scraped from Zoom's UI.
     /// Kept as a property so the UI layer can read `.snapshot` for live state.
     /// Started/stopped in lock-step with recording to avoid background AX
@@ -252,15 +255,21 @@ final class PipelineRunner {
         lowDiskGuard.log = logger.log
         lowDiskGuard.onStop = { [weak self] in self?.stopRecording() }
         lowDiskGuard.start { DiskSpacePolicy.freeBytes(at: session) }
+        let writeHealth = WriteHealthMonitor()
+        writeFailureGuard.log = logger.log
+        writeFailureGuard.onStop = { [weak self] in self?.stopRecording() }
+        writeFailureGuard.start(writeHealth)
         let recordResult = await CaptureService.record(
             to: session,
             duration: nil,
             audio: config.audio,
             micActivity: micActivity,
-            sysActivity: sysActivity
+            sysActivity: sysActivity,
+            writeHealth: writeHealth
         )
         silentAudioWatcher.stop()
         lowDiskGuard.stop()
+        writeFailureGuard.stop()
         stopParticipantsCapture()
         releaseRecordingState()
 

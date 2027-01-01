@@ -112,7 +112,8 @@ enum CaptureService {
         duration: Double?,
         audio: AppConfig.AudioSettings,
         micActivity: SignalActivityMonitor = SignalActivityMonitor(),
-        sysActivity: SignalActivityMonitor = SignalActivityMonitor()
+        sysActivity: SignalActivityMonitor = SignalActivityMonitor(),
+        writeHealth: WriteHealthMonitor = WriteHealthMonitor()
     ) async -> Result {
         if let result = await preflightMic() { return result }
 
@@ -121,7 +122,8 @@ enum CaptureService {
         let recorder = DualAudioRecorder(
             sessionDir: sessionDir,
             micActivity: micActivity,
-            sysActivity: sysActivity
+            sysActivity: sysActivity,
+            writeHealth: writeHealth
         )
         recorder.inputDeviceID = resolveMicDevice(uid: audio.inputDeviceUID)
         recorder.outputDeviceID = resolveOutputDevice(uid: audio.outputDeviceUID)
