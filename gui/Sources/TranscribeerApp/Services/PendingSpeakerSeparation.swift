@@ -5,11 +5,18 @@ import TranscribeerSessions
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "speaker-separation")
 
-/// Work that is left after a transcript was saved with one label for the
-/// microphone: separate the speakers, then, when `summarize`, the summary.
+/// The planned work of a job after its transcript is saved: separate the
+/// speakers (unless `separated`), then, when `summarize`, the summary.
 /// Saved as `pending-speakers.json` in the session folder, in the same step
 /// as the transcript, so a quit or a crash forgets neither. The next start
 /// queues the work again (`PipelineRunner.resumePendingSpeakerSeparations`).
+/// Without voice separation the file holds only the planned summary
+/// (`separated` is `true`); the name of the file is older than that.
+///
+/// Each step removes its part in the same transaction as its result: the
+/// separated transcript marks the separation done, and `summary.md` removes
+/// the summary (`PipelineRunner.commitSummary`). A failed, skipped or stopped summary
+/// removes its part too; only a quit or a crash leaves it.
 ///
 /// The file belongs to one transcript (`transcriptSHA256`). When the
 /// transcript on disk is another one, the file is old and is removed.
@@ -38,6 +45,15 @@ struct PendingSpeakerSeparation: Codable, Equatable {
         case namesBefore = "names_before"
         case namesSaved = "names_saved"
         case separated
+    }
+
+    /// What is left once the planned summary is settled (saved, failed or
+    /// stopped): the separation, when it did not run yet; else nothing.
+    var withoutSummary: Self? {
+        guard !separated else { return nil }
+        var left = self
+        left.summarize = false
+        return left
     }
 
     static func digest(_ text: String) -> String {
@@ -91,6 +107,21 @@ struct PendingSpeakerSeparation: Codable, Equatable {
             return nil
         }
         return pending
+    }
+
+    /// The planned summary is settled (saved elsewhere, failed or stopped by
+    /// the user): remove it from the file, and the file when nothing is left.
+    static func settleSummary(in session: URL) {
+        guard let pending = read(session), pending.summarize else { return }
+        guard let left = pending.withoutSummary else {
+            remove(from: session)
+            return
+        }
+        do {
+            try left.encoded().write(to: url(in: session), atomically: true, encoding: .utf8)
+        } catch {
+            logger.error("pending speakers write failed: \(error.localizedDescription, privacy: .private)")
+        }
     }
 
     /// Session folders under `sessionsDir` that have the file. Reads no

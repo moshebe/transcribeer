@@ -76,11 +76,14 @@ final class SummaryEditGate {
         result.ok && replacesEdit ? replacedEdit : StatusToastPolicy.text(for: result, stage: .summarization)
     }
 
-    /// Saves through the runner, which refuses while a summary is written.
+    /// Saves through the runner, which refuses while a summary is written
+    /// and when another summary is on disk.
     static func save(with runner: PipelineRunner) -> SummaryEditState.Save {
-        { folder, text in
-            let result = runner.saveEditedSummary(text, session: folder)
-            return result.ok ? nil : result.error
-        }
+        { folder, text, base in runner.saveEditedSummary(text, session: folder, basedOn: base) }
+    }
+
+    /// Puts the edited text back over a summary that replaced it.
+    static func putBack(with runner: PipelineRunner) -> SummaryEditState.PutBack {
+        { folder, text in runner.useEditedSummary(text, session: folder) }
     }
 }

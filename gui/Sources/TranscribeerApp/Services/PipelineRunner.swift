@@ -104,6 +104,8 @@ final class PipelineRunner {
     /// The recording the user chose to discard: it goes to the Trash when the
     /// capture has stopped, with no processing.
     @ObservationIgnored var discardRequestedSession: URL?
+    /// Saves of open summary edits, by session path (`saveOpenSummaryEdit`).
+    @ObservationIgnored var summaryEditSavers: [String: @MainActor () -> Void] = [:]
 
     /// Observable source of meeting participants scraped from Zoom's UI.
     /// Kept as a property so the UI layer can read `.snapshot` for live state.
@@ -412,7 +414,7 @@ final class PipelineRunner {
         guard await performTranscription(job, summarize: summarize, logger: logger) else { return }
 
         // The transcript is saved; a stop here keeps it and skips the summary.
-        if let pending = job.pendingSeparation, await !separateSpeakers(job, pending: pending) {
+        if let pending = job.pendingSeparation, !pending.separated, await !separateSpeakers(job, pending: pending) {
             await finishSession(session, config: config, outcome: .transcriptReady, job: job)
             return
         }
@@ -425,7 +427,8 @@ final class PipelineRunner {
         await advance(job, to: .summary)
         // Summarize (LLM) — failure here is non-fatal
         let outcome = await performSummarization(job, logger: logger)
-        // The planned summary is done, failed or stopped: nothing is left for the next start.
+        // The planned summary is saved, failed or stopped: nothing is left for
+        // the next start. `commitSummary` and `streamSummary` removed it already.
         PendingSpeakerSeparation.remove(from: session)
         await finishSession(session, config: config, outcome: outcome, job: job)
     }

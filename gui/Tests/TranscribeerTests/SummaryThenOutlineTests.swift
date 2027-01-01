@@ -187,7 +187,7 @@ struct SummaryThenOutlineTests {
         let runner = PipelineRunner()
         let fake = Fake(reply: SessionOutlineWriterTests.reply)
         let complete: SessionOutlineWriter.Complete = { system, user in
-            #expect(runner.saveEditedSummary("## Edited by the user", session: session).ok)
+            #expect(runner.saveEditedSummary("## Edited by the user", session: session) == nil)
             return try await fake.complete(system, user)
         }
         let config = Self.config(session)
@@ -265,31 +265,6 @@ struct SummaryThenOutlineTests {
         #expect(!Self.exists(session, SessionOutline.fileName))
         #expect(SessionManager.sessionDetail(session).outlineUsage == nil)
         #expect(Self.read(session, "summary.md") == "## Summary")
-    }
-
-    @Test("Restore Previous swaps the summary, its outline and outline_meta together, both ways")
-    func restoreSwapsOutline() async throws {
-        let session = try Self.makeSession()
-        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
-        let config = Self.config(session)
-        let fake = Fake(reply: SessionOutlineWriterTests.reply)
-        try await Self.summarize("## One", at: 1_800_000_000, session: session, config: config, fake: fake)
-        let first = try #require(SessionOutline.load(folder: session)?.outline)
-        fake.usage = TokenUsage(inputTokens: 2000, outputTokens: 500)
-        try await Self.summarize("## Two", at: 1_800_000_100, session: session, config: config, fake: fake)
-        let second = try #require(SessionOutline.load(folder: session)?.outline)
-        #expect(first.createdAt != second.createdAt || first == second)
-
-        try SessionManager.restorePrevious(.summarization, in: session)
-        var detail = SessionManager.sessionDetail(session)
-        #expect(detail.summary == "## One")
-        #expect(detail.outline?.outline == first)
-        #expect(detail.outlineUsage?.inputTokens == 1200)
-
-        try SessionManager.restorePrevious(.summarization, in: session)
-        detail = SessionManager.sessionDetail(session)
-        #expect(detail.summary == "## Two")
-        #expect(detail.outlineUsage?.inputTokens == 2000)
     }
 
     // MARK: - What a new summary keeps

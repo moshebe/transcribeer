@@ -82,8 +82,7 @@ extension SessionManager {
 
     /// True when the summary on disk is the one saved at `date`.
     static func isSummary(completedAt date: Date, in meta: [String: Any]) -> Bool {
-        let current = (meta["summarization_meta"] as? [String: Any])?["completed_at"] as? String
-        return current == isoFormatter.string(from: date)
+        summaryCompletedAt(in: meta) == isoFormatter.string(from: date)
     }
 
     /// The outline of `dir` when it matches `transcript.txt` on disk, as

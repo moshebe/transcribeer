@@ -143,10 +143,8 @@ extension PipelineRunner {
             meta: [SpeakerNames.metaKey: names.metaValue],
             asNewVersion: false,
             sideFiles: sideFiles,
+            removedSideFiles: [PendingSpeakerSeparation.fileName],
         )
-        if !pending.summarize {
-            PendingSpeakerSeparation.remove(from: session)
-        }
         refreshTranscriptExports(session: session, config: config)
     }
 
@@ -174,29 +172,46 @@ extension PipelineRunner {
     // MARK: - After a quit
 
     /// Body of a queued `.separateSpeakers` job: the separation, then the
-    /// planned summary.
+    /// planned summary. The summary runs only when the file still plans it
+    /// when the separation is over (`plannedSummary(in:)`).
     func runSeparateSpeakersJob(_ job: ProcessingJob, summarize: Bool) async -> CLIResult {
         let session = job.session
         let config = job.item.config
         guard let pending = PendingSpeakerSeparation.current(in: session) else { return CLIResult(ok: true, error: "") }
-        guard await separateSpeakers(job, pending: pending) else {
+        if !pending.separated, await !separateSpeakers(job, pending: pending) {
             return CLIResult(ok: false, error: Self.cancelledError)
         }
-        guard summarize else {
+        guard summarize, plannedSummary(in: session) != nil else {
             await finishSession(session, config: config, outcome: .transcriptReady, job: job)
             return CLIResult(ok: true, error: "")
         }
         await advance(job, to: .summary)
         let logger = SessionLogger(logPath: session.appendingPathComponent("run.log"))
         let outcome = await performSummarization(job, logger: logger)
+        // Saved, failed or stopped: nothing is left for the next start.
         PendingSpeakerSeparation.remove(from: session)
         await finishSession(session, config: config, outcome: outcome, job: job)
         return CLIResult(ok: true, error: "")
     }
 
+    /// The planned summary of `session`, when it may still run: the file
+    /// plans it and there is no summary. A summary that exists (written, or
+    /// edited by the user) is never replaced by planned work: the plan is
+    /// dropped. Other planned work stays.
+    func plannedSummary(in session: URL) -> PendingSpeakerSeparation? {
+        guard let pending = PendingSpeakerSeparation.current(in: session), pending.summarize else { return nil }
+        let summary = session.appendingPathComponent(PipelineStage.summarization.resultFile)
+        guard FileManager.default.fileExists(atPath: summary.path) else { return pending }
+        appendSessionLog(session, "planned summary dropped: the session has a summary")
+        PendingSpeakerSeparation.settleSummary(in: session)
+        return nil
+    }
+
     /// Queue the work that a quit or a crash left (`PendingSpeakerSeparation`).
     /// A separation and its summary run as one job. When only the summary is
-    /// left, it is queued as a summary. Returns the sessions queued.
+    /// left, it is queued as a summary job that checks the plan again when it
+    /// starts. The file stays until the summary is saved, failed or stopped.
+    /// Returns the sessions queued.
     @discardableResult
     func resumePendingSpeakerSeparations(sessionsDir: String, config: AppConfig) async -> [URL] {
         let found = await Task.detached(priority: .utility) {
@@ -205,22 +220,10 @@ extension PipelineRunner {
         }.value
         var queued: [URL] = []
         for (session, pending) in found where !isSessionInUse(session) {
-            let item: QueuedSession
-            if pending.separated {
-                // Only the summary is left: an ordinary summary job.
+            let summarize = plannedSummary(in: session) != nil
+            guard let item = Self.resumeItem(pending, summarize: summarize, session: session, config: config) else {
                 PendingSpeakerSeparation.remove(from: session)
-                item = QueuedSession(
-                    session: session,
-                    config: config,
-                    job: .summarize(profile: pending.promptProfile, overrides: .init()),
-                )
-            } else {
-                item = QueuedSession(
-                    session: session,
-                    config: config,
-                    job: .separateSpeakers(summarize: pending.summarize),
-                    promptProfile: pending.promptProfile,
-                )
+                continue
             }
             if enqueueProcessing(item) {
                 appendSessionLog(session, "queued the work left from before the quit")
@@ -228,6 +231,44 @@ extension PipelineRunner {
             }
         }
         return queued
+    }
+
+    /// The job that resumes `pending`; `nil` when nothing is left.
+    private static func resumeItem(
+        _ pending: PendingSpeakerSeparation,
+        summarize: Bool,
+        session: URL,
+        config: AppConfig,
+    ) -> QueuedSession? {
+        if !pending.separated {
+            return QueuedSession(
+                session: session,
+                config: config,
+                job: .separateSpeakers(summarize: summarize),
+                promptProfile: pending.promptProfile,
+            )
+        }
+        guard summarize else { return nil }
+        var item = QueuedSession(
+            session: session,
+            config: config,
+            job: .summarize(profile: pending.promptProfile, overrides: .init()),
+        )
+        item.resumesPlannedSummary = true
+        return item
+    }
+
+    /// A waiting job that resumes planned work left the queue: the user
+    /// stopped that work, so the next start does not queue it again.
+    func dropPlannedWork(of job: ProcessingJob) {
+        switch job.item.job {
+        case .separateSpeakers:
+            PendingSpeakerSeparation.remove(from: job.session)
+        case .summarize where job.item.resumesPlannedSummary:
+            PendingSpeakerSeparation.settleSummary(in: job.session)
+        default:
+            break
+        }
     }
 }
 

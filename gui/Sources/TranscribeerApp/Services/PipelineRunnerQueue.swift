@@ -52,6 +52,9 @@ struct QueuedSession: Identifiable {
     /// Prompt profile of a recording's summary, fixed when it was queued:
     /// the next recording may change the runner's value meanwhile.
     var promptProfile: String?
+    /// A `.summarize` job that resumes the planned summary of a job from
+    /// before a quit (`PendingSpeakerSeparation`).
+    var resumesPlannedSummary = false
     /// Receives the result of history jobs. Called exactly once: when the job
     /// finishes, or with "Cancelled" when it is removed from the queue.
     var completion: ((PipelineRunner.CLIResult) -> Void)?
@@ -172,6 +175,7 @@ extension PipelineRunner {
         guard !job.isStarted else { return }
         jobs.removeAll { $0 === job }
         appendSessionLog(job.session, "removed from the processing queue")
+        dropPlannedWork(of: job)
         job.item.completion?(CLIResult(ok: false, error: Self.cancelledError))
         requestSchedule()
     }

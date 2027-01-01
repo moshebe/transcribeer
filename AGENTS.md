@@ -71,7 +71,8 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
 - Outlines (`outline.json`): `SessionOutlineWriter` makes one more call to the summary's service after each summary,
   with the same no-tools path as the summary. The reply is untrusted: `SessionOutline.draft` keeps known fields only,
   checks limits and times, and keeps only tags that exist. An AI tag suggestion is never applied without a click.
-  The file is a summarization stage file, so it moves to `previous/` with the summary.
+  The file is a summarization stage file, so it moves to `previous/` with the summary. A restore of the summary
+  keeps an `outline.json` that matches `transcript.txt` (with its `outline_meta`).
   `summary.md` is committed first; the outline and `description.txt` follow in a second step of the same job
   (`finishSummaryExtras`). `SessionManager.saveOutline` writes them only when `summarization_meta.completed_at`
   still matches and `transcript.txt` still has the outline's hash. The AI gets the named transcript; the hash is of
@@ -135,6 +136,9 @@ Log errors with `.localizedDescription`, not the full `error` object.
 - Session metadata on disk is the canonical store; `Session`/`SessionDetail` are views over it
 - Mic speaker separation is a second step: `TranscriptionService.transcribe` always labels with it off, the pipeline
   saves the transcript with `pending-speakers.json`, then separates in place (`PipelineRunner+Separation.swift`)
+- `pending-speakers.json` is the planned work of a job (separation, summary), also without separation. Each step
+  removes its part in the same transaction as its result (`commitSummary` for the summary). Only a quit or a crash
+  leaves it; the next start never summarizes a session that has a summary.
 - `ConfigManager.load()`/`save()` — TOML round-trip, called explicitly after mutations
 
 ## Testing
