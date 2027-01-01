@@ -268,6 +268,24 @@ enum NotificationManager {
         )
     }
 
+    // MARK: - Failed writes while recording
+
+    static func notifyWriteFailureStopped() {
+        guard canUseNotificationCenter else { return }
+        UNUserNotificationCenter.current().add(writeFailureStoppedRequest())
+    }
+
+    static func writeFailureStoppedRequest() -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = "Recording stopped: audio could not be saved"
+        content.body = "Transcribeer could not save audio to the sessions folder for "
+            + "\(Int(WriteFailureGuard.stopAfterSeconds)) seconds. The drive may be removed or full. "
+            + "Audio saved before that is kept."
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        return UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+    }
+
     // MARK: - Silent audio while recording
 
     static func silentSourceIdentifier(_ source: SilentSource) -> String {

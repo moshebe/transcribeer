@@ -20,6 +20,7 @@ private let logger = Logger(subsystem: "com.transcribeer", category: "SourceTrac
 /// device clock drift are left to `AudioMixer`.
 final class SourceTrackWriter {
     private let url: URL
+    private let health: WriteHealthMonitor?
     private var file: AVAudioFile?
     private var converter: AVAudioConverter?
 
@@ -43,8 +44,9 @@ final class SourceTrackWriter {
     /// is capped so a bad clock reading can't write hours of silence.
     static let maxPaddingSeconds: Double = 30
 
-    init(url: URL) {
+    init(url: URL, health: WriteHealthMonitor? = nil) {
         self.url = url
+        self.health = health
     }
 
     /// Append `buffer`, received at `date` from capture `generation`.
@@ -67,10 +69,12 @@ final class SourceTrackWriter {
             try file.write(from: output)
             framesWritten += Int64(output.frameLength)
             lastWriteDate = date
+            health?.recordSuccess(source: url.lastPathComponent)
         } catch {
             logger.error(
                 "write failed file=\(self.url.lastPathComponent, privacy: .public): \(error.localizedDescription)"
             )
+            reportFailure("write failed", error)
         }
     }
 
@@ -101,6 +105,7 @@ final class SourceTrackWriter {
             logger.error(
                 "open failed file=\(self.url.lastPathComponent, privacy: .public): \(error.localizedDescription)"
             )
+            reportFailure("open failed", error)
         }
     }
 
@@ -133,7 +138,15 @@ final class SourceTrackWriter {
             )
         } catch {
             logger.error("pad failed: \(error.localizedDescription)")
+            reportFailure("pad failed", error)
         }
+    }
+
+    private func reportFailure(_ what: String, _ error: Error) {
+        health?.recordFailure(
+            "\(what) file=\(url.lastPathComponent): \(error.localizedDescription)",
+            source: url.lastPathComponent
+        )
     }
 
     private func convertToFileFormat(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
