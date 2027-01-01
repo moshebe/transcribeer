@@ -28,9 +28,10 @@ extension PipelineRunner {
     /// after the user pressed Stop, and that result must not replace anything.
     /// `detectedLanguage` comes from the job's own run, never from another job.
     ///
-    /// When the microphone voices are to be separated (`diarize_mic_multiuser`),
-    /// the transcript is saved with one label for them, and the work left is
-    /// saved with it (`PendingSpeakerSeparation`) and returned.
+    /// The planned work is saved with it (`PendingSpeakerSeparation`) and
+    /// returned: when the microphone voices are to be separated
+    /// (`diarize_mic_multiuser`), the transcript has one label for them and
+    /// the separation is left; when `summarize`, the summary is left.
     @discardableResult
     func commitTranscript(
         _ text: String,
@@ -67,22 +68,33 @@ extension PipelineRunner {
         let names = SessionManager.speakerNames(session, forNewTranscript: text)
         meta.updateValue(names.metaValue, forKey: SpeakerNames.metaKey)
         let isNewMeeting = SessionManager.readMeta(session)["transcription_meta"] == nil
-        let pending = Self.separationToFollow(
+        var pending = Self.separationToFollow(
             text: text, segments: segments, session: session, config: config, names: names,
-        ).map { pending in
-            var pending = pending
-            pending.summarize = summarize
-            pending.promptProfile = promptProfile
-            return pending
+        )
+        if summarize {
+            // Without a separation only the summary is left.
+            pending = pending ?? PendingSpeakerSeparation(
+                transcriptSHA256: PendingSpeakerSeparation.digest(text),
+                summarize: true,
+                namesSaved: names.byLabel,
+                separated: true,
+            )
+            pending?.summarize = true
+            pending?.promptProfile = promptProfile
         }
         var sideFiles: [String: String] = [:]
         if let pending {
             sideFiles[PendingSpeakerSeparation.fileName] = try pending.encoded()
-        } else {
-            // An old file must not separate this transcript at the next start.
-            PendingSpeakerSeparation.remove(from: session)
         }
-        try SessionManager.commitResult(.transcription, in: session, files: files, meta: meta, sideFiles: sideFiles)
+        // An old file must not separate or summarize this transcript at the next start.
+        try SessionManager.commitResult(
+            .transcription,
+            in: session,
+            files: files,
+            meta: meta,
+            sideFiles: sideFiles,
+            removedSideFiles: [PendingSpeakerSeparation.fileName],
+        )
         recordUsage(usage, stage: .transcription, isNewMeeting: isNewMeeting, config: config)
         for line in SubtitleExporter.export(
             transcript: names.apply(to: text),
@@ -109,8 +121,41 @@ extension PipelineRunner {
         job: ProcessingJob,
         extras complete: SessionOutlineWriter.Complete? = nil,
     ) async throws -> String {
+        let (summary, usage): (String, PipelineUsage)
+        do {
+            (summary, usage) = try await writeSummary(
+                session: session, transcript: transcript, config: config, prompt: prompt, job: job,
+            )
+        } catch {
+            // Failed, skipped or stopped: the planned summary is settled. A
+            // quit or a crash never gets here, so the next start writes it.
+            PendingSpeakerSeparation.settleSummary(in: session)
+            throw error
+        }
+        await finishSummaryExtras(
+            summary: summary,
+            summaryCompletedAt: usage.completedAt,
+            session: session,
+            config: config,
+            job: job,
+            complete: complete,
+        )
+        return summary
+    }
+
+    /// The first step of `streamSummary`: stream, then commit `summary.md`.
+    private func writeSummary(
+        session: URL,
+        transcript: String,
+        config: AppConfig,
+        prompt: String?,
+        job: ProcessingJob,
+    ) async throws -> (String, PipelineUsage) {
         try Task.checkCancellation()
         try await checkUsageLimit(.summary, backend: config.llmBackend, config: config, session: session)
+        // Text typed in the editor is saved first: it becomes the previous
+        // version, and no save of it can land on the new summary.
+        saveOpenSummaryEdit(session)
         job.isSummarizing = true
         job.liveSummary = ""
         // Clear on any exit path — success, throw, or cancellation.
@@ -168,18 +213,8 @@ extension PipelineRunner {
         )
         try commitSummary(accumulated, usage: usage, session: session)
         recordUsage(usage, stage: .summary, isNewMeeting: false, config: config)
-        // The summary is saved: the page shows it as done from here on.
-        job.isSummarizing = false
-        job.liveSummary = ""
-        await finishSummaryExtras(
-            summary: accumulated,
-            summaryCompletedAt: usage.completedAt,
-            session: session,
-            config: config,
-            job: job,
-            complete: complete,
-        )
-        return accumulated
+        // The summary is saved: the page shows it as done from here on (`defer`).
+        return (accumulated, usage)
     }
 
     /// The second step after a saved summary: the outline (when the setting
@@ -254,6 +289,10 @@ extension PipelineRunner {
     /// transcript, so one that matches `transcript.txt` stays until the new
     /// one comes (with its `outline_meta`); a stale one goes to the previous
     /// version.
+    ///
+    /// The planned summary (`PendingSpeakerSeparation`) is removed in the same
+    /// step: a quit before it is summarized again at the next start, a quit
+    /// after it (while the outline is made) is not.
     func commitSummary(_ summary: String, usage: PipelineUsage, session: URL) throws {
         try Task.checkCancellation()
         var files = ["summary.md": summary]
@@ -264,7 +303,18 @@ extension PipelineRunner {
         } else {
             meta.updateValue(nil, forKey: SessionManager.outlineUsageKey)
         }
-        try SessionManager.commitResult(.summarization, in: session, files: files, meta: meta)
+        var sideFiles: [String: String] = [:]
+        if let left = PendingSpeakerSeparation.read(session)?.withoutSummary {
+            sideFiles[PendingSpeakerSeparation.fileName] = try left.encoded()
+        }
+        try SessionManager.commitResult(
+            .summarization,
+            in: session,
+            files: files,
+            meta: meta,
+            sideFiles: sideFiles,
+            removedSideFiles: [PendingSpeakerSeparation.fileName],
+        )
         // A new summary uses the fixed speakers: no need to offer another.
         dismissSummaryOutdated(session)
     }

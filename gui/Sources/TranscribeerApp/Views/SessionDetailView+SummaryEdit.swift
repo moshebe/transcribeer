@@ -54,16 +54,34 @@ extension SessionDetailView {
     func startSummaryEdit(at caret: Int?) {
         guard canEditSummary, !summaryEdit.isEditing else { return }
         closeSummaryPanels()
-        summaryEdit.start(session: session.path, text: detail.summary, caret: caret)
+        summaryEdit.start(session: session.path, text: detail.summary, caret: caret, base: detail.summaryBase)
         onSummaryEditing(session.path)
+        // A summary job saves the open text before it starts.
+        runner.setSummaryEditSaver({ [weak summaryEdit] in summaryEdit?.saveNow() }, for: session.path)
     }
 
     /// Saves what is left and closes the editor. When the last save fails
     /// the editor stays open with the text, and the bar shows why.
     func finishSummaryEdit() {
-        guard let folder = summaryEdit.session,
-              case .closed(let changed) = summaryEdit.finish(save: onSaveSummary)
-        else { return }
+        guard let folder = summaryEdit.session else { return }
+        ended(folder, summaryEdit.finish(save: onSaveSummary))
+    }
+
+    /// The banner when another summary was saved while the user edited.
+    var summaryReplacedBanner: some View {
+        SummaryReplacedBanner(
+            onCopy: { ClipboardCopier.copy(summaryEdit.text) },
+            onUseText: { summaryEdit.useText(putBack: SummaryEditGate.putBack(with: runner)) },
+            onDiscard: {
+                guard let folder = summaryEdit.session else { return }
+                ended(folder, summaryEdit.discard())
+            },
+        )
+    }
+
+    private func ended(_ folder: URL, _ outcome: SummaryEditState.FinishOutcome) {
+        guard case .closed(let changed) = outcome else { return }
+        runner.setSummaryEditSaver(nil, for: folder)
         onSummaryEditing(nil)
         onFinishSummaryEdit(folder, changed)
     }

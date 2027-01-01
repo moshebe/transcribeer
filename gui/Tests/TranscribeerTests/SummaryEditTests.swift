@@ -9,6 +9,21 @@ import Testing
 struct SummaryEditTests {
     struct InjectedFailure: Error {}
 
+    static let noBase = SessionManager.SummaryBase(completedAt: nil)
+
+    static func usage(at seconds: TimeInterval) -> PipelineUsage {
+        PipelineUsage(
+            backend: "ollama",
+            model: "m2",
+            inputTokens: 1,
+            outputTokens: 1,
+            audioSeconds: nil,
+            costUSD: 0,
+            durationSeconds: 1,
+            completedAt: Date(timeIntervalSince1970: seconds),
+        )
+    }
+
     private static let original = "# Notes\n\nThe launch stays on the 19th.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n"
 
     private func makeSession(summary: String = original) throws -> URL {
@@ -107,7 +122,7 @@ struct SummaryEditTests {
     func runnerSavesWhenIdle() throws {
         let session = try makeSession()
         let runner = PipelineRunner()
-        #expect(runner.saveEditedSummary("edit", session: session).ok)
+        #expect(runner.saveEditedSummary("edit", session: session) == nil)
         #expect(String(bytes: try summaryBytes(session), encoding: .utf8) == "edit")
     }
 
@@ -125,9 +140,9 @@ struct SummaryEditTests {
         let state = SummaryEditState()
         let first = URL(fileURLWithPath: "/tmp/first")
         var saved: [(URL, String)] = []
-        state.start(session: first, text: "A", caret: nil)
+        state.start(session: first, text: "A", caret: nil, base: Self.noBase)
         state.text = "AB"
-        let outcome = state.finish { url, text in
+        let outcome = state.finish { url, text, _ in
             saved.append((url, text))
             return nil
         }
@@ -140,9 +155,9 @@ struct SummaryEditTests {
     @Test("A failed last save keeps the editor open with the text")
     func failedFinishKeepsText() {
         let state = SummaryEditState()
-        state.start(session: URL(fileURLWithPath: "/tmp/s"), text: "A", caret: 0)
+        state.start(session: URL(fileURLWithPath: "/tmp/s"), text: "A", caret: 0, base: Self.noBase)
         state.text = "AB"
-        #expect(state.finish { _, _ in "disk full" } == .saveFailed)
+        #expect(state.finish { _, _, _ in .error("disk full") } == .saveFailed)
         #expect(state.isEditing)
         #expect(state.text == "AB")
         #expect(state.status == .failed("disk full"))
@@ -151,9 +166,9 @@ struct SummaryEditTests {
     @Test("Finishing with no change saves nothing")
     func finishWithoutChange() {
         let state = SummaryEditState()
-        state.start(session: URL(fileURLWithPath: "/tmp/s"), text: "A", caret: nil)
+        state.start(session: URL(fileURLWithPath: "/tmp/s"), text: "A", caret: nil, base: Self.noBase)
         var calls = 0
-        let outcome = state.finish { _, _ in
+        let outcome = state.finish { _, _, _ in
             calls += 1
             return nil
         }
@@ -168,11 +183,11 @@ struct SummaryEditTests {
         state.delay = .seconds(60)
         let folder = URL(fileURLWithPath: "/tmp/s")
         var saved: [(URL, String)] = []
-        let save: SummaryEditState.Save = { url, text in
+        let save: SummaryEditState.Save = { url, text, _ in
             saved.append((url, text))
             return nil
         }
-        state.start(session: folder, text: "Notes", caret: nil)
+        state.start(session: folder, text: "Notes", caret: nil, base: Self.noBase)
         state.text = "Notes and the last words"
         state.textDidChange(save: save)
         #expect(saved.isEmpty)
@@ -187,14 +202,102 @@ struct SummaryEditTests {
         let center = NotificationCenter()
         let state = SummaryEditState(center: center)
         var calls = 0
-        state.start(session: URL(fileURLWithPath: "/tmp/s"), text: "A", caret: nil)
+        state.start(session: URL(fileURLWithPath: "/tmp/s"), text: "A", caret: nil, base: Self.noBase)
         center.post(name: NSApplication.willTerminateNotification, object: nil)
-        state.textDidChange { _, _ in
+        state.textDidChange { _, _, _ in
             calls += 1
             return nil
         }
         center.post(name: NSApplication.willTerminateNotification, object: nil)
         #expect(calls == 0)
+    }
+
+    // MARK: - Another summary on disk
+
+    private static func base(_ session: URL) -> SessionManager.SummaryBase {
+        SessionManager.SummaryBase(meta: SessionManager.readMeta(session))
+    }
+
+    @Test("A save against another summary than the one the edit started from writes nothing")
+    func saveRefusedForAnotherSummary() throws {
+        let session = try makeSession()
+        let started = Self.base(session)
+        try SessionManager.commitResult(
+            .summarization,
+            in: session,
+            files: ["summary.md": "New"],
+            meta: ["summarization_meta": ["completed_at": "2027-01-01T10:00:00Z"]],
+        )
+        #expect(throws: SummaryEditError.summaryReplaced) {
+            try SessionManager.saveEditedSummary("Old text, edited", in: session, basedOn: started)
+        }
+        #expect(String(bytes: try summaryBytes(session), encoding: .utf8) == "New")
+        #expect(SessionManager.sessionDetail(session).summaryEditedAt == nil)
+        // An edit keeps `completed_at`, so a second save of the same edit goes on.
+        let now = Self.base(session)
+        try SessionManager.saveEditedSummary("New, edited", in: session, basedOn: now)
+        try SessionManager.saveEditedSummary("New, edited twice", in: session, basedOn: now)
+        #expect(String(bytes: try summaryBytes(session), encoding: .utf8) == "New, edited twice")
+    }
+
+    @Test("Start an edit, commit a new summary, finish the edit: the new summary stays")
+    func newSummaryWinsOverOpenEdit() throws {
+        let session = try makeSession()
+        let runner = PipelineRunner()
+        let state = SummaryEditState(center: NotificationCenter())
+        let detail = SessionManager.sessionDetail(session)
+        state.start(session: session, text: detail.summary, caret: nil, base: detail.summaryBase)
+        state.text = "Typed before the new summary"
+        try runner.commitSummary("New AI text", usage: Self.usage(at: 1_800_000_000), session: session)
+
+        #expect(state.finish(save: SummaryEditGate.save(with: runner)) == .saveFailed)
+        #expect(state.summaryReplaced)
+        #expect(state.isEditing && state.text == "Typed before the new summary")
+        #expect(String(bytes: try summaryBytes(session), encoding: .utf8) == "New AI text")
+        #expect(state.discard() == .closed(changed: false))
+        #expect(String(bytes: try summaryBytes(session), encoding: .utf8) == "New AI text")
+    }
+
+    @Test("Restore Previous while the editor is open: the restored summary stays until the user decides")
+    func restoreWhileEditing() throws {
+        let session = try makeSession()
+        try SessionManager.commitResult(
+            .summarization,
+            in: session,
+            files: ["summary.md": "Second"],
+            meta: ["summarization_meta": ["completed_at": "2027-01-01T10:00:00Z"]],
+        )
+        let runner = PipelineRunner()
+        let state = SummaryEditState(center: NotificationCenter())
+        state.start(session: session, text: "Second", caret: nil, base: Self.base(session))
+        state.text = "Second, edited"
+        #expect(runner.restorePrevious(.summarization, session: session, config: AppConfig()).ok)
+
+        #expect(state.finish(save: SummaryEditGate.save(with: runner)) == .saveFailed)
+        #expect(String(bytes: try summaryBytes(session), encoding: .utf8) == Self.original)
+        #expect(state.useText(putBack: SummaryEditGate.putBack(with: runner)))
+        #expect(String(bytes: try summaryBytes(session), encoding: .utf8) == "Second, edited")
+        let previous = SessionManager.previousDir(session).appendingPathComponent("summary.md")
+        #expect(try String(contentsOf: previous, encoding: .utf8) == Self.original, "the restored one is kept")
+        #expect(SessionManager.sessionDetail(session).summaryEditedAt != nil)
+        #expect(state.finish(save: SummaryEditGate.save(with: runner)) == .closed(changed: true))
+    }
+
+    @Test("After the refusal no save is tried again until the user decides")
+    func noRetryAfterRefusal() {
+        let state = SummaryEditState(center: NotificationCenter())
+        state.start(session: URL(fileURLWithPath: "/tmp/s"), text: "A", caret: nil, base: Self.noBase)
+        state.text = "AB"
+        var calls = 0
+        let save: SummaryEditState.Save = { _, _, _ in
+            calls += 1
+            return .replaced
+        }
+        #expect(!state.flush(save: save))
+        state.text = "ABC"
+        #expect(!state.flush(save: save))
+        #expect(calls == 1)
+        #expect(state.status == .failed(SummarySaveFailure.replaced.message))
     }
 
     @Test("A double click opens the editor at the start of the block")

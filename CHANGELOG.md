@@ -28,6 +28,9 @@ Fixed:
 - Not every voice at the microphone is "You" any more. In a meeting in a room, lines are labelled "Speaker 0", "Speaker 1" with the separation on, and "Speaker" with it off. In a call with one person at the microphone, "You" and "Them" stay.
 - Split cuts the microphone and system recordings too. Before, a re-transcribe of one half brought back the part that was cut off. The second half keeps the tags, people, calendar event and language, and a split waits until a running job ends.
 - A summary after a recording uses your edited "default" prompt. Before, it used the built-in one.
+- A quit or a crash after the transcript is saved no longer forgets the planned summary, also with voice separation off. A quit while the outline is made no longer pays for the summary again. The next start never replaces a summary that exists or that you edited.
+- Text typed in the summary editor when a queued summary starts is saved first and becomes the previous version. If the summary changes while you edit, your text is not saved over it: copy it, use it as the summary, or discard it.
+- Restore Previous of a summary keeps an outline that matches the transcript.
 - A title or a note typed just before you open another meeting, close the window or quit is no longer lost.
 - A cloud transcription that ends no longer unloads the model that a transcription on this Mac still uses.
 - "Re-transcribe" during the summary of a recording says that the meeting is still being processed, not "Already queued".

@@ -35,8 +35,8 @@ struct SessionDetailView: View {
     var onFixSpeakers: () -> Void = {}
 
     @Environment(\.undoManager) var undoManager
-    /// Writes an edited summary to a session folder; returns an error text.
-    var onSaveSummary: SummaryEditState.Save = { _, _ in "Editing is not available here." }
+    /// Writes an edited summary to a session folder; returns why it did not.
+    var onSaveSummary: SummaryEditState.Save = { _, _, _ in .error("Editing is not available here.") }
     /// The user ended an edit of the summary; `true` when the file changed.
     var onFinishSummaryEdit: (URL, Bool) -> Void = { _, _ in }
     /// The session folder whose summary is open in the editor, or `nil`.
@@ -127,6 +127,7 @@ struct SessionDetailView: View {
                 tabBar
                 if showsSummaryOptions { summaryOptions }
                 if activeTab == .summary, summaryEdit.isEditing { summaryFormatBar }
+                if activeTab == .summary, summaryEdit.summaryReplaced { summaryReplacedBanner }
             }
             .padding(.top, 20)
             .padding(.bottom, 14)

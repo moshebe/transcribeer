@@ -7,7 +7,9 @@ private let logger = Logger(subsystem: "com.transcribeer", category: "summary-ed
 /// The state of one edit of a session's summary: the text, the automatic
 /// save, and its result. The session folder is kept with the text, so a save
 /// that ends after the user opens another session still goes to the right
-/// folder.
+/// folder. The summary the edit started from (`base`) is kept too: when
+/// another summary is on disk, no save lands on it, and the user decides
+/// what to do with the text (`summaryReplaced`).
 @MainActor
 @Observable
 final class SummaryEditState {
@@ -26,12 +28,20 @@ final class SummaryEditState {
         case failed(String)
     }
 
-    /// Writes the text to the session folder; returns an error text or `nil`.
-    typealias Save = (URL, String) -> String?
+    /// Writes the text to the session folder, when the summary on disk is
+    /// still the one the edit started from; returns why not, or `nil`.
+    typealias Save = (URL, String, SessionManager.SummaryBase) -> SummarySaveFailure?
+    /// Writes the text as a new version over the summary on disk.
+    typealias PutBack = (URL, String) -> SummarySaveFailure?
 
     private(set) var session: URL?
     var text = ""
     private(set) var status = SaveStatus.unchanged
+    /// The summary the edit started from.
+    private(set) var base = SessionManager.SummaryBase(completedAt: nil)
+    /// Another summary was saved while the user edited: the text is not
+    /// saved, and no save is tried again until the user decides.
+    private(set) var summaryReplaced = false
     /// Where the caret starts, as a UTF-16 offset in `text`.
     private(set) var initialCaret: Int?
     let controller = SummaryEditorController()
@@ -66,12 +76,14 @@ final class SummaryEditState {
     var isEditing: Bool { session != nil }
     var hasUnsavedText: Bool { isEditing && text != savedText }
 
-    func start(session: URL, text: String, caret: Int?) {
+    func start(session: URL, text: String, caret: Int?, base: SessionManager.SummaryBase) {
         self.session = session
         self.text = text
+        self.base = base
         savedText = text
         initialCaret = caret
         status = .unchanged
+        summaryReplaced = false
         didSave = false
     }
 
@@ -95,10 +107,15 @@ final class SummaryEditState {
         saveTask?.cancel()
         saveTask = nil
         guard let session, hasUnsavedText else { return true }
+        guard !summaryReplaced else {
+            status = .failed(SummarySaveFailure.replaced.message)
+            return false
+        }
         let snapshot = text
-        if let error = save(session, snapshot) {
-            logger.error("summary save failed, \(error.count, privacy: .public) characters of error text")
-            status = .failed(error)
+        if let failure = save(session, snapshot, base) {
+            logger.error("summary save failed, \(failure.message.count, privacy: .public) characters of error text")
+            status = .failed(failure.message)
+            summaryReplaced = failure == .replaced
             return false
         }
         savedText = snapshot
@@ -109,8 +126,46 @@ final class SummaryEditState {
 
     /// Quit within the save delay: save now, so the last words are kept.
     func saveBeforeQuit() {
+        saveNow()
+    }
+
+    /// Save unsaved text now, with the save of the last change. A summary
+    /// job calls it before it starts (`PipelineRunner.saveOpenSummaryEdit`).
+    func saveNow() {
         guard let lastSave else { return }
         flush(save: lastSave)
+    }
+
+    /// After `summaryReplaced`: the text becomes the summary, as the user
+    /// chose, and the replaced one the previous version. The edit goes on.
+    @discardableResult
+    func useText(putBack: PutBack) -> Bool {
+        guard let session, summaryReplaced else { return false }
+        saveTask?.cancel()
+        saveTask = nil
+        let snapshot = text
+        if let failure = putBack(session, snapshot) {
+            status = .failed(failure.message)
+            return false
+        }
+        // The text has no `summarization_meta` (`commitEditedSummary`).
+        base = SessionManager.SummaryBase(completedAt: nil)
+        summaryReplaced = false
+        savedText = snapshot
+        status = .saved
+        didSave = true
+        return true
+    }
+
+    /// Ends the edit without a save: the user keeps the summary on disk.
+    @discardableResult
+    func discard() -> FinishOutcome {
+        guard isEditing else { return .notEditing }
+        saveTask?.cancel()
+        saveTask = nil
+        let changed = didSave
+        reset()
+        return .closed(changed: changed)
     }
 
     /// Saves, then ends the edit.
@@ -119,13 +174,19 @@ final class SummaryEditState {
         guard isEditing else { return .notEditing }
         guard flush(save: save) else { return .saveFailed }
         let changed = didSave
+        reset()
+        return .closed(changed: changed)
+    }
+
+    private func reset() {
         session = nil
         text = ""
         savedText = ""
         initialCaret = nil
         lastSave = nil
         status = .unchanged
+        base = SessionManager.SummaryBase(completedAt: nil)
+        summaryReplaced = false
         didSave = false
-        return .closed(changed: changed)
     }
 }

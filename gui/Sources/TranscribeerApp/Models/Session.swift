@@ -90,6 +90,8 @@ struct SessionDetail {
     /// When the user last edited the summary by hand; `nil` for a summary as
     /// the AI wrote it.
     var summaryEditedAt: Date?
+    /// The summary read with `summary`, for an edit that starts from it.
+    var summaryBase = SessionManager.SummaryBase(completedAt: nil)
 }
 
 // MARK: - Session Manager
@@ -205,6 +207,7 @@ enum SessionManager {
             people: people(in: meta),
             speakerFixUnavailable: speakerFixPlan(dir, selfLabel: selfLabel).failureValue,
             summaryEditedAt: summaryEditedAt(in: meta),
+            summaryBase: SummaryBase(meta: meta),
         )
     }
 
