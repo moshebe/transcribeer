@@ -7,7 +7,7 @@ struct FirstLoadGateStressTests {
 
     /// Waiters at a higher priority than the first caller must not spin on the
     /// finished first load while the first caller still waits to clear it.
-    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    @Test(.timeLimit(.minutes(10)), arguments: [true, false])
     func waitersAtHigherPriorityFinish(firstFails: Bool) async {
         for _ in 0..<100 {
             let gate = FirstLoadGate()

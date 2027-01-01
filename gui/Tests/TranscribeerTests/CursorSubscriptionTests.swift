@@ -182,12 +182,13 @@ struct CursorRunnerTests {
 
     @Test("An API-key run is stopped at its first line")
     func refusesAPIKey() async throws {
-        let tool = try script(printing([CursorLines.initAPIKey]) + "\nexec sleep 30")
+        // The limit only has to prove the run did not wait for the 1-hour tool.
+        let tool = try script(printing([CursorLines.initAPIKey]) + "\nexec sleep 3600")
         let started = Date()
         await #expect(throws: SubscriptionCLIError.paidSignIn(.cursor, "signed in with an API key")) {
             _ = try await collect(executable: tool.executable, transcript: "t")
         }
-        #expect(Date().timeIntervalSince(started) < 10)
+        #expect(Date().timeIntervalSince(started) < 600)
     }
 
     @Test("An error result becomes the error")

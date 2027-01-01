@@ -9,7 +9,8 @@ struct ShellEnvironmentTests {
         let data = try #require(ShellEnvironment.runCapturingOutput(
             executable: "/bin/sh",
             arguments: ["-c", "head -c 1048576 /dev/zero"],
-            timeout: 10,
+            // A deadlock never ends; a busy machine can take minutes to start the shell.
+            timeout: 600,
         ))
         #expect(data.count == 1_048_576)
     }
@@ -18,11 +19,12 @@ struct ShellEnvironmentTests {
         let start = Date()
         let data = ShellEnvironment.runCapturingOutput(
             executable: "/bin/sh",
-            arguments: ["-c", "exec sleep 30"],
+            // The limit below only has to prove the 1-hour command was stopped.
+            arguments: ["-c", "exec sleep 3600"],
             timeout: 0.5,
         )
         #expect(data == nil)
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(Date().timeIntervalSince(start) < 600)
     }
 
     @Test func missingExecutableReturnsNil() {

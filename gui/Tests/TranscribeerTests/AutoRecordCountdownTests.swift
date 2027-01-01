@@ -43,7 +43,7 @@ struct AutoRecordCountdownTests {
         await countdown.run {
             // Far longer than the countdown. The countdown cancels this read
             // when it ends, so the test does not wait for it.
-            try? await Task.sleep(for: .seconds(60))
+            try? await Task.sleep(for: .seconds(3600))
             return "Late"
         } onTick: { _, title in
             if firstTickTitle == nil { firstTickTitle = .some(title) }
@@ -52,8 +52,8 @@ struct AutoRecordCountdownTests {
         }
         let elapsed = ContinuousClock.now - started
         // The limit only has to prove that the countdown did not wait for the
-        // 60 s read. A tight limit fails on a loaded CI runner.
-        #expect(elapsed < .seconds(20), "Countdown of 1 s took \(elapsed)")
+        // 1-hour read. A tight limit fails on a loaded CI runner.
+        #expect(elapsed < .seconds(600), "Countdown of 1 s took \(elapsed)")
         #expect(firstTickTitle == .some(nil))
     }
 

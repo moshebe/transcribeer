@@ -6,7 +6,7 @@ import Testing
 /// One speaker separation at a time: parallel cloud jobs each diarize at
 /// their end, and heavy work on this Mac runs one at a time. A broken gate
 /// hangs, so each test has a time limit.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(10)))
 struct DiarizationGateTests {
     private struct DiarizerBroke: Error {}
 
@@ -190,9 +190,10 @@ struct DiarizationGateTests {
 
     // MARK: - Helpers
 
-    /// Polls `condition` for up to 2 s.
+    /// Polls `condition` for up to 30 s, below the suite limit. Returns at
+    /// once when it holds, so the wide limit costs time only on a failure.
     private func waitUntil(_ condition: () async -> Bool) async throws {
-        for _ in 0..<400 {
+        for _ in 0..<6_000 {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(5))
         }

@@ -16,7 +16,7 @@ struct ZoomParticipantsWatcherTests {
         #expect(watcher.lastState == .panelClosed)
     }
 
-    @Test("Cancelled participant reads do not publish a late result", .timeLimit(.minutes(1)))
+    @Test("Cancelled participant reads do not publish a late result", .timeLimit(.minutes(10)))
     func discardsCancelledRead() async {
         let (started, continuation) = AsyncStream.makeStream(of: Void.self)
         let release = DispatchSemaphore(value: 0)

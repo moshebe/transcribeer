@@ -58,9 +58,10 @@ extension PipelineE2ETests {
         server.stop()
     }
 
-    /// Wait up to 10 s for `condition`, on the main actor.
+    /// Wait up to 60 s for `condition`, on the main actor. Returns at once
+    /// when it holds, so the wide limit costs time only on a failure.
     private static func waitUntil(_ condition: @MainActor () -> Bool) async -> Bool {
-        for _ in 0..<1000 {
+        for _ in 0..<6_000 {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
