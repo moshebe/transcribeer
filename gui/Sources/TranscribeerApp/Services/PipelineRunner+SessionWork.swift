@@ -40,8 +40,10 @@ extension PipelineRunner {
         }
         // A job that runs for this session but has not reached this stage yet,
         // for example while it waits for a recording to end.
-        let runsTranscript = processingItem.map { isSame($0.session) && transcriptKinds.contains($0.job.kind) } ?? false
+        let ownKind = processingItem.flatMap { isSame($0.session) ? $0.job.kind : nil }
+        let runsTranscript = ownKind.map(transcriptKinds.contains) ?? false
         if isSummary {
+            if ownKind == .summarize { return .running }
             return runsTranscript || position(transcriptKinds) != nil ? .transcriptFirst : .none
         }
         return runsTranscript && transcribingSession == nil && !isSame(summarizingSession) ? .running : .none

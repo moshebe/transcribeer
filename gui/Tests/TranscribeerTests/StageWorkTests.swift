@@ -37,6 +37,14 @@ struct StageWorkTests {
         #expect(runner.work(on: .summarization, for: session) == .transcriptFirst)
     }
 
+    @Test("A summary job that waits for a recording to end counts as running")
+    func summaryJobBeforeItsStart() {
+        let runner = PipelineRunner()
+        runner.processingItem = item(session, summarize)
+        #expect(runner.work(on: .summarization, for: session) == .running)
+        #expect(runner.work(on: .summarization, for: other) == .none)
+    }
+
     @Test("A waiting job counts the one that runs, and belongs to its own stage")
     func waiting() {
         let runner = PipelineRunner()
