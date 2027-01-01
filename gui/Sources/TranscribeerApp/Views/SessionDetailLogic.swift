@@ -18,18 +18,77 @@ enum SessionDetailLogic {
         hasTranscript ? "Re-transcribe" : "Transcribe"
     }
 
-    /// "Summarize" before the first summary, "Regenerate" after it.
-    static func summarizeTitle(hasSummary: Bool, isSummarizing: Bool) -> String {
-        if isSummarizing { return "Cancel" }
-        return hasSummary ? "Regenerate" : "Summarize"
+    // MARK: - Tabs with no text
+
+    struct MessageInput {
+        var stage: PipelineStage
+        var isRunning = false
+        /// 1-based place in the processing queue.
+        var queuePosition: Int?
+        /// Why the last run of this stage failed.
+        var failure: String?
+        /// This stage has what it needs to run.
+        var canRun = true
+        var canTranscribe = true
     }
 
-    /// Help text for the summary button. A disabled button says why.
-    static func summarizeHelp(hasSummary: Bool, isSummarizing: Bool, canSummarize: Bool) -> String {
-        if isSummarizing { return "Cancel the current summary" }
-        if !canSummarize { return "Transcribe first" }
-        return hasSummary
-            ? "Regenerate summary with the options below"
-            : "Summarize with the options below"
+    struct Message: Equatable {
+        enum Action: Equatable { case run, transcribe, removeFromQueue, wait, none }
+
+        let title: String
+        let detail: String
+        var action: Action
+        var buttonTitle = ""
+        var isFailure = false
+    }
+
+    /// What an empty Summary or Transcript tab says, and its button.
+    static func message(_ input: MessageInput) -> Message {
+        let isSummary = input.stage == .summarization
+        if input.isRunning {
+            return Message(
+                title: isSummary ? "Writing the summary" : "Starting the transcription",
+                detail: isSummary ? "The text shows here as it arrives." : "The first lines show here in a moment.",
+                action: .wait,
+            )
+        }
+        if let position = input.queuePosition {
+            return Message(
+                title: position == 1 ? "Next in the queue" : "Waiting, \(position - 1) ahead",
+                detail: "It starts when the work before it ends.",
+                action: .removeFromQueue,
+                buttonTitle: "Remove from Queue",
+            )
+        }
+        if let failure = input.failure, input.canRun {
+            return Message(
+                title: isSummary ? "The summary failed" : "The transcription failed",
+                detail: failure,
+                action: .run,
+                buttonTitle: "Try Again",
+                isFailure: true,
+            )
+        }
+        if input.canRun {
+            return Message(
+                title: isSummary ? "No summary yet" : "No transcript yet",
+                detail: isSummary ? "The transcript is ready." : "The recording is saved.",
+                action: .run,
+                buttonTitle: isSummary ? "Summarize" : "Transcribe",
+            )
+        }
+        if isSummary, input.canTranscribe {
+            return Message(
+                title: "No summary yet",
+                detail: "A summary needs a transcript first.",
+                action: .transcribe,
+                buttonTitle: "Transcribe",
+            )
+        }
+        return Message(
+            title: isSummary ? "No summary" : "No transcript",
+            detail: "This session has no audio to transcribe.",
+            action: .none,
+        )
     }
 }

@@ -4,6 +4,15 @@ All notable changes are documented here.
 
 ## Unreleased
 
+New:
+- A new session page: a comfortable text width, larger text, and the player with its waveform at the bottom.
+- Hebrew and English in one summary: each paragraph and list reads from its own side.
+- An empty Summary or Transcript tab says why it is empty and has the button for the next step. A failure shows its reason there.
+- The header says where the transcript and the summary were made. Click it for the model, tokens and cost.
+
+Changed:
+- "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
+
 ## 0.5.0 - 2027-01-01
 
 New:

@@ -31,17 +31,50 @@ struct SessionDetailLogicTests {
         #expect(SessionDetailLogic.transcribeTitle(hasTranscript: true) == "Re-transcribe")
     }
 
-    @Test("A session with no summary says Summarize")
-    func summarizeTitle() {
-        #expect(SessionDetailLogic.summarizeTitle(hasSummary: false, isSummarizing: false) == "Summarize")
-        #expect(SessionDetailLogic.summarizeTitle(hasSummary: true, isSummarizing: false) == "Regenerate")
-        #expect(SessionDetailLogic.summarizeTitle(hasSummary: false, isSummarizing: true) == "Cancel")
+    // MARK: - Tabs with no text
+
+    private typealias Input = SessionDetailLogic.MessageInput
+
+    @Test("An empty tab offers the step that fills it")
+    func emptyTabs() {
+        let transcript = SessionDetailLogic.message(Input(stage: .transcription))
+        #expect(transcript.action == .run)
+        #expect(transcript.buttonTitle == "Transcribe")
+
+        let summary = SessionDetailLogic.message(Input(stage: .summarization))
+        #expect(summary.action == .run)
+        #expect(summary.buttonTitle == "Summarize")
+
+        let needsTranscript = SessionDetailLogic.message(Input(stage: .summarization, canRun: false))
+        #expect(needsTranscript.action == .transcribe)
     }
 
-    @Test("A disabled summary button says Transcribe first")
-    func summarizeHelpWithoutTranscript() {
-        let help = SessionDetailLogic.summarizeHelp(hasSummary: false, isSummarizing: false, canSummarize: false)
-        #expect(help == "Transcribe first")
+    @Test("A session with no audio and no transcript offers nothing", arguments: [
+        PipelineStage.transcription, .summarization,
+    ])
+    func nothingToRun(stage: PipelineStage) {
+        let message = SessionDetailLogic.message(Input(stage: stage, canRun: false, canTranscribe: false))
+        #expect(message.action == .none)
+    }
+
+    @Test("A waiting session says how many are ahead")
+    func queued() {
+        #expect(SessionDetailLogic.message(Input(stage: .transcription, queuePosition: 1)).title == "Next in the queue")
+        let third = SessionDetailLogic.message(Input(stage: .transcription, queuePosition: 3))
+        #expect(third.title == "Waiting, 2 ahead")
+        #expect(third.action == .removeFromQueue)
+    }
+
+    @Test("A failure shows its reason, until the stage runs again")
+    func failed() {
+        let failed = SessionDetailLogic.message(Input(stage: .summarization, failure: "No API key"))
+        #expect(failed.isFailure)
+        #expect(failed.detail == "No API key")
+        #expect(failed.buttonTitle == "Try Again")
+
+        let running = SessionDetailLogic.message(Input(stage: .summarization, isRunning: true, failure: "No API key"))
+        #expect(running.action == .wait)
+        #expect(!running.isFailure)
     }
 
     // MARK: - Detected language chip
