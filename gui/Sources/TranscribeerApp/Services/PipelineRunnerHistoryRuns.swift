@@ -73,6 +73,7 @@ extension PipelineRunner {
 
         let startedAt = Date()
         do {
+            try await checkTranscriptionLimit(config: cfg, session: session)
             let result = try await transcriptionService.transcribe(
                 session: session,
                 config: cfg,

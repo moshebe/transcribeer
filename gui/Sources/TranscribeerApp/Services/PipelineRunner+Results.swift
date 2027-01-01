@@ -59,7 +59,9 @@ extension PipelineRunner {
         }
         let names = SessionManager.speakerNames(session, forNewTranscript: text)
         meta.updateValue(names.metaValue, forKey: SpeakerNames.metaKey)
+        let isNewMeeting = SessionManager.readMeta(session)["transcription_meta"] == nil
         try SessionManager.commitResult(.transcription, in: session, files: files, meta: meta)
+        recordUsage(usage, stage: .transcription, isNewMeeting: isNewMeeting, config: config)
         for line in SubtitleExporter.export(
             transcript: names.apply(to: text),
             to: session,
@@ -82,6 +84,7 @@ extension PipelineRunner {
         job: ProcessingJob,
     ) async throws -> String {
         try Task.checkCancellation()
+        try await checkUsageLimit(.summary, backend: config.llmBackend, config: config, session: session)
         job.isSummarizing = true
         job.liveSummary = ""
         // Clear on any exit path — success, throw, or cancellation.
@@ -139,6 +142,7 @@ extension PipelineRunner {
         )
         let description = try await SessionDescriptionWriter.generate(summary: accumulated, config: config)
         try commitSummary(accumulated, description: description, usage: usage, session: session)
+        recordUsage(usage, stage: .summary, isNewMeeting: false, config: config)
         return accumulated
     }
 

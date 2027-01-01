@@ -10,6 +10,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case hotkeys
     case integrations
     case storage
+    case usage
 
     var id: String { rawValue }
 
@@ -23,6 +24,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .hotkeys: "Hotkeys"
         case .integrations: "Integrations"
         case .storage: "Storage"
+        case .usage: "Usage"
         }
     }
 
@@ -37,6 +39,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .hotkeys: "Keyboard shortcuts that work in every app."
         case .integrations: "Where notes, subtitles and AI assistants get your meetings."
         case .storage: "What happens to old recordings on this Mac."
+        case .usage: "Hours, runs and estimated cost of transcripts and summaries."
         }
     }
 
@@ -50,6 +53,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .hotkeys: "keyboard"
         case .integrations: "link"
         case .storage: "internaldrive"
+        case .usage: "chart.bar"
         }
     }
 }

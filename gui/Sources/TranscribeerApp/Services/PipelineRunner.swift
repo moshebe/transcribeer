@@ -505,6 +505,7 @@ final class PipelineRunner {
 
         let startedAt = Date()
         do {
+            try await checkTranscriptionLimit(config: config, session: session)
             let result = try await transcriptionService.transcribe(
                 session: session,
                 config: config,

@@ -50,6 +50,8 @@ struct SettingsView: View {
             IntegrationsSettingsView(config: $config, save: save)
         case .storage:
             StorageSettingsView(config: $config, save: save)
+        case .usage:
+            UsageSettingsView(config: $config, save: save)
         }
     }
 
