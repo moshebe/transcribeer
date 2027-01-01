@@ -41,6 +41,30 @@ struct PromptProfileEditorTests {
         #expect(editor.text == "Standup text, edited")
     }
 
+    @Test("When the save fails, a switch does not replace the unsaved text")
+    func failedSaveKeepsText() throws {
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let editor = try makeEditor()
+        editor.select("standup")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        editor.edit("Only in the editor")
+        editor.select("review")
+        #expect(editor.selection == "standup")
+        #expect(editor.text == "Only in the editor")
+        #expect(editor.errorMessage != nil)
+
+        editor.reload(select: "review")
+        #expect(editor.text == "Only in the editor")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        editor.select("review")
+        #expect(onDisk("standup") == "Only in the editor")
+        #expect(editor.text == "Review text")
+    }
+
     @Test("Flush saves the text, as on a page change or a window close")
     func flushSavesPendingText() throws {
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -51,7 +51,7 @@ final class PromptProfileEditor {
             object: nil,
             queue: nil,
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.flush() }
+            MainActor.assumeIsolated { _ = self?.flush() }
         }
         terminationToken = NotificationToken(observer)
     }
@@ -75,7 +75,7 @@ final class PromptProfileEditor {
     /// Read the list again and select `name`, or keep the selection when it
     /// still exists.
     func reload(select name: String? = nil) {
-        flush()
+        guard flush() else { return }
         profiles = PromptProfileManager.listProfiles(in: directory)
         hasDefaultOverride = PromptProfileManager.hasDefaultOverride(in: directory)
         if let name, profiles.contains(name) {
@@ -87,8 +87,7 @@ final class PromptProfileEditor {
     }
 
     func select(_ name: String) {
-        guard name != selection, profiles.contains(name) else { return }
-        flush()
+        guard name != selection, profiles.contains(name), flush() else { return }
         selection = name
         load(name)
     }
@@ -115,11 +114,14 @@ final class PromptProfileEditor {
         scheduleSave()
     }
 
-    /// Save a pending change now.
-    func flush() {
+    /// Save a pending change now. `false` when the save failed: the text is
+    /// then only in the editor, so the caller must not replace it.
+    @discardableResult
+    func flush() -> Bool {
         saveTask?.cancel()
         saveTask = nil
         writeIfChanged()
+        return text == savedText
     }
 
     private func scheduleSave() {
