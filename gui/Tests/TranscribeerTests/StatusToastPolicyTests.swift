@@ -4,7 +4,8 @@ import Testing
 struct StatusToastPolicyTests {
     @Test(arguments: [
         ("", nil),
-        ("Queued…", nil),
+        ("Queued…", Duration.seconds(3)),
+        ("Summarizing…", Duration.seconds(3)),
         ("Splitting recording…", nil),
         ("Session moved to Trash.", Duration.seconds(3)),
         ("Exported to notes.md.", Duration.seconds(3)),
@@ -27,6 +28,14 @@ struct StatusToastPolicyTests {
 }
 
 struct RunResultTextTests {
+    @Test("A result for another meeting names it, and a name never makes it an error")
+    func namesTheMeeting() {
+        let done = StatusToastPolicy.naming("Error review: failed deals", "Summary done.")
+        #expect(done == "\u{2068}Error review: failed deals\u{2069}: Summary done.")
+        #expect(!StatusToastPolicy.isError(done))
+        #expect(StatusToastPolicy.isError(StatusToastPolicy.naming("סנכרון", "Summarization failed: No API key")))
+    }
+
     @Test("A run the user stopped is not a failure")
     func stopped() {
         let stopped = PipelineRunner.CLIResult(ok: false, error: PipelineRunner.cancelledError)

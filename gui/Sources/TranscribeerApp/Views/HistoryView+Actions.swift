@@ -201,7 +201,7 @@ extension HistoryView {
     // mirror the original closure wiring; the `selectedSessionID` check is
     // a backstop — the primary refresh is `onChange(of: runner.…Session)`.
     func transcribe(session: Session, request: SessionDetailView.TranscribeRequest) {
-        statusText = runner.isProcessingActive ? "Queued…" : ""
+        statusText = runner.isProcessingActive ? StatusToastPolicy.queued : ""
         let target = session.path
         Task {
             let result = await runner.transcribeSession(
@@ -210,7 +210,7 @@ extension HistoryView {
                 languageOverride: request.language,
                 backendOverride: request.backend
             )
-            statusText = StatusToastPolicy.text(for: result, stage: .transcription)
+            showResult(StatusToastPolicy.text(for: result, stage: .transcription), of: session)
             reloadRows([target])
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
@@ -221,7 +221,7 @@ extension HistoryView {
             statusText = blocked
             return
         }
-        statusText = runner.isProcessingActive ? "Queued…" : "Summarizing…"
+        statusText = runner.isProcessingActive ? StatusToastPolicy.queued : StatusToastPolicy.summarizing
         let target = session.path
         let overrides = PipelineRunner.SummarizeOverrides(
             backend: request.backend,
@@ -236,10 +236,20 @@ extension HistoryView {
                 profile: request.profile,
                 overrides: overrides
             )
-            statusText = SummaryEditGate.statusText(for: result, replacesEdit: replacesEdit)
+            showResult(SummaryEditGate.statusText(for: result, replacesEdit: replacesEdit), of: session)
             reloadRows([target])
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
+    }
+
+    /// Show how a job ended. Its meeting is named when its page is not open.
+    private func showResult(_ text: String, of session: Session) {
+        guard selectedSessionID != session.id else {
+            statusText = text
+            return
+        }
+        let name = sessions.first { $0.id == session.id }?.name ?? session.name
+        statusText = StatusToastPolicy.naming(name, text)
     }
 
     /// Run the failed stage of `session` again with the current settings.

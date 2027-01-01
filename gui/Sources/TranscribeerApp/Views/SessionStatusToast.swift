@@ -4,9 +4,23 @@ import SwiftUI
 
 /// Rules for the History window's status toast.
 enum StatusToastPolicy {
+    /// Steps that the page, the sidebar row and the queue show as well.
+    static let queued = "Queued…"
+    static let summarizing = "Summarizing…"
+
+    /// A meeting name does not count: "Error review: Summary done." is no error.
     static func isError(_ text: String) -> Bool {
-        let lower = text.lowercased()
+        let lower = text
+            .replacingOccurrences(of: "\u{2068}[^\u{2069}]*\u{2069}", with: "", options: .regularExpression)
+            .lowercased()
         return lower.contains("failed") || lower.contains("error")
+    }
+
+    /// `text` with the name of the meeting it is about, for a job that ended
+    /// while another page is open: several meetings process at the same time.
+    /// The isolates keep a Hebrew name from moving the words next to it.
+    static func naming(_ name: String, _ text: String) -> String {
+        "\u{2068}\(name)\u{2069}: \(text)"
     }
 
     /// The result of a run. A run the user stopped or took out of the queue
@@ -22,7 +36,9 @@ enum StatusToastPolicy {
 
     /// How long the toast stays. `nil` keeps it: an empty text has nothing to
     /// clear, and a text that ends in "…" is a running step a later text replaces.
+    /// A step shown elsewhere clears too, so it does not stay on another page.
     static func clearDelay(for text: String) -> Duration? {
+        if text == queued || text == summarizing { return .seconds(3) }
         guard !text.isEmpty, !text.hasSuffix("…") else { return nil }
         return .seconds(isError(text) ? 6 : 3)
     }

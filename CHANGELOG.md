@@ -35,6 +35,7 @@ Fixed:
 - A cloud transcription that ends no longer unloads the model that a transcription on this Mac still uses.
 - "Re-transcribe" during the summary of a recording says that the meeting is still being processed, not "Already queued".
 - Opening a Settings page no longer writes the API key to the Keychain again.
+- The message at the end of a job names its meeting when another meeting is open. Before, "Summary done." could look like it was about the open one. "Queued…" no longer stays on the page of another meeting.
 - The preview line in the sidebar shows plain text without Markdown marks.
 - A damaged `timing.json` no longer stops a transcription.
 - Hebrew titles, tags and notes have the correct direction.
