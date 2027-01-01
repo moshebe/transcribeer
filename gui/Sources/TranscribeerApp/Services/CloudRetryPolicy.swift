@@ -118,10 +118,13 @@ struct CloudRetryPolicy: Sendable {
 
     /// Run `operation`, retrying transient failures with backoff. The last
     /// error is rethrown once attempts are exhausted or a non-retryable
-    /// error occurs.
+    /// error occurs. `isRetryable` lets a caller with other errors (the
+    /// summary) decide what is transient.
     func run<T: Sendable>(
         sleep: Sleeper = Self.taskSleep,
         jitter: @Sendable () -> Double = { Double.random(in: 0...1) },
+        isRetryable: (Error) -> Bool = Self.isRetryable,
+        reason: (Error) -> String = Self.reason,
         onRetry: (RetryEvent) -> Void = { _ in },
         operation: () async throws -> T
     ) async throws -> T {
@@ -131,7 +134,7 @@ struct CloudRetryPolicy: Sendable {
             do {
                 return try await operation()
             } catch {
-                guard attempt < maxAttempts, Self.isRetryable(error) else { throw error }
+                guard attempt < maxAttempts, isRetryable(error) else { throw error }
                 let wait = delay(
                     forAttempt: attempt,
                     jitter: jitter(),
@@ -141,7 +144,7 @@ struct CloudRetryPolicy: Sendable {
                     failedAttempt: attempt,
                     maxAttempts: maxAttempts,
                     delay: wait,
-                    reason: Self.reason(for: error)
+                    reason: reason(error)
                 ))
                 try await sleep(wait)
                 attempt += 1

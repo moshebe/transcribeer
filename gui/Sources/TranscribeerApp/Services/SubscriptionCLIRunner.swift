@@ -34,12 +34,14 @@ enum SubscriptionCLIRunner {
     }
 
     /// `executable` is a parameter so a test can run a stand-in program.
+    /// The tool is stopped when it prints nothing for `idleTimeout` seconds.
     static func stream(
         _ tool: SubscriptionCLI,
         executable: URL,
         systemPrompt: String,
         userMessage: String,
-        model: String
+        model: String,
+        idleTimeout: TimeInterval = SubscriptionCLI.idleTimeout,
     ) throws -> AsyncThrowingStream<SummarizationStreamEvent, Error> {
         let message = tool.standardInput(systemPrompt: systemPrompt, userMessage: userMessage)
         let arguments: [String]
@@ -69,7 +71,7 @@ enum SubscriptionCLIRunner {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    try await pump(child, tool: tool, into: continuation)
+                    try await pump(child, tool: tool, idleTimeout: idleTimeout, into: continuation)
                     continuation.finish()
                 } catch {
                     child.stop()
@@ -122,17 +124,26 @@ enum SubscriptionCLIRunner {
     private static func pump(
         _ child: ChildProcess,
         tool: SubscriptionCLI,
+        idleTimeout: TimeInterval,
         into continuation: AsyncThrowingStream<SummarizationStreamEvent, Error>.Continuation
     ) async throws {
         var parser = SubscriptionCLIOutputParser(tool: tool)
         var outcome = Outcome()
+        // Stopping the tool closes its output, which ends the loop below.
+        let watchdog = IdleWatchdog(timeout: idleTimeout) { child.stop() }
+        defer { watchdog.stop() }
         for await line in child.lines {
+            watchdog.touch()
             outcome.apply(parser.parse(line: line), to: continuation)
             // Stop before the tool sends a request that would be billed.
             if let refusal = outcome.refusal {
                 child.stop()
                 throw SubscriptionCLIError.paidSignIn(tool, refusal)
             }
+        }
+        if watchdog.didFire {
+            logger.error("\(tool.rawValue, privacy: .public) printed nothing for \(idleTimeout, privacy: .public)s; stopped")
+            throw SubscriptionCLIError.noOutput(tool, seconds: idleTimeout)
         }
         // A cancelled task leaves the loop before the pipe closes.
         try Task.checkCancellation()

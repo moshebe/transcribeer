@@ -82,28 +82,41 @@ extension PipelineRunner {
         }
 
         let startedAt = Date()
-        let stream = try await SummarizationService.streamSummarize(
-            transcript: SummaryContext.userMessage(
-                transcript: transcript,
-                meeting: SummaryContext.meeting(in: session),
-            ),
-            backend: config.llmBackend,
-            model: config.llmModel,
-            ollamaHost: config.ollamaHost,
-            prompt: prompt
+        let userMessage = SummaryContext.userMessage(
+            transcript: transcript,
+            meeting: SummaryContext.meeting(in: session),
         )
-
-        var accumulated = ""
-        var tokenUsage: TokenUsage?
-        for try await event in stream {
-            try Task.checkCancellation()
-            switch event {
-            case let .textDelta(fragment):
-                accumulated += fragment
-                job.liveSummary = accumulated
-            case let .completed(usage):
-                tokenUsage = usage
+        let (accumulated, tokenUsage) = try await SummaryRetry.run(
+            backend: LLMBackend.from(config.llmBackend),
+            onRetry: { event in
+                appendSessionLog(
+                    session,
+                    "summary retry \(event.failedAttempt)/\(event.maxAttempts) in "
+                        + "\(Int(event.delay.rounded()))s: \(event.reason)",
+                )
+            },
+        ) { textArrived in
+            let stream = try await SummarizationService.streamSummarize(
+                transcript: userMessage,
+                backend: config.llmBackend,
+                model: config.llmModel,
+                ollamaHost: config.ollamaHost,
+                prompt: prompt
+            )
+            var text = ""
+            var usage: TokenUsage?
+            for try await event in stream {
+                try Task.checkCancellation()
+                switch event {
+                case let .textDelta(fragment):
+                    textArrived()
+                    text += fragment
+                    job.liveSummary = text
+                case let .completed(reported):
+                    usage = reported
+                }
             }
+            return (text, usage)
         }
         try Task.checkCancellation()
         guard !accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
