@@ -7,9 +7,9 @@ import TranscribeerCore
 @MainActor
 extension TranscriptionService {
     /// Cloud-backend equivalent of the local dual-source path. Calls the API
-    /// once per present audio source, applies wall-clock offsets, tags mic
-    /// segments as `selfLabel` and sys segments as `otherLabel`, then
-    /// interleaves by start time.
+    /// once per present audio source, then labels the speakers, applies
+    /// wall-clock offsets and interleaves by start time with the same rules
+    /// as the local path (`DualSourceTranscriber.labelAndMerge`).
     func transcribeCloud(
         session: URL,
         config: AppConfig,
@@ -44,8 +44,7 @@ extension TranscriptionService {
             timing: timing,
             model: model,
             language: config.language,
-            selfLabel: config.audio.selfLabel,
-            otherLabel: config.audio.otherLabel,
+            speakers: Self.speakerOptions(from: config),
             onMicProgress: onMicProgress,
             onSysProgress: onSysProgress
         )

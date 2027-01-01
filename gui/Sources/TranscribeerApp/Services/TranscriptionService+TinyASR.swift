@@ -34,8 +34,7 @@ extension TranscriptionService {
         )
         let options = TinyASRTranscriber.Options(
             language: config.language,
-            selfLabel: config.audio.selfLabel,
-            otherLabel: config.audio.otherLabel,
+            speakers: Self.speakerOptions(from: config),
             context: Self.tinyASRContext(for: session)
         )
 

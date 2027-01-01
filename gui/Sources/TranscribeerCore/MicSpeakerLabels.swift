@@ -1,0 +1,155 @@
+import Foundation
+import os
+
+private let logger = Logger(subsystem: "com.transcribeer", category: "MicSpeakerLabels")
+
+// MARK: - Speaker labels for a two-source session
+
+/// One set of labelling rules for every backend that returns segment times
+/// (WhisperKit, TinyASR, SpeechAnalyzer and the cloud backends).
+///
+/// Rules for the microphone segments:
+/// - `diarizeMic` on: the local diarizer separates the voices on the
+///   microphone track, and each segment gets its label (`Speaker 0`, …).
+///   If the diarizer fails or finds no speaker, the text stays and every
+///   microphone segment gets `neutralLabel`.
+/// - `diarizeMic` off, and the system audio has speech: a call. The
+///   microphone is the user, so its segments get `selfLabel`.
+/// - `diarizeMic` off, and the system audio has no speech (a meeting in a
+///   room, or a recording with no system track): the microphone can hold
+///   any number of people, so its segments get `neutralLabel`.
+///
+/// System audio segments always get `otherLabel`.
+extension DualSourceTranscriber {
+    /// Label for microphone speech when the app cannot tell who spoke.
+    public static let neutralLabel = "Speaker"
+
+    /// Runs speaker separation on one audio file. `numSpeakers` is `nil` for auto.
+    public typealias Diarizer = (_ audioURL: URL, _ numSpeakers: Int?) async throws -> [DiarSegment]
+
+    public struct SpeakerOptions: Sendable {
+        public var selfLabel: String
+        public var otherLabel: String
+        /// Separate the voices on the microphone track (`diarize_mic_multiuser`).
+        public var diarizeMic: Bool
+        /// Expected number of speakers on the microphone; `nil` detects it.
+        public var numSpeakers: Int?
+
+        public init(selfLabel: String, otherLabel: String, diarizeMic: Bool, numSpeakers: Int? = nil) {
+            self.selfLabel = selfLabel
+            self.otherLabel = otherLabel
+            self.diarizeMic = diarizeMic
+            self.numSpeakers = numSpeakers
+        }
+
+        /// `numSpeakers` 0 or less means auto, as in `config.toml`.
+        public init(audio: AppConfig.AudioSettings, numSpeakers: Int) {
+            self.init(
+                selfLabel: audio.selfLabel,
+                otherLabel: audio.otherLabel,
+                diarizeMic: audio.diarizeMicMultiuser,
+                numSpeakers: numSpeakers > 0 ? numSpeakers : nil
+            )
+        }
+    }
+
+    /// Label the microphone and system segments, move them onto one timeline
+    /// and interleave them by start time.
+    ///
+    /// Segment times must be relative to their own file. A diarization error
+    /// never throws: the transcript may have cost money, so the text stays.
+    /// Only a cancellation throws.
+    ///
+    /// - Parameter diarize: `nil` uses `diarizeFunc`.
+    public static func labelAndMerge(
+        micSegments: [TranscriptSegment]?,
+        sysSegments: [TranscriptSegment]?,
+        micURL: URL?,
+        timing: TimingInfo,
+        options: SpeakerOptions,
+        diarize: Diarizer? = nil
+    ) async throws -> [LabeledSegment] {
+        let (micOffset, sysOffset) = streamOffsets(timing)
+        let sysHasSpeech = !(sysSegments ?? []).isEmpty
+        let mic = try await labelMic(
+            micSegments ?? [],
+            micURL: micURL,
+            sysHasSpeech: sysHasSpeech,
+            options: options,
+            diarize: diarize
+        )
+        let micShifted = mic.map { seg in
+            LabeledSegment(start: seg.start + micOffset, end: seg.end + micOffset, speaker: seg.speaker, text: seg.text)
+        }
+        let sys = (sysSegments ?? []).map { seg in
+            LabeledSegment(
+                start: seg.start + sysOffset,
+                end: seg.end + sysOffset,
+                speaker: options.otherLabel,
+                text: seg.text
+            )
+        }
+        // Stable interleave: earlier start wins; on ties, the microphone comes first.
+        return (micShifted + sys).sorted { a, b in
+            if a.start != b.start { return a.start < b.start }
+            return a.speaker != options.otherLabel && b.speaker == options.otherLabel
+        }
+    }
+
+    /// Microphone segments with their speaker label, times not shifted.
+    static func labelMic(
+        _ segments: [TranscriptSegment],
+        micURL: URL?,
+        sysHasSpeech: Bool,
+        options: SpeakerOptions,
+        diarize: Diarizer?
+    ) async throws -> [LabeledSegment] {
+        guard !segments.isEmpty else { return [] }
+
+        if options.diarizeMic, let micURL {
+            let diarized = try await diarizedMic(
+                segments,
+                micURL: micURL,
+                options: options,
+                diarize: diarize ?? diarizeFunc
+            )
+            return diarized ?? segments.map { labeled($0, neutralLabel) }
+        }
+
+        let label = sysHasSpeech ? options.selfLabel : neutralLabel
+        return segments.map { labeled($0, label) }
+    }
+
+    /// `nil` when the diarizer fails or finds no speaker.
+    private static func diarizedMic(
+        _ segments: [TranscriptSegment],
+        micURL: URL,
+        options: SpeakerOptions,
+        diarize: Diarizer
+    ) async throws -> [LabeledSegment]? {
+        let diarSegments: [DiarSegment]
+        do {
+            diarSegments = try await diarize(micURL, options.numSpeakers)
+        } catch {
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            logger.error(
+                "mic diarization failed, using a neutral label: \(error.localizedDescription, privacy: .private)"
+            )
+            return nil
+        }
+        guard !diarSegments.isEmpty else {
+            logger.warning("mic diarization found no speaker, using a neutral label")
+            return nil
+        }
+        let labeled = TranscriptFormatter.assignSpeakers(whisperSegments: segments, diarSegments: diarSegments)
+        let speakers = Set(labeled.map(\.speaker)).count
+        logger.info(
+            "mic diarization segments=\(labeled.count, privacy: .public) speakers=\(speakers, privacy: .public)"
+        )
+        return labeled
+    }
+
+    private static func labeled(_ seg: TranscriptSegment, _ speaker: String) -> LabeledSegment {
+        LabeledSegment(start: seg.start, end: seg.end, speaker: speaker, text: seg.text)
+    }
+}

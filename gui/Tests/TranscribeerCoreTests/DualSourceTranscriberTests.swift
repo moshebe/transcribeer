@@ -3,23 +3,21 @@ import Testing
 @testable import TranscribeerCore
 
 struct DualSourceTranscriberTests {
-    // MARK: - mergeAndTag
+    // MARK: - labelAndMerge, diarization off
 
-    @Test("Mic-only segments are all tagged self")
-    func micOnly() {
+    @Test("Mic-only segments get the neutral label: no system speech means no call")
+    func micOnly() async throws {
         let mic = [
             TranscriptSegment(start: 0, end: 2, text: "Hello"),
             TranscriptSegment(start: 3, end: 5, text: "World"),
         ]
-        let result = DualSourceTranscriber.mergeAndTag(
-            micSegments: mic,
-            sysSegments: nil,
-            timing: .init(micStartEpoch: 0, sysStartEpoch: nil),
-            selfLabel: "You",
-            otherLabel: "Them"
+        let result = try await labelAndMerge(
+            mic: mic,
+            sys: nil,
+            timing: .init(micStartEpoch: 0, sysStartEpoch: nil)
         )
         #expect(result.count == 2)
-        #expect(result.allSatisfy { $0.speaker == "You" })
+        #expect(result.allSatisfy { $0.speaker == DualSourceTranscriber.neutralLabel })
         #expect(result[0].start == 0)
         #expect(result[1].start == 3)
     }
@@ -31,46 +29,40 @@ struct DualSourceTranscriberTests {
             DualSourceTranscriber.TimingInfo(micStartEpoch: nil, sysStartEpoch: 1_794_229_599.25),
         ]
     )
-    func singleStreamWithUnixEpoch(timing: DualSourceTranscriber.TimingInfo) {
+    func singleStreamWithUnixEpoch(timing: DualSourceTranscriber.TimingInfo) async throws {
         let segs = [TranscriptSegment(start: 3, end: 4, text: "Hey")]
-        let result = DualSourceTranscriber.mergeAndTag(
-            micSegments: timing.micStartEpoch == nil ? nil : segs,
-            sysSegments: timing.sysStartEpoch == nil ? nil : segs,
-            timing: timing,
-            selfLabel: "You",
-            otherLabel: "Them"
+        let result = try await labelAndMerge(
+            mic: timing.micStartEpoch == nil ? nil : segs,
+            sys: timing.sysStartEpoch == nil ? nil : segs,
+            timing: timing
         )
         #expect(result.map(\.start) == [3])
     }
 
     @Test("Sys-only segments are all tagged other")
-    func sysOnly() {
+    func sysOnly() async throws {
         let sys = [
             TranscriptSegment(start: 0, end: 2, text: "Hi there"),
         ]
-        let result = DualSourceTranscriber.mergeAndTag(
-            micSegments: nil,
-            sysSegments: sys,
-            timing: .init(micStartEpoch: nil, sysStartEpoch: 20),
-            selfLabel: "You",
-            otherLabel: "Them"
+        let result = try await labelAndMerge(
+            mic: nil,
+            sys: sys,
+            timing: .init(micStartEpoch: nil, sysStartEpoch: 20)
         )
         #expect(result.count == 1)
         #expect(result[0].speaker == "Them")
     }
 
     @Test("Mic starts later than sys: sys gets zero offset, mic is shifted forward")
-    func micLaterOffset() {
+    func micLaterOffset() async throws {
         let mic = [TranscriptSegment(start: 0, end: 1, text: "A")]
         let sys = [TranscriptSegment(start: 0, end: 1, text: "B")]
         // mic starts at t=5, sys starts at t=3 → sessionStart = 3
         // micOffset = 2, sysOffset = 0
-        let result = DualSourceTranscriber.mergeAndTag(
-            micSegments: mic,
-            sysSegments: sys,
-            timing: .init(micStartEpoch: 5, sysStartEpoch: 3),
-            selfLabel: "You",
-            otherLabel: "Them"
+        let result = try await labelAndMerge(
+            mic: mic,
+            sys: sys,
+            timing: .init(micStartEpoch: 5, sysStartEpoch: 3)
         )
         #expect(result.count == 2)
         let micSeg = result.first { $0.speaker == "You" }
@@ -80,17 +72,15 @@ struct DualSourceTranscriberTests {
     }
 
     @Test("Sys starts later than mic: mic gets zero offset, sys is shifted forward")
-    func sysLaterOffset() {
+    func sysLaterOffset() async throws {
         let mic = [TranscriptSegment(start: 0, end: 1, text: "A")]
         let sys = [TranscriptSegment(start: 0, end: 1, text: "B")]
         // mic starts at t=2, sys starts at t=7 → sessionStart = 2
         // micOffset = 0, sysOffset = 5
-        let result = DualSourceTranscriber.mergeAndTag(
-            micSegments: mic,
-            sysSegments: sys,
-            timing: .init(micStartEpoch: 2, sysStartEpoch: 7),
-            selfLabel: "You",
-            otherLabel: "Them"
+        let result = try await labelAndMerge(
+            mic: mic,
+            sys: sys,
+            timing: .init(micStartEpoch: 2, sysStartEpoch: 7)
         )
         let micSeg = result.first { $0.speaker == "You" }
         let sysSeg = result.first { $0.speaker == "Them" }
@@ -99,47 +89,41 @@ struct DualSourceTranscriberTests {
     }
 
     @Test("Interleave sorts by start time")
-    func interleaveByStart() {
+    func interleaveByStart() async throws {
         let mic = [
             TranscriptSegment(start: 5, end: 6, text: "mic late"),
         ]
         let sys = [
             TranscriptSegment(start: 1, end: 2, text: "sys early"),
         ]
-        let result = DualSourceTranscriber.mergeAndTag(
-            micSegments: mic,
-            sysSegments: sys,
-            timing: .init(micStartEpoch: 0, sysStartEpoch: 0),
-            selfLabel: "You",
-            otherLabel: "Them"
+        let result = try await labelAndMerge(
+            mic: mic,
+            sys: sys,
+            timing: .init(micStartEpoch: 0, sysStartEpoch: 0)
         )
         #expect(result.map(\.speaker) == ["Them", "You"])
     }
 
     @Test("Tie on start time prefers mic (self) first")
-    func tiePrefersMic() {
+    func tiePrefersMic() async throws {
         let mic = [TranscriptSegment(start: 1, end: 2, text: "mic")]
         let sys = [TranscriptSegment(start: 1, end: 2, text: "sys")]
-        let result = DualSourceTranscriber.mergeAndTag(
-            micSegments: mic,
-            sysSegments: sys,
-            timing: .init(micStartEpoch: 0, sysStartEpoch: 0),
-            selfLabel: "You",
-            otherLabel: "Them"
+        let result = try await labelAndMerge(
+            mic: mic,
+            sys: sys,
+            timing: .init(micStartEpoch: 0, sysStartEpoch: 0)
         )
         #expect(result.map(\.speaker) == ["You", "Them"])
     }
 
     @Test("Missing timing defaults to epoch 0 for both streams")
-    func missingTimingDefaultsToZero() {
+    func missingTimingDefaultsToZero() async throws {
         let mic = [TranscriptSegment(start: 2, end: 3, text: "A")]
         let sys = [TranscriptSegment(start: 1, end: 2, text: "B")]
-        let result = DualSourceTranscriber.mergeAndTag(
-            micSegments: mic,
-            sysSegments: sys,
-            timing: .init(micStartEpoch: nil, sysStartEpoch: nil),
-            selfLabel: "You",
-            otherLabel: "Them"
+        let result = try await labelAndMerge(
+            mic: mic,
+            sys: sys,
+            timing: .init(micStartEpoch: nil, sysStartEpoch: nil)
         )
         #expect(result.count == 2)
         // No offset applied since both default to 0.
@@ -382,6 +366,21 @@ struct DualSourceTranscriberTests {
 }
 
 /// Builds a chunk-transcriber output from plain segments for seam mocks.
+/// `labelAndMerge` with diarization off and the labels "You" and "Them".
+private func labelAndMerge(
+    mic: [TranscriptSegment]?,
+    sys: [TranscriptSegment]?,
+    timing: DualSourceTranscriber.TimingInfo
+) async throws -> [LabeledSegment] {
+    try await DualSourceTranscriber.labelAndMerge(
+        micSegments: mic,
+        sysSegments: sys,
+        micURL: nil,
+        timing: timing,
+        options: .init(selfLabel: "You", otherLabel: "Them", diarizeMic: false)
+    )
+}
+
 private func chunkOutput(
     _ segments: [TranscriptSegment],
     language: String? = nil

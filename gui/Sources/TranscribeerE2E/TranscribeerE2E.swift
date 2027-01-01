@@ -158,8 +158,7 @@ enum TranscribeerE2E {
             session: session,
             options: .init(
                 language: language,
-                selfLabel: defaults.audio.selfLabel,
-                otherLabel: defaults.audio.otherLabel,
+                speakers: .init(audio: defaults.audio, numSpeakers: 0),
             ),
             timing: try readTiming(session),
         )
