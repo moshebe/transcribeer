@@ -6,7 +6,7 @@ import TranscribeerSessions
 private let logger = Logger(subsystem: "com.transcribeer", category: "SessionManager")
 
 /// Represents a single recording session directory.
-struct Session: Identifiable, Equatable {
+struct Session: Identifiable, Equatable, Sendable {
     let id: String  // directory path
     let path: URL
     let name: String
@@ -35,10 +35,16 @@ struct Session: Identifiable, Equatable {
     let endedAt: Date?
     /// The last failed pipeline run, until dismissed or a later run succeeds.
     var lastFailure: SessionFailure?
+    /// Tags from `meta.json`, in the order they were added.
+    var tags: [String] = []
+    /// People for the History filter (`SessionFiles.people(from:)`).
+    var people: [String] = []
 }
 
 /// Detailed data for a selected session.
 struct SessionDetail {
+    /// `Session.id` of the session these details belong to.
+    let sessionID: String
     let name: String
     let notes: String
     let date: String
@@ -62,10 +68,30 @@ struct SessionDetail {
     let transcriptionUsage: PipelineUsage?
     /// Token/cost record for the last summarization, or `nil` if not tracked.
     let summarizationUsage: PipelineUsage?
+    /// Token/cost record of the outline call (`outline_meta`), or `nil`.
+    var outlineUsage: PipelineUsage?
     /// The last failed pipeline run, until dismissed or a later run succeeds.
     var lastFailure: SessionFailure?
     /// Stages with a previous result the user can restore.
     var restorableStages: Set<PipelineStage> = []
+    /// Tags from `meta.json`, with where each came from.
+    var tags = SessionTags()
+    /// `outline.json` with its status; `nil` when the session has none.
+    var outline: SessionOutline.Loaded?
+    /// Names the user gave to the speaker labels (`speaker_names`).
+    var speakerNames = SpeakerNames()
+    /// People of the session to pick a speaker name from.
+    var people: [String] = []
+    /// Why "Fix Speakers" is off for this session; `nil` when it can run.
+    var speakerFixUnavailable: SpeakerFix.Unavailable? = .noTranscript
+
+    /// The transcript as it is shown, copied and exported: with the speaker names.
+    var namedTranscript: String { speakerNames.apply(to: transcript) }
+    /// When the user last edited the summary by hand; `nil` for a summary as
+    /// the AI wrote it.
+    var summaryEditedAt: Date?
+    /// The summary read with `summary`, for an edit that starts from it.
+    var summaryBase = SessionManager.SummaryBase(completedAt: nil)
 }
 
 // MARK: - Session Manager
@@ -78,18 +104,10 @@ enum SessionManager {
     /// back to the directory's filesystem creation date for imported or
     /// legacy sessions. This keeps split sessions adjacent to their originals
     /// instead of jumping to the top of the list.
+    /// Rows come from `SessionListCache`: a folder is read again only when
+    /// its files changed.
     static func listSessions(sessionsDir: String) -> [Session] {
-        let dir = URL(fileURLWithPath: (sessionsDir as NSString).expandingTildeInPath)
-        guard let contents = try? FileManager.default.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.creationDateKey, .isDirectoryKey],
-            options: .skipsHiddenFiles,
-        ) else { return [] }
-
-        return contents
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
-            .map(sessionRow)
-            .sorted { $0.date > $1.date }
+        SessionListCache.shared.load(sessionsDir: sessionsDir).sessions
     }
 
     /// Create a new session directory.
@@ -107,11 +125,15 @@ enum SessionManager {
             path = dir.appendingPathComponent("\(name)-\(suffix)")
         }
         try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+        SessionIndexWriter.shared.sessionChanged(path)
         return path
     }
 
     static func sessionRow(_ dir: URL) -> Session {
-        let meta = readMeta(dir)
+        sessionRow(dir, meta: readMeta(dir))
+    }
+
+    static func sessionRow(_ dir: URL, meta: [String: Any]) -> Session {
         let rawName = meta["name"] as? String ?? ""
         let displayName = rawName.isEmpty ? dir.lastPathComponent : rawName
         let startedAt = parseDate(meta["startedAt"])
@@ -145,16 +167,21 @@ enum SessionManager {
             startedAt: startedAt,
             endedAt: parseDate(meta["endedAt"]),
             lastFailure: failure(in: meta),
+            tags: SessionTags(meta: meta).tags,
+            people: SessionFiles.people(from: meta),
         )
     }
 
-    static func sessionDetail(_ dir: URL) -> SessionDetail {
+    /// - Parameter otherLabel: the label of the other side in a call, whose
+    ///   lines "Fix Speakers" keeps.
+    static func sessionDetail(_ dir: URL, selfLabel: String = "You") -> SessionDetail {
         let meta = readMeta(dir)
         let txPath = dir.appendingPathComponent("transcript.txt")
         let smPath = dir.appendingPathComponent("summary.md")
         let audio = audioURL(in: dir)
 
         return SessionDetail(
+            sessionID: dir.path,
             name: meta["name"] as? String ?? "",
             notes: meta["notes"] as? String ?? "",
             date: dateFormatter.string(from: parseDate(meta["startedAt"]) ?? creationDate(of: dir)),
@@ -171,8 +198,16 @@ enum SessionManager {
                 .flatMap(PipelineUsage.init(dict:)),
             summarizationUsage: (meta["summarization_meta"] as? [String: Any])
                 .flatMap(PipelineUsage.init(dict:)),
+            outlineUsage: (meta[outlineUsageKey] as? [String: Any]).flatMap(PipelineUsage.init(dict:)),
             lastFailure: failure(in: meta),
             restorableStages: Set(PipelineStage.allCases.filter { hasPrevious($0, in: dir) }),
+            tags: SessionTags(meta: meta),
+            outline: SessionOutline.load(folder: dir),
+            speakerNames: SpeakerNames(meta: meta),
+            people: people(in: meta),
+            speakerFixUnavailable: speakerFixPlan(dir, selfLabel: selfLabel).failureValue,
+            summaryEditedAt: summaryEditedAt(in: meta),
+            summaryBase: SummaryBase(meta: meta),
         )
     }
 
@@ -182,17 +217,22 @@ enum SessionManager {
         SessionFiles.readMeta(dir)
     }
 
-    static func writeMeta(_ dir: URL, _ data: [String: Any]) {
+    /// Returns `false` when nothing was written.
+    @discardableResult
+    static func writeMeta(_ dir: URL, _ data: [String: Any]) -> Bool {
         // Logged inside; writing now would lose the file's fields.
-        guard metaIsSafeToWrite(dir) else { return }
+        guard metaIsSafeToWrite(dir) else { return false }
         let path = dir.appendingPathComponent("meta.json")
         do {
             let jsonData = try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys])
             try jsonData.write(to: path, options: .atomic)
+            SessionIndexWriter.shared.sessionChanged(dir)
+            return true
         } catch {
             logger.error(
                 "meta.json write failed: \(path.path, privacy: .public): \(error.localizedDescription, privacy: .public)"
             )
+            return false
         }
     }
 
@@ -298,7 +338,7 @@ enum SessionManager {
     /// Raw audio length in seconds, used to rederive transcription cost from
     /// the price-per-minute catalog. `nil` when no audio file is present.
     static func audioDurationSeconds(in dir: URL) -> Double? {
-        SessionFiles.audioDurationSeconds(in: dir)
+        SessionListCache.shared.audioSeconds(in: dir)
     }
 
     static func displayName(_ dir: URL) -> String {
@@ -311,7 +351,9 @@ enum SessionManager {
     /// Move a session directory to the Trash. Returns `true` on success.
     @discardableResult
     static func deleteSession(_ dir: URL) -> Bool {
-        (try? FileManager.default.trashItem(at: dir, resultingItemURL: nil)) != nil
+        guard (try? FileManager.default.trashItem(at: dir, resultingItemURL: nil)) != nil else { return false }
+        SessionIndexWriter.shared.sessionRemoved(dir)
+        return true
     }
 
     /// Sweep abandoned session directories. Moves to Trash any session that:
@@ -348,6 +390,7 @@ enum SessionManager {
                   isAbandoned(sessionDir: entry, now: now, minAge: minAge)
             else { continue }
             if (try? FileManager.default.trashItem(at: entry, resultingItemURL: nil)) != nil {
+                SessionIndexWriter.shared.sessionRemoved(entry)
                 trashed.append(entry)
             }
         }
@@ -433,7 +476,7 @@ enum SessionManager {
 
     /// Audio duration as `M:SS`, or "—" without readable audio.
     private static func audioDuration(_ dir: URL) -> String {
-        guard let duration = SessionFiles.audioDurationSeconds(in: dir) else { return "—" }
+        guard let duration = SessionListCache.shared.audioSeconds(in: dir) else { return "—" }
         let seconds = Int(duration)
         let m = seconds / 60
         let s = seconds % 60
@@ -450,7 +493,7 @@ enum SessionManager {
         }
         let summaryPath = dir.appendingPathComponent("summary.md")
         if let text = try? String(contentsOf: summaryPath, encoding: .utf8),
-           let first = firstNonEmptyLine(text) {
+           let first = SummaryPreviewLine.make(from: text) {
             return String(first.prefix(120))
         }
         let transcriptPath = dir.appendingPathComponent("transcript.txt")

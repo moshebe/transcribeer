@@ -21,9 +21,9 @@ struct HotkeySettingsView: View {
             Section {
                 hotkeyRow
             } header: {
-                Text("Global Shortcuts")
+                Text("Shortcuts")
             } footer: {
-                Text("Press the hotkey from any app to bring Transcribeer forward.")
+                Text("Works in every app. Leave it empty to turn it off.")
                     .foregroundStyle(.secondary)
             }
 
@@ -31,8 +31,7 @@ struct HotkeySettingsView: View {
                 accessibilityWarningSection
             }
         }
-        .formStyle(.grouped)
-        .padding(.top, 8)
+        .settingsForm()
         .onAppear { probe.startPolling() }
         .onDisappear { probe.stopPolling() }
     }

@@ -9,10 +9,10 @@ struct MeetingToolsTests {
 
     // MARK: - list_meetings
 
-    @Test("list_meetings returns both pinned sessions with their fields")
+    @Test("list_meetings returns every pinned session with its fields")
     func listPinned() throws {
         let json = try harness.toolJSON("list_meetings")
-        #expect(json["total"] as? Int == 2)
+        #expect(json["total"] as? Int == 7)
         #expect(json["nextCursor"] == nil)
         let meetings = try #require(json["meetings"] as? [[String: Any]])
         let budget = try #require(meetings.first { $0["id"] as? String == "v0.3-two-source" })
@@ -108,8 +108,39 @@ struct MeetingToolsTests {
         #expect(participants.first?["is_host"] as? Bool == true)
         #expect(participants.last?["is_me"] as? Bool == true)
         let event = try #require(json["calendar_event"] as? [String: Any])
-        #expect(event["organizer"] as? String == "dana@example.com")
-        #expect((event["attendees"] as? [[String: Any]])?.count == 2)
+        // A guest with a name comes without an email; the organizer by name.
+        #expect(event["organizer"] as? String == "Dana Levi")
+        let attendees = try #require(event["attendees"] as? [[String: Any]])
+        #expect(attendees.count == 2)
+        #expect(attendees.first?["name"] as? String == "Dana Levi")
+        #expect(attendees.first?["email"] == nil)
+        #expect(attendees.last?["email"] as? String == "sam@example.com")
+    }
+
+    @Test("get_meeting returns the picked event: time, invited names with the user's edits, location and agenda")
+    func getMeetingCalendarChoice() throws {
+        let json = try harness.toolJSON("get_meeting", ["id": PinnedSessions.calendarChoice])
+        let event = try #require(json["calendar_event"] as? [String: Any])
+        #expect(event["title"] as? String == "Launch planning")
+        #expect(event["start"] as? String == "2026-11-09T14:00:00Z")
+        #expect(event["end"] as? String == "2026-11-09T14:45:00Z")
+        #expect(event["location"] as? String == "Room 3")
+        #expect(event["agenda"] as? String == "Review the launch checklist.\nDecide the release date.")
+        // Removed and nameless guests are left out; the rename and the added person show.
+        #expect(event["invited"] as? [String] == ["Noa B.", "Omer Tal"])
+        let listed = try harness.toolJSON("list_meetings", ["query": "launch"])
+        let meeting = try #require((listed["meetings"] as? [[String: Any]])?.first)
+        #expect(meeting["participants"] as? [String] == ["Noa B.", "guest@example.org", "Omer Tal"])
+    }
+
+    @Test("get_meeting leaves out calendar fields an older session does not have")
+    func getMeetingOlderCalendar() throws {
+        let json = try harness.toolJSON("get_meeting", ["id": "v0.3-two-source"])
+        let event = try #require(json["calendar_event"] as? [String: Any])
+        #expect(event["agenda"] == nil)
+        #expect(event["location"] == nil)
+        #expect(event["invited"] as? [String] == ["Dana Levi"])
+        #expect(event["start"] as? String == "2026-11-02T10:00:00Z")
     }
 
     @Test("get_meeting includes a cleaned transcript on request")

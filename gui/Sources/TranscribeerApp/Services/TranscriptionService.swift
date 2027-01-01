@@ -72,6 +72,11 @@ final class TranscriptionService {
     /// rearmed at the end of every successful transcription.
     var idleUnloadTimer: Task<Void, Never>?
 
+    /// Transcriptions on this Mac that run now. A cloud job can end, and arm
+    /// the idle timer, while a local job runs and uses the loaded model, so
+    /// the timer does not unload while this is above zero.
+    var localTranscriptions = 0
+
     /// Optional resource governor injected at app-root level. When nil,
     /// `TranscriptionBudget.standard` is used as a fallback.
     var resourceGovernor: ResourceGovernor?
@@ -236,12 +241,26 @@ final class TranscriptionService {
     /// - `openai` / `gemini` call the cloud API per audio source and merge
     ///   segments using the same timing/labelling rules.
     ///
+    /// Every backend labels speakers with `DualSourceTranscriber.labelAndMerge`,
+    /// always with the voices on the microphone not separated: the pipeline
+    /// saves the transcript first and separates them as a second step
+    /// (`PipelineRunner.separateSpeakers`), so a transcript never waits in
+    /// memory for the end of a recording.
+    ///
     /// Cancel the calling task to stop it: every backend stops on cancellation.
     ///
-    /// - Returns: Formatted transcript text.
-    func transcribe(session: URL, config: AppConfig, run: TranscriptionRun) async throws -> String {
-        let timing = try readTiming(from: session)
+    /// - Returns: The transcript text and its `segments.json` content.
+    func transcribe(session: URL, config: AppConfig, run: TranscriptionRun) async throws -> TranscriptResult {
+        var config = config
+        config.audio.diarizeMicMultiuser = false
+        let timing = readTiming(from: session)
         let backend = TranscriptionBackend.from(config.transcriptionBackend)
+        if backend.isLocal {
+            localTranscriptions += 1
+        }
+        defer {
+            if backend.isLocal { localTranscriptions -= 1 }
+        }
         switch backend {
         case .whisperkit:
             return try await transcribeLocal(session: session, config: config, timing: timing, run: run)
@@ -267,7 +286,7 @@ final class TranscriptionService {
         config: AppConfig,
         timing: DualSourceTranscriber.TimingInfo,
         run: TranscriptionRun,
-    ) async throws -> String {
+    ) async throws -> TranscriptResult {
         disarmIdleTimer()
         run.detectedLanguage = nil
 
@@ -301,7 +320,8 @@ final class TranscriptionService {
                 timing: timing,
                 budget: budget,
                 onMicProgress: onMicProgress,
-                onSysProgress: onSysProgress
+                onSysProgress: onSysProgress,
+                onSeparationStage: { stage in Task { @MainActor in run.speakerStage = stage } }
             )
         }
         defer { run.end() }
@@ -321,7 +341,7 @@ final class TranscriptionService {
         }
 
         run.liveSegments = output.segments.map(Self.toLiveSegment)
-        return TranscriptFormatter.formatDual(output.segments)
+        return TranscriptResult(output.segments)
     }
 
     /// Unload the current model and free memory.
@@ -353,6 +373,16 @@ extension TranscriptionService {
         coreCfg.audio.otherLabel = config.audio.otherLabel
         coreCfg.audio.diarizeMicMultiuser = config.audio.diarizeMicMultiuser
         return coreCfg
+    }
+
+    /// Speaker labelling rules every backend shares (`DualSourceTranscriber.labelAndMerge`).
+    nonisolated static func speakerOptions(from config: AppConfig) -> DualSourceTranscriber.SpeakerOptions {
+        .init(
+            selfLabel: config.audio.selfLabel,
+            otherLabel: config.audio.otherLabel,
+            diarizeMic: config.audio.diarizeMicMultiuser,
+            numSpeakers: config.numSpeakers > 0 ? config.numSpeakers : nil
+        )
     }
 
     static func toLiveSegment(_ seg: LabeledSegment) -> TranscriptSegment {
@@ -395,9 +425,20 @@ extension TranscriptionService {
             }
             guard !Task.isCancelled else { return }
             Task { @MainActor [weak self] in
-                await self?.unloadModel()
+                await self?.idleTimerFired(minutes: minutes)
             }
         }
+    }
+
+    /// Unloads the model, unless a local transcription runs: then the
+    /// countdown starts again, so the model is not taken away from that run
+    /// and is still unloaded after it.
+    func idleTimerFired(minutes: Int) async {
+        guard localTranscriptions == 0 else {
+            armIdleTimer(minutes: minutes)
+            return
+        }
+        await unloadModel()
     }
 
     /// Cancel the pending idle-unload timer.

@@ -37,10 +37,28 @@ final class PipelineRunner {
         didSet {
             if !state.isRecording { displaySleepBlocker.release() }
             // Work on this Mac waits for the recording; start it when it ends.
-            if oldValue.isRecording != state.isRecording { requestSchedule() }
+            if oldValue.isRecording != state.isRecording {
+                requestSchedule()
+                tellDiarizationGate(recording: state.isRecording)
+            }
         }
     }
     var currentSession: URL?
+
+    /// Grows with each recording start and end, so the gate ignores a late call.
+    private static var diarizationGateRevision = 0
+
+    /// Told when a recording starts and ends. Only tests change it.
+    var diarizationGate = DiarizationGate.shared
+
+    /// Speaker separation is work on this Mac too: none starts while a
+    /// recording runs, also at the end of a cloud job.
+    private func tellDiarizationGate(recording: Bool) {
+        Self.diarizationGateRevision += 1
+        let revision = Self.diarizationGateRevision
+        let gate = diarizationGate
+        Task { await gate.setRecording(recording, revision: revision) }
+    }
     /// Sessions from Record until the hand-off to the queue (capture, mix,
     /// post-recording prompt). History must not delete them.
     var recordingLaneSessions: Set<URL> = []
@@ -74,6 +92,20 @@ final class PipelineRunner {
 
     /// Stops the recording when the capture files cannot be written.
     let writeFailureGuard = WriteFailureGuard()
+
+    /// Notes the user writes on the recording page. Saved while typing, when
+    /// the capture stops and when the app quits.
+    let recordingNotes = RecordingNotes()
+    /// Capture monitors of the running recording, for the live level meter.
+    private(set) var liveCapture: LiveCapture?
+    /// When the user asked to stop the running recording. The files close and
+    /// the mix runs after it, so the page shows that it saves.
+    private(set) var recordingStopRequestedAt: Date?
+    /// The recording the user chose to discard: it goes to the Trash when the
+    /// capture has stopped, with no processing.
+    @ObservationIgnored var discardRequestedSession: URL?
+    /// Saves of open summary edits, by session path (`saveOpenSummaryEdit`).
+    @ObservationIgnored var summaryEditSavers: [String: @MainActor () -> Void] = [:]
 
     /// Observable source of meeting participants scraped from Zoom's UI.
     /// Kept as a property so the UI layer can read `.snapshot` for live state.
@@ -120,6 +152,17 @@ final class PipelineRunner {
     var concurrencyLimits = ConcurrencyLimits() {
         didSet { requestSchedule() }
     }
+    /// Sessions whose speakers were fixed after their summary was made:
+    /// the detail offers "Summarize Again…". See `PipelineRunner+Speakers.swift`.
+    var summaryOutdatedSessions: [String: SummaryOutdatedReason] = [:]
+    /// Local speaker separation for "Fix Speakers" and the separation after
+    /// a transcription. Only tests change it.
+    @ObservationIgnored var speakerDiarize: DualSourceTranscriber.Diarizer = { url, count in
+        try await DiarizationService.diarize(audioURL: url, numSpeakers: count)
+    }
+    /// Changes when a transcript is saved before its speakers are separated.
+    /// See `PipelineRunner+Separation.swift`.
+    var savedTranscript = SavedTranscript()
     @ObservationIgnored var nextJobOrder = 0
     @ObservationIgnored var isScheduleRequested = false
     /// Phase of the processing queue. Mirrored into `state` whenever no
@@ -151,6 +194,9 @@ final class PipelineRunner {
         currentSession = session
         recordingLaneSessions.insert(session)
         promptProfile = nil
+        recordingStopRequestedAt = nil
+        discardRequestedSession = nil
+        recordingNotes.begin(session: session)
         let startTime = Date()
         // Persist start time immediately so it’s visible in the sidebar
         // while the recording is still in progress.
@@ -173,6 +219,8 @@ final class PipelineRunner {
 
     func stopRecording() {
         guard state.isRecording else { return }
+        if recordingStopRequestedAt == nil { recordingStopRequestedAt = Date() }
+        recordingNotes.flush()
         CaptureService.stop()
     }
 
@@ -232,6 +280,7 @@ final class PipelineRunner {
         writeFailureGuard.log = logger.log
         writeFailureGuard.onStop = { [weak self] in self?.stopRecording() }
         writeFailureGuard.start(writeHealth)
+        liveCapture = LiveCapture(mic: micActivity, system: sysActivity, writeHealth: writeHealth)
         let recordResult = await CaptureService.record(
             to: session,
             duration: nil,
@@ -240,11 +289,14 @@ final class PipelineRunner {
             sysActivity: sysActivity,
             writeHealth: writeHealth
         )
+        liveCapture = nil
         silentAudioWatcher.stop()
         lowDiskGuard.stop()
         writeFailureGuard.stop()
         stopParticipantsCapture()
+        recordingNotes.end()
         releaseRecordingState()
+        if discardIfRequested(session, logger: logger) { return }
 
         switch recordResult {
         case .permissionDenied(let detail):
@@ -359,7 +411,13 @@ final class PipelineRunner {
         let config = job.item.config
         let logger = SessionLogger(logPath: session.appendingPathComponent("run.log"))
 
-        guard await performTranscription(job, logger: logger) else { return }
+        guard await performTranscription(job, summarize: summarize, logger: logger) else { return }
+
+        // The transcript is saved; a stop here keeps it and skips the summary.
+        if let pending = job.pendingSeparation, !pending.separated, await !separateSpeakers(job, pending: pending) {
+            await finishSession(session, config: config, outcome: .transcriptReady, job: job)
+            return
+        }
 
         guard summarize else {
             await finishSession(session, config: config, outcome: .transcriptReady, job: job)
@@ -369,6 +427,9 @@ final class PipelineRunner {
         await advance(job, to: .summary)
         // Summarize (LLM) — failure here is non-fatal
         let outcome = await performSummarization(job, logger: logger)
+        // The planned summary is saved, failed or stopped: nothing is left for
+        // the next start. `commitSummary` and `streamSummary` removed it already.
+        PendingSpeakerSeparation.remove(from: session)
         await finishSession(session, config: config, outcome: outcome, job: job)
     }
 
@@ -454,7 +515,7 @@ final class PipelineRunner {
         NotificationManager.notifyError(userFacing)
     }
 
-    private func performTranscription(_ job: ProcessingJob, logger: SessionLogger) async -> Bool {
+    private func performTranscription(_ job: ProcessingJob, summarize: Bool, logger: SessionLogger) async -> Bool {
         let session = job.session
         let config = job.item.config
         job.isTranscribing = true
@@ -463,17 +524,21 @@ final class PipelineRunner {
 
         let startedAt = Date()
         do {
+            try await checkTranscriptionLimit(config: config, session: session)
             let result = try await transcriptionService.transcribe(
                 session: session,
                 config: config,
                 run: job.transcription,
             )
-            try commitTranscript(
-                result,
+            job.pendingSeparation = try commitTranscript(
+                result.text,
+                segments: result.segments,
                 session: session,
                 config: config,
                 startedAt: startedAt,
                 detectedLanguage: job.transcription.detectedLanguage,
+                summarize: summarize,
+                promptProfile: job.item.promptProfile,
             )
             logger.log("transcription done")
             return true
@@ -498,7 +563,7 @@ final class PipelineRunner {
     /// Summarize the transcript. Never throws: the transcript is what
     /// matters. Returns `.summaryFailed` only for a real failure; a
     /// cancelled summary is `.transcriptReady`.
-    private func performSummarization(_ job: ProcessingJob, logger: SessionLogger) async -> CompletionOutcome {
+    func performSummarization(_ job: ProcessingJob, logger: SessionLogger) async -> CompletionOutcome {
         let session = job.session
         let config = job.item.config
         let profile = job.item.promptProfile
@@ -536,8 +601,12 @@ final class PipelineRunner {
             return .summaryFailed
         }
     }
+}
 
-    private func finishSession(
+// MARK: - Finish
+
+extension PipelineRunner {
+    func finishSession(
         _ session: URL,
         config: AppConfig,
         outcome: CompletionOutcome,

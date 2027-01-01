@@ -23,6 +23,15 @@ private actor LoadProbe {
         if order == 1 { firstEnded = true }
         active -= 1
     }
+    /// Returns once two loads run at the same time, or after 30 s. A load
+    /// that waits here stays active until a second one starts, so the test
+    /// does not depend on how fast the machine starts tasks. If the gate
+    /// runs loads one at a time, no second one starts and `maxActive` stays 1.
+    func waitForOverlap() async {
+        for _ in 0..<6_000 where maxActive < 2 {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
 }
 
 private struct LoadFailed: Error {}
@@ -62,7 +71,7 @@ struct FirstLoadGateTests {
                 group.addTask {
                     _ = try await gate.run(key: "model") {
                         let order = await probe.begin()
-                        try await Task.sleep(for: .milliseconds(50))
+                        await probe.waitForOverlap()
                         await probe.end(order: order)
                         return 0
                     }
@@ -92,7 +101,7 @@ struct FirstLoadGateTests {
                 group.addTask {
                     _ = try await gate.run(key: key) {
                         let order = await probe.begin()
-                        try await Task.sleep(for: .milliseconds(50))
+                        await probe.waitForOverlap()
                         await probe.end(order: order)
                         return 0
                     }

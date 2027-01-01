@@ -29,15 +29,31 @@ public struct SessionRecord: Equatable, Sendable {
     public let participants: [SessionParticipant]
     public let calendarTitle: String?
     public let calendarOrganizer: String?
+    /// `organizer_name`: the organizer's name, when the calendar gave one.
+    public let calendarOrganizerName: String?
     public let calendarAttendees: [Attendee]
+    public let calendarStart: Date?
+    public let calendarEnd: Date?
+    public let calendarLocation: String?
+    /// The cleaned event description. The app removes join links, phone
+    /// numbers, passcodes and emails before it saves it.
+    public let calendarAgenda: String?
+    /// The invited people with the user's edits (`SessionPeople`).
+    public let invited: [SessionPeople.Person]
+    /// `tags`, `tag_sources` and `removed_tags` from `meta.json`.
+    public let tags: SessionTags
+    /// People for filters: see `SessionFiles.people(from:)`.
+    public let people: [String]
     /// `transcription_meta.audio_seconds`: a duration that needs no audio file.
     let transcribedAudioSeconds: Double?
+    /// Names the user gave to the speaker labels (`speaker_names`).
+    public var speakerNames = SpeakerNames()
 
     /// Names of the people in the meeting: participants seen during the
-    /// recording, else the calendar invitees (name, else email).
+    /// recording, else the calendar invitees with the user's edits (name, else email).
     public var participantNames: [String] {
         if !participants.isEmpty { return participants.map(\.name) }
-        return calendarAttendees.compactMap { $0.name ?? $0.email }
+        return invited.compactMap { $0.name.isEmpty ? $0.email : $0.name }
     }
 }
 
@@ -110,19 +126,47 @@ public struct SessionStore: Sendable {
             participants: SessionFiles.participants(from: meta),
             calendarTitle: event?["title"] as? String,
             calendarOrganizer: event?["organizer"] as? String,
+            calendarOrganizerName: Self.nonEmpty(event?["organizer_name"]),
             calendarAttendees: Self.attendees(event?["attendees"]),
+            calendarStart: SessionFiles.parseDate(event?["start"]),
+            calendarEnd: SessionFiles.parseDate(event?["end"]),
+            calendarLocation: Self.nonEmpty(event?["location"]),
+            calendarAgenda: Self.nonEmpty(event?["agenda"]),
+            invited: SessionPeople.people(in: meta),
+            tags: SessionTags(meta: meta),
+            people: SessionFiles.people(from: meta),
             transcribedAudioSeconds: (transcription?["audio_seconds"] as? NSNumber)?.doubleValue,
+            speakerNames: SpeakerNames(meta: meta),
         )
     }
 
     // MARK: - Artifacts
 
+    /// `transcript.txt` with the speaker names applied.
     public func transcript(of record: SessionRecord) -> String? {
-        readText(SessionFiles.transcriptFile, in: record.folder)
+        readText(SessionFiles.transcriptFile, in: record.folder).map(record.speakerNames.apply(to:))
     }
 
     public func summary(of record: SessionRecord) -> String? {
         readText(SessionFiles.summaryFile, in: record.folder)
+    }
+
+    /// The outline of `record` and whether it matches the transcript, or
+    /// `nil` when there is no readable `outline.json` (missing, too large,
+    /// damaged, or a newer version).
+    public func outline(of record: SessionRecord) -> SessionOutline.Loaded? {
+        guard let file = fileInside(SessionOutline.fileName, record.folder, maxBytes: Self.maxFileBytes),
+              let data = try? Data(contentsOf: file),
+              let outline = SessionOutline(data: data)
+        else { return nil }
+        let transcript = fileInside(SessionFiles.transcriptFile, record.folder, maxBytes: Self.maxFileBytes)
+            .flatMap { try? Data(contentsOf: $0) }
+        return SessionOutline.Loaded(outline: outline, status: outline.status(transcript: transcript))
+    }
+
+    /// `fresh`, `stale` or `missing` for `record`.
+    public func outlineStatus(of record: SessionRecord) -> SessionOutline.Status {
+        outline(of: record)?.status ?? .missing
     }
 
     /// Length of the recording in seconds: the audio file, else the
@@ -198,6 +242,11 @@ public struct SessionStore: Sendable {
         guard let resolved = realpath(url.path, nil) else { return nil }
         defer { free(resolved) }
         return URL(fileURLWithPath: String(cString: resolved))
+    }
+
+    private static func nonEmpty(_ raw: Any?) -> String? {
+        guard let text = raw as? String, !text.isEmpty else { return nil }
+        return text
     }
 
     private static func attendees(_ raw: Any?) -> [SessionRecord.Attendee] {

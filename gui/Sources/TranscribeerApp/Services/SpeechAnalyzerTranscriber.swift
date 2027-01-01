@@ -36,6 +36,7 @@ enum SpeechAnalyzerTranscriber {
         timing: DualSourceTranscriber.TimingInfo,
         onMicProgress: (@Sendable (Double) -> Void)? = nil,
         onSysProgress: (@Sendable (Double) -> Void)? = nil,
+        onSeparationStage: (@Sendable (DiarizationGate.Stage) -> Void)? = nil,
     ) async throws -> DualSourceTranscriber.TranscriptionOutput {
         let locale = try await resolveLocale(config.language)
         logger.info("using locale \(locale.identifier, privacy: .public)")
@@ -57,12 +58,13 @@ enum SpeechAnalyzerTranscriber {
                 )
             }
 
-            let merged = DualSourceTranscriber.mergeAndTag(
+            let merged = try await DualSourceTranscriber.labelAndMerge(
                 micSegments: mic,
                 sysSegments: sys,
+                micURL: micURL,
                 timing: timing,
-                selfLabel: config.audio.selfLabel,
-                otherLabel: config.audio.otherLabel,
+                options: TranscriptionService.speakerOptions(from: config),
+                onSeparationStage: onSeparationStage,
             )
             return .init(
                 segments: merged,
@@ -77,8 +79,10 @@ enum SpeechAnalyzerTranscriber {
             TranscribeerCore.LabeledSegment(
                 start: seg.start,
                 end: seg.end,
-                speaker: config.audio.selfLabel,
+                // One mixed file: the app cannot tell who spoke.
+                speaker: DualSourceTranscriber.neutralLabel,
                 text: seg.text,
+                source: .mixed,
             )
         }
         return .init(

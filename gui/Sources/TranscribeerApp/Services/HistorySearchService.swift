@@ -1,6 +1,7 @@
 import Foundation
 import os
 import TranscribeerCore
+import TranscribeerSessions
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "history-search")
 
@@ -187,8 +188,11 @@ actor HistorySearchService {
             let head = String(text.prefix(limits.before + limits.after))
             return HistorySearchSnippet(prefix: head, match: "", suffix: "")
         }
-        let start = text.index(range.lowerBound, offsetBy: -limits.before, limitedBy: text.startIndex)
-            ?? text.startIndex
+        let start = Self.wordStart(
+            text.index(range.lowerBound, offsetBy: -limits.before, limitedBy: text.startIndex) ?? text.startIndex,
+            in: text,
+            before: range.lowerBound,
+        )
         let end = text.index(range.upperBound, offsetBy: limits.after, limitedBy: text.endIndex)
             ?? text.endIndex
         let before = String(text[start..<range.lowerBound])
@@ -199,6 +203,12 @@ actor HistorySearchService {
             match: String(text[range]),
             suffix: String(text[range.upperBound..<end]) + trailing,
         )
+    }
+
+    /// `index`, or the start of the next word when it is inside a word.
+    private static func wordStart(_ index: String.Index, in text: String, before end: String.Index) -> String.Index {
+        guard index > text.startIndex, !text[text.index(before: index)].isWhitespace else { return index }
+        return text[index..<end].firstIndex(where: \.isWhitespace) ?? index
     }
 
     /// Removes list/heading markers so a summary snippet reads as prose.
@@ -260,8 +270,10 @@ actor HistorySearchService {
     private static func buildEntry(for dir: URL, fingerprint: Fingerprint) throws -> Entry {
         try Task.checkCancellation()
         let meta = SessionManager.readMeta(dir)
+        // Speaker names count as people of the meeting: a search for one finds it.
         let participants = (meta["participants"] as? [[String: Any]] ?? [])
             .compactMap { $0["name"] as? String }
+            + SpeakerNames(meta: meta).byLabel.values.sorted()
         let notes = meta["notes"] as? String ?? ""
         try Task.checkCancellation()
         let summary = readText(dir.appendingPathComponent("summary.md"))

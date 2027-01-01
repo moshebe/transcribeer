@@ -67,24 +67,32 @@ extension PipelineRunner {
             session,
             "re-transcribe start lang=\(cfg.language) backend=\(cfg.transcriptionBackend)"
         )
+        noteLongerSourceRecordings(session)
 
         job.isTranscribing = true
         defer { job.isTranscribing = false }
 
         let startedAt = Date()
         do {
+            try await checkTranscriptionLimit(config: cfg, session: session)
             let result = try await transcriptionService.transcribe(
                 session: session,
                 config: cfg,
                 run: job.transcription,
             )
-            try commitTranscript(
-                result,
+            let pending = try commitTranscript(
+                result.text,
+                segments: result.segments,
                 session: session,
                 config: cfg,
                 startedAt: startedAt,
                 detectedLanguage: job.transcription.detectedLanguage,
             )
+            job.isTranscribing = false
+            // The new transcript is saved: a stop or a failure of the separation keeps it.
+            if let pending, !pending.separated {
+                _ = await separateSpeakers(job, pending: pending)
+            }
             if let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
                 appendSessionLog(session, line)
             }
@@ -161,6 +169,11 @@ extension PipelineRunner {
             let result = CLIResult(ok: false, error: "Transcript file not found")
             recordJobFailure(result, stage: .summarization, session: session)
             return result
+        }
+        // Planned work from before a quit runs only while it is still planned.
+        if job.item.resumesPlannedSummary, plannedSummary(in: session) == nil {
+            appendSessionLog(session, "the planned summary is no longer planned")
+            return CLIResult(ok: true, error: "")
         }
 
         let effectiveConfig = applyOverrides(overrides, to: config)

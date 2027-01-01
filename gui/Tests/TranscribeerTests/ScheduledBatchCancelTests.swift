@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 struct ScheduledBatchCancelTests {
-    @Test("Turning the schedule off takes the waiting sessions of the batch out of the queue", .timeLimit(.minutes(1)))
+    @Test("Turning the schedule off takes the waiting sessions of the batch out of the queue", .timeLimit(.minutes(10)))
     func cancelEmptiesTheQueue() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("batch-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

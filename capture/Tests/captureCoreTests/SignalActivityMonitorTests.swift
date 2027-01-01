@@ -137,4 +137,37 @@ struct SignalActivityMonitorTests {
         #expect(recorder.micActivity.snapshot().armedAt == nil)
         #expect(recorder.sysActivity.snapshot().armedAt == nil)
     }
+
+    // MARK: - Peak level
+
+    @Test("Peak is the largest magnitude of any channel")
+    func peakOfChannels() throws {
+        let buffer = try Self.floatBuffer(channels: 2) { channel, index in
+            channel == 1 && index == 10 ? -0.5 : 0.1
+        }
+        #expect(SignalActivityMonitor.peak(buffer) == 0.5)
+        #expect(SignalActivityMonitor.peak(try Self.floatBuffer()) == 0)
+        #expect(SignalActivityMonitor.peak(try Self.int16Buffer(sample: Int16.min)) == 1)
+    }
+
+    @Test("takePeakLevel returns the loudest buffer since the last read, then resets")
+    func takePeakLevel() throws {
+        let monitor = SignalActivityMonitor()
+        monitor.arm(at: 0)
+        monitor.observe(try Self.floatBuffer { _, _ in 0.25 }, generation: 1, at: 1)
+        monitor.observe(try Self.floatBuffer { _, _ in 0.5 }, generation: 1, at: 2)
+        monitor.observe(try Self.floatBuffer { _, _ in 0.125 }, generation: 1, at: 3)
+
+        #expect(monitor.takePeakLevel() == 0.5)
+        #expect(monitor.takePeakLevel() == 0)
+    }
+
+    @Test("Disarm clears the peak level")
+    func disarmClearsPeak() throws {
+        let monitor = SignalActivityMonitor()
+        monitor.arm(at: 0)
+        monitor.observe(try Self.floatBuffer { _, _ in 0.5 }, generation: 1, at: 1)
+        monitor.disarm()
+        #expect(monitor.takePeakLevel() == 0)
+    }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import TranscribeerSessions
 import os.log
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "meeting-notes-export")
@@ -74,6 +75,7 @@ enum MeetingNotesExporter {
 
         let summary = nonEmptyContents(of: session.appendingPathComponent("summary.md"))
         let transcript = nonEmptyContents(of: session.appendingPathComponent("transcript.txt"))
+            .map(SpeakerNames(meta: meta).apply(to:))
         let transcriptName = "\(base)-transcript.md"
 
         var written: [URL] = []

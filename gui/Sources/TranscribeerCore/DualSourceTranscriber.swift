@@ -6,9 +6,9 @@ private let logger = Logger(subsystem: "com.transcribeer", category: "DualSource
 /// Transcribes dual-source (mic + system audio) sessions or falls back to
 /// legacy single-file transcription.
 ///
-/// The dual path runs `ChunkedTranscriber` in parallel on both CAFs, offsets
-/// timestamps into a common timeline using `TimingInfo`, tags mic segments as
-/// "self" and sys segments as "other", then interleaves by start time.
+/// The dual path runs `ChunkedTranscriber` in parallel on both CAFs, then
+/// `labelAndMerge` labels the speakers, offsets timestamps into a common
+/// timeline using `TimingInfo` and interleaves by start time.
 ///
 /// The legacy path transcribes `audio.m4a` and optionally runs diarization.
 public enum DualSourceTranscriber {
@@ -51,7 +51,8 @@ public enum DualSourceTranscriber {
         timing: TimingInfo,
         budget: TranscriptionBudget = .conservative,
         onMicProgress: (@Sendable (Double) -> Void)? = nil,
-        onSysProgress: (@Sendable (Double) -> Void)? = nil
+        onSysProgress: (@Sendable (Double) -> Void)? = nil,
+        onSeparationStage: (@Sendable (DiarizationGate.Stage) -> Void)? = nil
     ) async throws -> TranscriptionOutput {
         let micURL = SourceAudioFiles.preferredURL(in: session, source: .mic)
         let sysURL = SourceAudioFiles.preferredURL(in: session, source: .sys)
@@ -63,7 +64,7 @@ public enum DualSourceTranscriber {
                 timing: timing,
                 cfg: cfg,
                 budget: budget,
-                progress: .init(mic: onMicProgress, sys: onSysProgress)
+                progress: .init(mic: onMicProgress, sys: onSysProgress, separationStage: onSeparationStage)
             )
         }
 
@@ -130,6 +131,7 @@ public enum DualSourceTranscriber {
     internal struct ProgressCallbacks: Sendable {
         let mic: (@Sendable (Double) -> Void)?
         let sys: (@Sendable (Double) -> Void)?
+        var separationStage: (@Sendable (DiarizationGate.Stage) -> Void)?
     }
 
     internal static func transcribeDual(
@@ -209,128 +211,21 @@ public enum DualSourceTranscriber {
 
         // Detected language flows from whichever source WhisperKit auto-detected
         // first (mic preferred); `nil` when an explicit language code was used.
-
-        // Without mic diarization, offset + label + interleave is exactly what
-        // the cloud path's `mergeAndTag` does — reuse it rather than duplicate.
-        guard cfg.audio.diarizeMicMultiuser else {
-            let segments = mergeAndTag(
-                micSegments: micSegments,
-                sysSegments: sysSegments,
-                timing: timing,
-                selfLabel: cfg.audio.selfLabel,
-                otherLabel: cfg.audio.otherLabel
-            )
-            return TranscriptionOutput(segments: segments, detectedLanguage: detectedLanguage)
-        }
-
-        let (micOffset, sysOffset) = streamOffsets(timing)
-
-        let micLabeled = try await diarizeAndLabelMic(
+        let segments = try await labelAndMerge(
             micSegments: micSegments,
-            micURL: mic,
-            offset: micOffset,
-            cfg: cfg
-        )
-        let sysLabeled = labelSysSegments(
             sysSegments: sysSegments,
-            offset: sysOffset,
-            otherLabel: cfg.audio.otherLabel
+            micURL: mic,
+            timing: timing,
+            options: SpeakerOptions(audio: cfg.audio, numSpeakers: cfg.numSpeakers),
+            onSeparationStage: progress.separationStage
         )
-        let segments = merge(mic: micLabeled, sys: sysLabeled, otherLabel: cfg.audio.otherLabel)
         return TranscriptionOutput(segments: segments, detectedLanguage: detectedLanguage)
-    }
-
-    private static func diarizeAndLabelMic(
-        micSegments: [TranscriptSegment]?,
-        micURL: URL?,
-        offset: Double,
-        cfg: AppConfig
-    ) async throws -> [LabeledSegment] {
-        guard let micSegments, let micURL else { return [] }
-
-        let diarSegments = try await diarizeFunc(
-            micURL,
-            cfg.numSpeakers > 0 ? cfg.numSpeakers : nil
-        )
-        let assigned = TranscriptFormatter.assignSpeakers(
-            whisperSegments: micSegments,
-            diarSegments: diarSegments
-        )
-        return assigned.map { seg in
-            LabeledSegment(
-                start: seg.start + offset,
-                end: seg.end + offset,
-                speaker: seg.speaker,
-                text: seg.text
-            )
-        }
-    }
-
-    private static func labelSysSegments(
-        sysSegments: [TranscriptSegment]?,
-        offset: Double,
-        otherLabel: String
-    ) -> [LabeledSegment] {
-        guard let sysSegments else { return [] }
-        return sysSegments.map { shifted($0, offset: offset, speaker: otherLabel) }
-    }
-
-    /// Apply a timeline offset and tag a whisper segment with a speaker label.
-    private static func shifted(
-        _ seg: TranscriptSegment,
-        offset: Double,
-        speaker: String
-    ) -> LabeledSegment {
-        LabeledSegment(
-            start: seg.start + offset,
-            end: seg.end + offset,
-            speaker: speaker,
-            text: seg.text
-        )
-    }
-
-    private static func merge(
-        mic: [LabeledSegment],
-        sys: [LabeledSegment],
-        otherLabel: String
-    ) -> [LabeledSegment] {
-        let labeled = mic + sys
-        return labeled.sorted { a, b in
-            if a.start != b.start { return a.start < b.start }
-            let aIsMic = a.speaker != otherLabel
-            let bIsMic = b.speaker != otherLabel
-            return aIsMic && !bIsMic
-        }
-    }
-
-    /// Pure logic: offset, tag, and interleave mic + sys segments.
-    ///
-    /// Public so the cloud transcription path in `TranscribeerApp` can
-    /// reuse the same offset/labelling rules without re-implementing the
-    /// timeline math, and so unit tests can call it without WhisperKit.
-    public static func mergeAndTag(
-        micSegments: [TranscriptSegment]?,
-        sysSegments: [TranscriptSegment]?,
-        timing: TimingInfo,
-        selfLabel: String,
-        otherLabel: String
-    ) -> [LabeledSegment] {
-        let (micOffset, sysOffset) = streamOffsets(timing)
-
-        let mic = (micSegments ?? []).map { shifted($0, offset: micOffset, speaker: selfLabel) }
-        let sys = (sysSegments ?? []).map { shifted($0, offset: sysOffset, speaker: otherLabel) }
-
-        // Stable interleave: earlier start wins; on ties, mic (self) comes first.
-        return (mic + sys).sorted { a, b in
-            if a.start != b.start { return a.start < b.start }
-            return a.speaker == selfLabel && b.speaker != selfLabel
-        }
     }
 
     /// Per-stream offsets relative to the earliest *recorded* stream start.
     /// A missing epoch (stream absent) must not pull the session start to 0 —
     /// epochs are Unix timestamps, so that would shift the other stream by ~56 years.
-    static func streamOffsets(_ timing: TimingInfo) -> (mic: Double, sys: Double) {
+    public static func streamOffsets(_ timing: TimingInfo) -> (mic: Double, sys: Double) {
         let sessionStart = [timing.micStartEpoch, timing.sysStartEpoch].compactMap(\.self).min() ?? 0
         let mic = timing.micStartEpoch.map { $0 - sessionStart } ?? 0
         let sys = timing.sysStartEpoch.map { $0 - sessionStart } ?? 0
@@ -386,13 +281,14 @@ public enum DualSourceTranscriber {
         let labeled: [LabeledSegment]
         if cfg.diarization == "off" || cfg.diarization == "none" {
             labeled = segments.map { seg in
-                LabeledSegment(start: seg.start, end: seg.end, speaker: "Speaker", text: seg.text)
+                LabeledSegment(start: seg.start, end: seg.end, speaker: "Speaker", text: seg.text, source: .mixed)
             }
         } else {
             let diarSegments = try await diarizeFunc(mixed, cfg.numSpeakers > 0 ? cfg.numSpeakers : nil)
             labeled = TranscriptFormatter.assignSpeakers(
                 whisperSegments: segments,
-                diarSegments: diarSegments
+                diarSegments: diarSegments,
+                source: .mixed
             )
         }
 

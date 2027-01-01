@@ -40,32 +40,62 @@ struct OnboardingStateTests {
         #expect(state.shouldShowOnboarding == false)
     }
 
-    // MARK: - resetForRerun
+    // MARK: - Old users
 
-    @Test("resetForRerun clears hasCompletedOnboarding so wizard shows again")
-    func resetForRerunClearsCompletion() {
-        let state = makeState(completed: true, version: OnboardingState.currentVersion)
+    @Test("A user who finished the first setup (version 1.0) does not see it again")
+    func finishedOldSetupStaysHidden() {
+        let state = makeState(completed: true, version: "1.0")
         #expect(state.shouldShowOnboarding == false)
-        state.resetForRerun()
-        #expect(state.hasCompletedOnboarding == false)
-        #expect(state.shouldShowOnboarding == true)
     }
 
-    @Test("resetForRerun restores default selectedLanguages")
-    func resetForRerunRestoresDefaultLanguages() {
-        let state = makeState(completed: true, version: OnboardingState.currentVersion)
-        state.selectedLanguages = ["he"]
+    // MARK: - Leave and come back
+
+    @Test("The step and the languages are kept when the setup is opened again")
+    func progressIsKept() throws {
+        let defaults = try makeDefaults()
+        let first = OnboardingState(defaults: defaults, preferredLanguages: ["en-US"])
+        first.step = .permissions
+        first.selectedLanguages = ["he"]
+
+        let second = OnboardingState(defaults: defaults, preferredLanguages: ["en-US"])
+        #expect(second.step == .permissions)
+        #expect(second.selectedLanguages == ["he"])
+        #expect(second.shouldShowOnboarding == true)
+    }
+
+    @Test("Finishing starts the next run at the welcome step")
+    func markCompletedResetsStep() throws {
+        let state = OnboardingState(defaults: try makeDefaults())
+        state.step = .test
+        state.markCompleted()
+        #expect(state.step == .welcome)
+    }
+
+    @Test("Running the setup again from Settings keeps the user finished")
+    func rerunKeepsCompletion() throws {
+        let state = OnboardingState(defaults: try makeDefaults())
+        state.markCompleted()
+        state.step = .summaries
         state.resetForRerun()
-        #expect(state.selectedLanguages == ["en", "he"])
+        #expect(state.step == .welcome)
+        #expect(state.shouldShowOnboarding == false)
+    }
+
+    @Test("A saved step that no longer exists opens the welcome step")
+    func unknownStepFallsBack() throws {
+        let defaults = try makeDefaults()
+        defaults.set(99, forKey: "onboardingStep")
+        #expect(OnboardingState(defaults: defaults).step == .welcome)
     }
 
     // MARK: - selectedLanguages
 
-    @Test("Default selectedLanguages includes both en and he")
-    func defaultLanguagesAreBoth() {
-        let state = makeState(completed: false, version: "")
-        #expect(state.selectedLanguages.contains("en"))
-        #expect(state.selectedLanguages.contains("he"))
+    @Test("Default languages: English, and Hebrew when the Mac lists Hebrew")
+    func defaultLanguages() throws {
+        let english = OnboardingState(defaults: try makeDefaults(), preferredLanguages: ["en-US", "fr"])
+        #expect(english.selectedLanguages == ["en"])
+        let hebrew = OnboardingState(defaults: try makeDefaults(), preferredLanguages: ["en-US", "he-IL"])
+        #expect(hebrew.selectedLanguages == ["en", "he"])
     }
 
     // MARK: - Helpers
@@ -79,14 +109,21 @@ struct OnboardingStateTests {
         defaults?.set(version, forKey: "lastOnboardingVersion")
         return OnboardingState(defaults: defaults ?? .standard)
     }
+
+    private func makeDefaults() throws -> UserDefaults {
+        let suite = "com.transcribeer.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }
 }
 
 // MARK: - Hebrew model badge
 
-struct OnboardingHebrewBadgeTests {
-    @Test("A failed download offers Retry instead of a spinner")
+struct OnboardingModelRowTests {
+    @Test("A failed download offers Try again instead of a spinner")
     func failedDownloadOffersRetry() {
-        let badge = OnboardingModelsView.hebrewBadge(isInstalled: false, progress: nil, started: false, failed: true)
+        let badge = OnboardingModelsView.rowState(isInstalled: false, progress: nil, started: false, failed: true)
         #expect(badge == .retry)
     }
 
@@ -94,7 +131,7 @@ struct OnboardingHebrewBadgeTests {
         let installed: Bool
         let progress: Double?
         let started: Bool
-        let expected: OnboardingModelsView.HebrewBadge
+        let expected: OnboardingModelsView.RowState
     }
 
     @Test("Badge states",
@@ -105,7 +142,7 @@ struct OnboardingHebrewBadgeTests {
               BadgeCase(installed: false, progress: nil, started: false, expected: .download),
           ])
     func badge(_ testCase: BadgeCase) {
-        let badge = OnboardingModelsView.hebrewBadge(
+        let badge = OnboardingModelsView.rowState(
             isInstalled: testCase.installed,
             progress: testCase.progress,
             started: testCase.started,

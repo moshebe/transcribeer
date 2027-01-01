@@ -1,0 +1,47 @@
+{
+  "calendar_event": {
+    "agenda": "Review the launch checklist.\nDecide the release date.",
+    "attendees": [
+      {
+        "email": "noa@example.com",
+        "name": "Noa Ben-David",
+        "status": "accepted"
+      },
+      {
+        "email": "lior@example.com",
+        "name": "Lior Katz",
+        "status": "declined"
+      },
+      {
+        "email": "guest@example.org",
+        "status": "pending"
+      }
+    ],
+    "calendar": "Work",
+    "end": "2026-11-09T14:45:00.000Z",
+    "external_id": "evt-456",
+    "location": "Room 3",
+    "matched_at": "user",
+    "organizer": "noa@example.com",
+    "organizer_name": "Noa Ben-David",
+    "self_status": "accepted",
+    "start": "2026-11-09T14:00:00.000Z",
+    "title": "Launch planning"
+  },
+  "calendar_in_summary": true,
+  "endedAt": "2026-11-09T14:41:30.000Z",
+  "name": "Launch planning",
+  "name_source": "calendar",
+  "people_edits": {
+    "added": [
+      "Omer Tal"
+    ],
+    "removed": [
+      "lior@example.com"
+    ],
+    "renamed": {
+      "noa@example.com": "Noa B."
+    }
+  },
+  "startedAt": "2026-11-09T14:02:10.000Z"
+}

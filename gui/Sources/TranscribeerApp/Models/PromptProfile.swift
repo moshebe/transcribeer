@@ -23,17 +23,17 @@ enum PromptProfileManager {
             .appendingPathComponent(".transcribeer/prompts")
     }
 
-    static func fileURL(for name: String) -> URL {
-        promptsDir.appendingPathComponent("\(name).md")
+    static func fileURL(for name: String, in directory: URL = promptsDir) -> URL {
+        directory.appendingPathComponent("\(name).md")
     }
 
     // MARK: - Listing
 
     /// Return available profile names. `default` is always first.
-    static func listProfiles() -> [String] {
+    static func listProfiles(in directory: URL = promptsDir) -> [String] {
         var profiles = [defaultName]
         guard let contents = try? FileManager.default.contentsOfDirectory(
-            at: promptsDir, includingPropertiesForKeys: nil
+            at: directory, includingPropertiesForKeys: nil
         ) else { return profiles }
 
         let extras = contents
@@ -51,27 +51,27 @@ enum PromptProfileManager {
     /// no on-disk override — for `default` the caller should fall back to
     /// `SummarizationService.defaultPrompt`; for other profiles a missing file
     /// means the profile doesn't exist.
-    static func readContent(name: String) -> String? {
-        try? String(contentsOf: fileURL(for: name), encoding: .utf8)
+    static func readContent(name: String, in directory: URL = promptsDir) -> String? {
+        try? String(contentsOf: fileURL(for: name, in: directory), encoding: .utf8)
     }
 
     /// Create or update a profile. Throws on invalid name / IO errors.
     /// Editing `default` is allowed and writes `default.md` as an override of
     /// the built-in prompt.
-    static func save(name: String, content: String) throws {
+    static func save(name: String, content: String, in directory: URL = promptsDir) throws {
         let trimmed = try validateName(name, allowDefault: true)
         try FileManager.default.createDirectory(
-            at: promptsDir, withIntermediateDirectories: true
+            at: directory, withIntermediateDirectories: true
         )
-        try content.write(to: fileURL(for: trimmed), atomically: true, encoding: .utf8)
+        try content.write(to: fileURL(for: trimmed, in: directory), atomically: true, encoding: .utf8)
         notifyChanged()
     }
 
     /// Delete a profile's on-disk file. For `default` this clears the user's
     /// override so the built-in prompt is used again; the profile entry stays
     /// in the list. For other profiles the file is removed entirely.
-    static func delete(name: String) throws {
-        let url = fileURL(for: name)
+    static func delete(name: String, in directory: URL = promptsDir) throws {
+        let url = fileURL(for: name, in: directory)
         if name == defaultName, !FileManager.default.fileExists(atPath: url.path) {
             return
         }
@@ -79,9 +79,33 @@ enum PromptProfileManager {
         notifyChanged()
     }
 
+    /// Give a profile a new name. `default` cannot be renamed, and the new
+    /// name must be free, so no profile is written over.
+    static func rename(from oldName: String, to newName: String, in directory: URL = promptsDir) throws {
+        guard oldName != defaultName else { throw ProfileError.invalidName("reserved") }
+        let target = try validateName(newName)
+        guard target != oldName else { return }
+        let existing = listProfiles(in: directory)
+        guard !existing.contains(target) else { throw ProfileError.nameTaken(target) }
+        try FileManager.default.moveItem(
+            at: fileURL(for: oldName, in: directory),
+            to: fileURL(for: target, in: directory),
+        )
+        notifyChanged()
+    }
+
+    /// First free name for a copy of `name`: "name copy", "name copy 2", …
+    static func copyName(for name: String, existing: [String]) -> String {
+        let base = "\(name) copy"
+        guard existing.contains(base) else { return base }
+        var number = 2
+        while existing.contains("\(base) \(number)") { number += 1 }
+        return "\(base) \(number)"
+    }
+
     /// True when `default` has a user-saved override on disk.
-    static func hasDefaultOverride() -> Bool {
-        FileManager.default.fileExists(atPath: fileURL(for: defaultName).path)
+    static func hasDefaultOverride(in directory: URL = promptsDir) -> Bool {
+        FileManager.default.fileExists(atPath: fileURL(for: defaultName, in: directory).path)
     }
 
     private static func notifyChanged() {
@@ -200,10 +224,12 @@ enum PromptProfileManager {
 
     enum ProfileError: LocalizedError {
         case invalidName(String)
+        case nameTaken(String)
 
         var errorDescription: String? {
             switch self {
             case let .invalidName(reason): "Invalid profile name (\(reason))."
+            case let .nameTaken(name): "A profile named \"\(name)\" already exists."
             }
         }
     }

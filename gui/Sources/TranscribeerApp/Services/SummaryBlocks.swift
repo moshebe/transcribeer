@@ -28,13 +28,19 @@ enum SummaryBlocks {
         )
     }
 
+    /// The direction of one block. The summary editor uses it too, so a
+    /// paragraph has the same direction while the user edits it.
+    static func direction(of text: String, isRTLDocument: Bool) -> LayoutDirection {
+        // In a Hebrew summary, a Hebrew sentence with many English terms
+        // can have more Latin letters, but it still reads from the right.
+        if isRTLDocument, TextDirection.startsRightToLeft(text) { return .rightToLeft }
+        return TextDirection.paragraphDirection(withoutAddresses(text))
+    }
+
     static func split(_ markdown: String) -> [Block] {
         let isRTLDocument = isMostlyRightToLeft(markdown)
         func direction(_ text: String) -> LayoutDirection {
-            // In a Hebrew summary, a Hebrew sentence with many English terms
-            // can have more Latin letters, but it still reads from the right.
-            if isRTLDocument, TextDirection.startsRightToLeft(text) { return .rightToLeft }
-            return TextDirection.paragraphDirection(withoutAddresses(text))
+            Self.direction(of: text, isRTLDocument: isRTLDocument)
         }
         return chunks(markdown).flatMap { lines -> [Block] in
             guard let first = lines.first, isListItem(first) else {

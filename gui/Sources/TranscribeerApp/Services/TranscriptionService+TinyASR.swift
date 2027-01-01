@@ -10,7 +10,7 @@ extension TranscriptionService {
         config: AppConfig,
         timing: DualSourceTranscriber.TimingInfo,
         run: TranscriptionRun,
-    ) async throws -> String {
+    ) async throws -> TranscriptResult {
         disarmIdleTimer()
         run.begin()
 
@@ -30,12 +30,12 @@ extension TranscriptionService {
             },
             onSys: { value in
                 Task { @MainActor in self.applySysProgress(value, to: run) }
-            }
+            },
+            onSeparationStage: { stage in Task { @MainActor in run.speakerStage = stage } }
         )
         let options = TinyASRTranscriber.Options(
             language: config.language,
-            selfLabel: config.audio.selfLabel,
-            otherLabel: config.audio.otherLabel,
+            speakers: Self.speakerOptions(from: config),
             context: Self.tinyASRContext(for: session)
         )
 
@@ -50,7 +50,7 @@ extension TranscriptionService {
             run.detectedLanguage = detected
         }
         run.liveSegments = output.segments.map(Self.toLiveSegment)
-        return TranscriptFormatter.formatDual(output.segments)
+        return TranscriptResult(output.segments)
     }
 
     /// The meeting title and the participant names make the recognizer prefer

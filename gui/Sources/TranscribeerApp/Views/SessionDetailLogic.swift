@@ -82,6 +82,12 @@ enum SessionDetailLogic {
                 detail: "A summary is possible when the transcript is ready.",
                 action: .wait,
             )
+        case .speakersFirst:
+            Message(
+                title: "The summary comes after the speakers",
+                detail: "It is written when the speakers of the transcript are separated.",
+                action: .wait,
+            )
         }
     }
 
@@ -121,7 +127,7 @@ enum SessionDetailLogic {
         case .removeFromQueue, .wait, .none:
             return Message(
                 title: isSummary ? "No summary" : "No transcript",
-                detail: "This session has no audio to transcribe.",
+                detail: "This meeting has no audio to transcribe.",
                 action: .none,
             )
         }

@@ -56,7 +56,13 @@ struct PipelineE2ETests {
         #expect(detail.summarizationUsage?.inputTokens == 120, "usage from the stream's last event")
         #expect(detail.summarizationUsage?.outputTokens == 30)
 
-        // What reached the "API": one upload per source, then summary + description.
+        // outline.json from the outline call, which gave the description too.
+        let outline = try #require(detail.outline)
+        #expect(outline.status == .fresh)
+        #expect(outline.outline.topics.map(\.title) == ["Quarterly budget"])
+        #expect(outline.outline.model == "mock-llm")
+
+        // What reached the "API": one upload per source, then summary + outline.
         let uploads = mock.server.requests.filter { $0.path == "/v1/audio/transcriptions" }
         #expect(uploads.count == 2)
         for upload in uploads {
@@ -213,6 +219,13 @@ enum Canned {
         - Send the budget before Friday.
         """
     static let description = "The team reviewed the quarterly budget."
+    /// The outline reply: one topic inside the 3-second transcript, and
+    /// the description, so no separate description call runs.
+    static let outline = """
+        {"description": "The team reviewed the quarterly budget.",
+         "topics": [{"title": "Quarterly budget", "start_seconds": 0, "end_seconds": 3}],
+         "decisions": [], "action_items": [], "keywords": ["budget"], "suggested_tags": []}
+        """
 }
 
 /// The mock server plus the cloud seam pointed at it. `stop()` restores
@@ -226,7 +239,7 @@ struct MockCloud {
     let server: MockOpenAIServer
     var config: AppConfig
 
-    /// `transcription`, `summary` and `description` replace the canned
+    /// `transcription`, `summary`, `description` and `outline` replace the canned
     /// answer of that call (after the first `failFirstTranscriptions`
     /// uploads fail). A reply may block to hold a request in flight.
     init(
@@ -234,6 +247,7 @@ struct MockCloud {
         transcription: Reply? = nil,
         summary: Reply? = nil,
         description: Reply? = nil,
+        outline: Reply? = nil,
     ) async throws {
         let calls = OSAllocatedUnfairLock(initialState: 0)
         server = try MockOpenAIServer { request in
@@ -246,7 +260,11 @@ struct MockCloud {
                 guard call > failFirstTranscriptions else { return .error(503) }
                 return transcription?() ?? .transcription([(start: 0.5, end: 3, text: Canned.segmentText)])
             case "/v1/chat/completions":
-                // The description call uses `SummarizationService.descriptionPrompt`.
+                // The description call uses `SummarizationService.descriptionPrompt`,
+                // the outline call `SessionOutlineWriter.prompt`.
+                if request.bodyText.contains("You make an outline of a meeting") {
+                    return outline?() ?? .chatStream(Canned.outline)
+                }
                 return request.bodyText.contains("exactly one sentence")
                     ? description?() ?? .chatStream(Canned.description)
                     : summary?() ?? .chatStream(Canned.summary)

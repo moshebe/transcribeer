@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Testing
 import TranscribeerCore
+import TranscribeerSessions
 @testable import TranscribeerApp
 
 struct SessionSplitterTests {
@@ -74,6 +75,34 @@ struct SessionSplitterTests {
         #expect(second.contains("00:00:02,000"), "times start at zero in the second half")
         #expect(read(sessionDir, "transcript.vtt") == nil, "a format that is off leaves no file")
         #expect(read(newDir, "transcript.vtt") == nil)
+    }
+
+    @Test("Split splits segments.json with the transcript")
+    @MainActor
+    func splitSplitsSegments() async throws {
+        let sessionsDir = try makeTempSessionsDir()
+        defer { try? FileManager.default.removeItem(at: sessionsDir) }
+        let sessionDir = SessionManager.newSession(sessionsDir: sessionsDir.path)
+        try writeSilentM4A(to: sessionDir.appendingPathComponent("audio.m4a"), durationSeconds: 10)
+        let transcript = "[00:00 -> 00:03] You: first half words\n[00:06 -> 00:09] Them: second half words\n"
+        try transcript.write(to: sessionDir.appendingPathComponent("transcript.txt"), atomically: true, encoding: .utf8)
+        let segments = SessionSegments(segments: [
+            .init(source: .mic, start: 0.5, end: 3.2, text: "first half words"),
+            .init(source: .sys, start: 6.25, end: 9, text: "second half words"),
+        ])
+        try segments.encoded().write(
+            to: sessionDir.appendingPathComponent(SessionSegments.fileName), atomically: true, encoding: .utf8,
+        )
+
+        let newDir = try await SessionSplitter.split(
+            session: sessionDir, at: 4, sessionsDir: sessionsDir.path, exportFormats: [],
+        )
+
+        #expect(SessionSegments.read(sessionDir)?.segments.map(\.text) == ["first half words"])
+        let right = try #require(SessionSegments.read(newDir))
+        #expect(right.segments.map(\.text) == ["second half words"])
+        #expect(right.segments.first?.start == 2.25)
+        #expect(right.segments.first?.source == .sys)
     }
 
     // MARK: - Audio fixture helpers

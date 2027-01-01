@@ -1,0 +1,55 @@
+{
+  "action_items" : [
+    {
+      "due" : "by Thursday",
+      "owner" : "Maya Stone",
+      "start_seconds" : 101,
+      "text" : "Ask the team for a weekend support volunteer"
+    },
+    {
+      "due" : "tomorrow",
+      "owner" : "Alex Kim",
+      "start_seconds" : 6005,
+      "text" : "Send the audit notes to Maya"
+    }
+  ],
+  "backend" : "ollama",
+  "created_at" : "2026-12-20T09:42:10.000Z",
+  "decisions" : [
+    {
+      "start_seconds" : 14,
+      "text" : "The go-live moves to March the tenth"
+    }
+  ],
+  "keywords" : [
+    "go-live date",
+    "audit",
+    "support rota"
+  ],
+  "model" : "llama3",
+  "suggested_tags" : [
+    "1:1"
+  ],
+  "topics" : [
+    {
+      "end_seconds" : 20,
+      "start_seconds" : 0,
+      "summary" : "The go-live moves because the audit is late.",
+      "title" : "Go-live date"
+    },
+    {
+      "end_seconds" : 110,
+      "start_seconds" : 90,
+      "summary" : "The team needs one more person on weekends.",
+      "title" : "Weekend support rota"
+    },
+    {
+      "end_seconds" : 6012,
+      "start_seconds" : 6005,
+      "summary" : "Alex sends the audit notes tomorrow.",
+      "title" : "Audit notes"
+    }
+  ],
+  "transcript_sha256" : "c6f70d37a184fffc449fd2b2f10d558366f6aaed60034fbd10312ae720577cfe",
+  "version" : 1
+}

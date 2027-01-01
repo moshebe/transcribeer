@@ -103,7 +103,7 @@ public enum SessionSearch {
         text.range(of: query, options: options).map { snippet(of: text, around: $0) }
     }
 
-    private static func snippet(of text: String, around match: Range<String.Index>) -> String {
+    static func snippet(of text: String, around match: Range<String.Index>) -> String {
         let start = text.index(match.lowerBound, offsetBy: -snippetRadius, limitedBy: text.startIndex)
             ?? text.startIndex
         let end = text.index(match.upperBound, offsetBy: snippetRadius, limitedBy: text.endIndex)

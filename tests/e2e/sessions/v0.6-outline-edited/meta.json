@@ -1,0 +1,31 @@
+{
+  "endedAt": "2026-12-20T09:41:00.000Z",
+  "language": "en",
+  "name": "Go-live check-in",
+  "notes": "",
+  "participants": [
+    {
+      "firstSeenAt": "2026-12-20T08:00:10.000Z",
+      "isCoHost": false,
+      "isGuest": false,
+      "isHost": true,
+      "isMe": false,
+      "lastSeenAt": "2026-12-20T09:40:50.000Z",
+      "name": "Maya Stone"
+    },
+    {
+      "firstSeenAt": "2026-12-20T08:00:05.000Z",
+      "isCoHost": false,
+      "isGuest": false,
+      "isHost": false,
+      "isMe": true,
+      "lastSeenAt": "2026-12-20T09:40:55.000Z",
+      "name": "Alex Kim"
+    }
+  ],
+  "startedAt": "2026-12-20T08:00:00.000Z",
+  "summarization_meta": {
+    "backend": "ollama",
+    "model": "llama3"
+  }
+}

@@ -7,6 +7,9 @@ struct QueueView: View {
     /// cannot match a session.
     static let selectionTag = "transcribeer://queue"
 
+    /// "Change" opens the limits on the Pipeline page.
+    static let settingsDestination = SettingsDestination.concurrencyLimits
+
     let runner: PipelineRunner
     let sessions: [Session]
     let config: AppConfig
@@ -204,6 +207,14 @@ private struct RunningJobRow: View {
         )
     }
 
+    /// Step of a job without a percentage: the speaker separation stage, or the summary.
+    private var stepText: String {
+        if job.stage == .speakers || job.stage == .separation {
+            return job.transcription.phase ?? "Starting…"
+        }
+        return job.liveSummary.isEmpty ? "Starting…" : "Writing…"
+    }
+
     @ViewBuilder
     private var progress: some View {
         if job.stage == .transcription, let value = job.transcription.progress {
@@ -220,13 +231,13 @@ private struct RunningJobRow: View {
             HStack(spacing: 8) {
                 ProgressView()
                     .progressViewStyle(.linear)
-                Text(job.liveSummary.isEmpty ? "Starting…" : "Writing…")
+                Text(stepText)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(name) progress")
-            .accessibilityValue(job.liveSummary.isEmpty ? "Starting" : "Writing")
+            .accessibilityValue(stepText)
         }
     }
 }

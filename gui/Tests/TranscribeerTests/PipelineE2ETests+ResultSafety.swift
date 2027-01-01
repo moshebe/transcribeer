@@ -195,12 +195,29 @@ extension PipelineE2ETests {
         #expect(SessionManager.lastFailure(session) == nil)
     }
 
-    @Test("Cancel during the description call keeps the old summary and description together")
-    func regenerateCancelDuringDescriptionKeepsResult() async throws {
+    @Test("Cancel during the description call keeps the new summary; the old description is only in previous/")
+    func regenerateCancelDuringDescriptionKeepsSummary() async throws {
         let gate = RequestGate()
-        let mock = try await MockCloud(description: {
+        var mock = try await MockCloud(description: {
             gate.hold()
             return .chatStream(Canned.description)
+        })
+        defer { mock.stop() }
+        mock.config.outlineEnabled = false
+        let session = try Self.makeSeededSession()
+        defer { Self.remove(session) }
+
+        let result = try await Self.cancelSummary(session, config: mock.config, at: gate)
+
+        try Self.expectSummaryKeptAfterCancel(session, result: result)
+    }
+
+    @Test("Cancel during the outline call keeps the new summary and writes no outline or description")
+    func regenerateCancelDuringOutlineKeepsSummary() async throws {
+        let gate = RequestGate()
+        let mock = try await MockCloud(outline: {
+            gate.hold()
+            return .chatStream(Canned.outline)
         })
         defer { mock.stop() }
         let session = try Self.makeSeededSession()
@@ -208,14 +225,44 @@ extension PipelineE2ETests {
 
         let result = try await Self.cancelSummary(session, config: mock.config, at: gate)
 
-        #expect(result.error == PipelineRunner.cancelledError)
-        try Self.expectOldSummary(session)
+        try Self.expectSummaryKeptAfterCancel(session, result: result)
+        #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("outline.json").path))
+        #expect(SessionManager.sessionDetail(session).outlineUsage == nil)
+    }
+
+    /// A Stop after the summary stream ended: the paid summary is saved and
+    /// the run counts as done. The old summary and description are the
+    /// previous version; no old description stays next to the new summary.
+    static func expectSummaryKeptAfterCancel(_ session: URL, result: PipelineRunner.CLIResult) throws {
+        #expect(result.ok, "the summary was saved before the Stop")
+        #expect(try read(session, "summary.md") == summary)
+        #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("description.txt").path))
+        #expect(try read(session, "previous/summary.md") == Old.summary)
+        #expect(try read(session, "previous/description.txt") == Old.description)
+        #expect(SessionManager.lastFailure(session) == nil)
+    }
+
+    @Test("A failed outline never fails the summary: the description call runs and no outline is written")
+    func failedOutlineKeepsSummary() async throws {
+        let mock = try await MockCloud(outline: { .error(500) })
+        defer { mock.stop() }
+        let session = try Self.makeSeededSession()
+        defer { Self.remove(session) }
+
+        let result = await PipelineRunner().summarizeSession(session, config: mock.config, profile: nil)
+
+        #expect(result.ok)
+        #expect(try Self.read(session, "summary.md") == Self.summary)
+        #expect(try Self.read(session, "description.txt") == Canned.description)
+        #expect(!FileManager.default.fileExists(atPath: session.appendingPathComponent("outline.json").path))
+        #expect(SessionManager.lastFailure(session) == nil)
     }
 
     @Test("A failed description never leaves the old description next to a new summary")
     func regenerateWithoutDescriptionDropsTheOldOne() async throws {
-        let mock = try await MockCloud(description: { .error(500) })
+        var mock = try await MockCloud(description: { .error(500) })
         defer { mock.stop() }
+        mock.config.outlineEnabled = false
         let session = try Self.makeSeededSession()
         defer { Self.remove(session) }
 
@@ -352,16 +399,16 @@ final class RequestGate: Sendable {
     }
 
     /// Called on the server queue: report the request, then wait (at most
-    /// 10 s, so a broken test can't hang the run).
+    /// 60 s, so a broken test can't hang the run, and a busy runner has time).
     func hold() {
         arrival.yield()
-        _ = semaphore.wait(timeout: .now() + 10)
+        _ = semaphore.wait(timeout: .now() + 60)
     }
 
     /// Wait until a request is held. Records a test failure and returns
     /// after `deadline` when none arrives, so a broken test fails instead of
     /// hanging the run.
-    func waitForRequest(deadline: Duration = .seconds(10), sourceLocation: SourceLocation = #_sourceLocation) async {
+    func waitForRequest(deadline: Duration = .seconds(60), sourceLocation: SourceLocation = #_sourceLocation) async {
         let arrived = await withTaskGroup(of: Bool.self) { group in
             group.addTask { [arrivals] in
                 for await _ in arrivals { return true }

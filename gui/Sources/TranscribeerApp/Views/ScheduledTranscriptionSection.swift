@@ -9,10 +9,13 @@ struct ScheduledTranscriptionSection: View {
 
     var body: some View {
         Section {
-            Toggle("Process yesterday's recordings overnight", isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { config.scheduledTranscriptionEnabled },
                 set: { config.scheduledTranscriptionEnabled = $0; save() },
-            ))
+            )) {
+                Text("Process yesterday's recordings at night")
+                Text("Transcribes and summarizes every recording of the day before.")
+            }
             Stepper(
                 value: Binding(
                     get: { config.scheduledTranscriptionHour },
@@ -33,12 +36,9 @@ struct ScheduledTranscriptionSection: View {
             }
             .disabled(!config.scheduledTranscriptionEnabled)
         } header: {
-            Text("Scheduled Transcription")
+            Text("Nightly run")
         } footer: {
-            Text("At the chosen local time each day, transcribe and "
-                + "summarize all recordings started the previous day. "
-                + "Skipped if a recording is in progress at fire time. "
-                + "Uses the same limits as other work.")
+            Text("Skipped while you record. Uses the same limits as other work.")
                 .foregroundStyle(.secondary)
         }
     }

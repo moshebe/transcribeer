@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         ShellEnvironment.load()
         NotificationManager.setup()
         UNUserNotificationCenter.current().delegate = self
+        UsageLedger.shared.start()
         SilentAudioWatcher.removeLeftoverNotifications()
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
@@ -165,7 +166,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return menu
     }
 
+    @MainActor
     func applicationWillTerminate(_ notification: Notification) {
+        // The quit stop saves them too; this covers a quit it did not run.
+        runner?.recordingNotes.flush()
+        SessionIndexWriter.shared.appWillTerminate()
         GlobalHotkeyManager.shared.unregisterAll()
         SubscriptionCLIRunner.stopAll()
         SilentAudioWatcher.removeLeftoverNotifications()

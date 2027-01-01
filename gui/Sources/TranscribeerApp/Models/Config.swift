@@ -26,6 +26,10 @@ struct AppConfig: Equatable {
     var llmBackend: String = "ollama"
     var llmModel: String = "llama3"
     var ollamaHost: String = "http://localhost:11434"
+    /// Make `outline.json` after each summary, in one more AI call with the
+    /// summary's service (`SessionOutlineWriter`). The same call writes the
+    /// sidebar description. `[summarization]` `outline`.
+    var outlineEnabled: Bool = true
     var sessionsDir: String = SessionsLocation.defaultPath
     var pipelineMode: String = "record+transcribe+summarize"
     var meetingAutoRecord: Bool = false
@@ -97,6 +101,9 @@ struct AppConfig: Equatable {
         var exportFolderPath: String = ""
         /// Also copy the recording's audio, making the folder a backup.
         var exportIncludeAudio: Bool = false
+        /// Keep `index.jsonl`, `AGENTS.md` and `CLAUDE.md` in the sessions
+        /// folder for AI agents (`SessionIndexWriter`).
+        var agentIndexEnabled: Bool = true
     }
 
     var integrations: IntegrationsConfig = .init()
@@ -113,6 +120,9 @@ struct AppConfig: Equatable {
     }
 
     var retention = RetentionSettings()
+
+    /// The optional monthly limit on paid runs (`Config+Usage.swift`).
+    var usage = UsageSettings()
 
     var expandedSessionsDir: String {
         (sessionsDir as NSString).expandingTildeInPath
@@ -145,6 +155,7 @@ struct TOMLFile: Decodable {
     var audio: AudioSection?
     var integrations: IntegrationsSection?
     var retention: RetentionSection?
+    var usage: UsageSection?
 }
 
 struct PipelineSection: Decodable {
@@ -192,6 +203,7 @@ struct SummarizationSection: Decodable {
     var model: String?
     var ollama_host: String?
     var prompt_on_stop: Bool?
+    var outline: Bool?
 }
 
 struct PathsSection: Decodable {
@@ -217,6 +229,7 @@ struct IntegrationsSection: Decodable {
     var export_folder_path: String?
     var export_formats: [String]?
     var export_include_audio: Bool?
+    var agent_index: Bool?
 }
 
 struct RetentionSection: Decodable {
@@ -296,6 +309,7 @@ enum ConfigManager {
         if let audio = toml.audio { applyAudio(audio, to: &cfg) }
         if let integrations = toml.integrations { applyIntegrations(integrations, to: &cfg) }
         if let retention = toml.retention { applyRetention(retention, to: &cfg) }
+        if let usage = toml.usage { applyUsage(usage, to: &cfg) }
         return cfg
     }
 
@@ -371,6 +385,7 @@ enum ConfigManager {
         cfg.llmModel = s.model ?? cfg.llmModel
         cfg.ollamaHost = s.ollama_host ?? cfg.ollamaHost
         cfg.promptOnStop = s.prompt_on_stop ?? cfg.promptOnStop
+        cfg.outlineEnabled = s.outline ?? cfg.outlineEnabled
     }
 
     private static func applyPaths(_ s: PathsSection, to cfg: inout AppConfig) {
@@ -400,6 +415,7 @@ enum ConfigManager {
             cfg.integrations.exportFormats = formats
         }
         cfg.integrations.exportIncludeAudio = s.export_include_audio ?? cfg.integrations.exportIncludeAudio
+        cfg.integrations.agentIndexEnabled = s.agent_index ?? cfg.integrations.agentIndexEnabled
     }
 
     private static func applyRetention(_ s: RetentionSection, to cfg: inout AppConfig) {
@@ -407,6 +423,17 @@ enum ConfigManager {
         cfg.retention.days = max(1, s.days ?? cfg.retention.days)
         cfg.retention.deleteAudio = s.delete_audio ?? cfg.retention.deleteAudio
         cfg.retention.deleteTranscript = s.delete_transcript ?? cfg.retention.deleteTranscript
+    }
+
+    /// The `[retention]` lines of config.toml.
+    private static func retentionTOML(_ cfg: AppConfig) -> String {
+        """
+        [retention]
+        enabled = \(cfg.retention.enabled)
+        days = \(cfg.retention.days)
+        delete_audio = \(cfg.retention.deleteAudio)
+        delete_transcript = \(cfg.retention.deleteTranscript)
+        """
     }
 
     /// Path of the copy that `load` keeps when config.toml does not parse.
@@ -426,6 +453,18 @@ enum ConfigManager {
         } catch {
             logger.error("config backup failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// The `[summarization]` table.
+    private static func summarizationTOML(_ cfg: AppConfig) -> String {
+        """
+        [summarization]
+        backend = \(tomlString(cfg.llmBackend))
+        model = \(tomlString(cfg.llmModel))
+        ollama_host = \(tomlString(cfg.ollamaHost))
+        prompt_on_stop = \(cfg.promptOnStop)
+        outline = \(cfg.outlineEnabled)
+        """
     }
 
     static func save(_ cfg: AppConfig, to path: URL = configPath) {
@@ -474,11 +513,7 @@ enum ConfigManager {
         english_model = \(tomlString(cfg.englishWhisperModel))
         english_model_repo = \(tomlString(cfg.englishWhisperModelRepo))
 
-        [summarization]
-        backend = \(tomlString(cfg.llmBackend))
-        model = \(tomlString(cfg.llmModel))
-        ollama_host = \(tomlString(cfg.ollamaHost))
-        prompt_on_stop = \(cfg.promptOnStop)
+        \(summarizationTOML(cfg))
 
         [paths]
         sessions_dir = \(tomlString(cfg.sessionsDir))
@@ -501,12 +536,11 @@ enum ConfigManager {
         export_folder_enabled = \(cfg.integrations.exportFolderEnabled)
         export_folder_path = \(tomlString(cfg.integrations.exportFolderPath))
         export_include_audio = \(cfg.integrations.exportIncludeAudio)
+        agent_index = \(cfg.integrations.agentIndexEnabled)
 
-        [retention]
-        enabled = \(cfg.retention.enabled)
-        days = \(cfg.retention.days)
-        delete_audio = \(cfg.retention.deleteAudio)
-        delete_transcript = \(cfg.retention.deleteTranscript)
+        \(retentionTOML(cfg))
+
+        \(usageTOML(cfg))
         """
         try? lines.write(to: path, atomically: true, encoding: .utf8)
     }

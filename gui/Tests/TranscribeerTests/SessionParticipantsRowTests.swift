@@ -13,12 +13,14 @@ struct SessionParticipantsRowTests {
             SessionParticipant(name: "Bob", observedAt: now, isMe: true),
             SessionParticipant(name: "Charlie", observedAt: now),
         ]
-        #expect(SessionParticipantsRow.summary(participants) == "3: Alice, Bob (me), Charlie")
+        // Each name is isolated, and the count stays first with a Hebrew name.
+        let names = ["\u{2068}Alice\u{2069}", "\u{2068}Bob\u{2069} (me)", "\u{2068}Charlie\u{2069}"]
+        #expect(SessionParticipantsRow.summary(participants) == "\u{200E}3: " + names.joined(separator: ", "))
     }
 
     @Test
     func summaryEmptyListStillRenders() {
-        #expect(SessionParticipantsRow.summary([]) == "0: ")
+        #expect(SessionParticipantsRow.summary([]) == "\u{200E}0: ")
     }
 
     @Test

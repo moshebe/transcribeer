@@ -9,11 +9,14 @@ final class IdleWatchdog: @unchecked Sendable {
     private var fired = false
     private var task: Task<Void, Never>?
 
-    /// `now` does not count the time the Mac sleeps: closing the lid during a
-    /// run must not look like a tool that prints nothing.
+    /// Seconds since the Mac started, without the time it slept: closing the
+    /// lid during a run must not look like a tool that prints nothing.
+    static let uptime: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
+    /// `now` is injected so a test can move the clock by hand.
     init(
         timeout: TimeInterval,
-        now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        now: @escaping @Sendable () -> TimeInterval = IdleWatchdog.uptime,
         onIdle: @escaping @Sendable () -> Void,
     ) {
         self.now = now

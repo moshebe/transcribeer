@@ -1,174 +1,114 @@
 import SwiftUI
-import TranscribeerCore
 
+/// Third step: the speech models for the picked languages. The Hebrew model
+/// starts to download at once, because Hebrew needs it to work well; the
+/// English model downloads on request or at the first recording.
 struct OnboardingModelsView: View {
-    @Bindable var state: OnboardingState
-    let downloader: HebrewModelDownloader
+    let models: [OnboardingSpeechModel]
+    let backend: TranscriptionBackend
+    let installer: any SpeechModelInstaller
 
-    @State private var hebrewDownloadStarted = false
-    @State private var hebrewError: String?
+    @State private var started: Set<String> = []
+    @State private var errors: [String: String] = [:]
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-
-            Form {
-                Section {
-                    if state.selectedLanguages.contains("en") {
-                        englishRow
+        VStack(alignment: .leading, spacing: 12) {
+            PlaceBadge(place: backend.isLocal ? .thisMac : .cloud(backend.displayName))
+            VStack(spacing: 0) {
+                ForEach(models) { model in
+                    row(model)
+                    if model.id != models.last?.id {
+                        Divider().padding(.leading, 16)
                     }
-                    if state.selectedLanguages.contains("he") {
-                        hebrewRow
-                    }
-                } footer: {
-                    Text("Models are stored in ~/.transcribeer/models/ and are reused across sessions.")
-                        .foregroundStyle(.secondary)
                 }
             }
-            .formStyle(.grouped)
-        }
-        .task {
-            // Auto-start Hebrew download if selected and not yet installed
-            if state.selectedLanguages.contains("he"),
-               !downloader.isInstalled(ModelManifest.hebrewTurbo) {
-                await startHebrewDownload()
-            }
-        }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        VStack(spacing: 6) {
-            Text("Downloading models")
-                .font(.title2)
-                .fontWeight(.semibold)
-        }
-        .padding(.top, 24)
-        .padding(.bottom, 8)
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: - English row
-
-    private var englishRow: some View {
-        let entry = ModelManifest.hebrewTurbo // English uses WhisperKit's openai_whisper-large-v3_turbo
-        _ = entry // suppress unused warning; English model info is static
-        return HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("openai_whisper-large-v3_turbo")
-                    .font(.body)
-                Text("English \u{b7} ~1.6 GB")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            englishStatusBadge
-        }
-        .padding(.vertical, 4)
-    }
-
-    @ViewBuilder
-    private var englishStatusBadge: some View {
-        if isEnglishInstalled() {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .accessibilityLabel("Downloaded")
-        } else {
-            Text("Downloads on first use")
-                .font(.caption)
+            .pageCard()
+            Text(footnote)
+                .font(.callout)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .task { await startHebrewDownload() }
     }
 
-    /// Check whether the English WhisperKit model is fully downloaded in the local cache.
-    private func isEnglishInstalled() -> Bool {
-        let downloadBase = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".transcribeer/models", isDirectory: true)
-        return WhisperModelCache.folder(
-            variant: "openai_whisper-large-v3_turbo",
-            repo: nil,
-            downloadBase: downloadBase,
-        ) != nil
+    private var footnote: String {
+        if backend != .whisperkit {
+            return "Transcription now uses \(backend.displayName). These models are for Local (WhisperKit), "
+                + "which you can pick in Settings > Transcription."
+        }
+        return "Models are saved in ~/.transcribeer/models and are used for every recording. "
+            + "A model that is not downloaded yet downloads at the first recording."
     }
 
-    // MARK: - Hebrew row
+    // MARK: - Row
 
-    private var hebrewRow: some View {
-        let entry = ModelManifest.hebrewTurbo
-        return HStack(spacing: 12) {
+    private func row(_ model: OnboardingSpeechModel) -> some View {
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.displayName)
-                    .font(.body)
-                let sizeGB = String(format: "%.1f", Double(entry.sizeBytes) / 1_000_000_000)
-                Text("Hebrew \u{b7} ~\(sizeGB) GB")
-                    .font(.caption)
+                Text(model.title).fontWeight(.semibold)
+                Text("\(model.note) · about \(model.sizeText)")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                if let errorMsg = hebrewError {
-                    Text(errorMsg)
-                        .font(.caption)
+                if let error = errors[model.id] {
+                    Text(error)
+                        .font(.callout)
                         .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer()
-            hebrewStatusBadge(entry: entry)
+            Spacer(minLength: 12)
+            status(model)
         }
-        .padding(.vertical, 4)
+        .padding(16)
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder
-    private func hebrewStatusBadge(entry: ModelManifestEntry) -> some View {
-        switch Self.hebrewBadge(
-            isInstalled: downloader.isInstalled(entry),
-            progress: downloader.progress,
-            started: hebrewDownloadStarted,
-            failed: hebrewError != nil,
+    private func status(_ model: OnboardingSpeechModel) -> some View {
+        switch Self.rowState(
+            isInstalled: installer.isInstalled(model),
+            progress: installer.progress(of: model),
+            started: started.contains(model.id),
+            failed: errors[model.id] != nil
         ) {
         case .installed:
-            Image(systemName: "checkmark.circle.fill")
+            Label("Ready", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-                .accessibilityLabel("Downloaded")
-        case .progress(let progress):
-            VStack(alignment: .trailing, spacing: 4) {
-                ProgressView(value: progress)
-                    .frame(width: 100)
-                    .progressViewStyle(.linear)
-                Text("\(Int(progress * 100))%")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+        case let .progress(fraction):
+            HStack(spacing: 8) {
+                ProgressView(value: fraction)
+                    .frame(width: 130)
+                Text(fraction.formatted(.percent.precision(.fractionLength(0))))
+                    .font(.callout)
                     .monospacedDigit()
+                    .frame(width: 40, alignment: .trailing)
             }
-        case .download:
-            downloadButton("Download")
-        case .retry:
-            downloadButton("Retry")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(model.title) model downloading")
+            .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
         case .waiting:
             ProgressView()
                 .controlSize(.small)
+                .accessibilityLabel("Starting download")
+        case .download:
+            Button("Download now") { Task { await download(model) } }
+        case .retry:
+            Button("Try again") { Task { await download(model) } }
         }
     }
 
-    private func downloadButton(_ title: String) -> some View {
-        Button(title) {
-            Task { await startHebrewDownload() }
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(Color.accentColor)
-    }
-
-    /// What the Hebrew row shows on its right side.
-    enum HebrewBadge: Equatable {
+    /// What a model row shows on its right side.
+    enum RowState: Equatable {
         case installed
         case progress(Double)
+        case waiting
         case download
         case retry
-        case waiting
     }
 
-    /// A failed download resets `started`, so the row offers Retry and
+    /// A failed download resets `started`, so the row offers Try again and
     /// does not show a spinner forever.
-    static func hebrewBadge(isInstalled: Bool, progress: Double?, started: Bool, failed: Bool) -> HebrewBadge {
+    static func rowState(isInstalled: Bool, progress: Double?, started: Bool, failed: Bool) -> RowState {
         if isInstalled { return .installed }
         if let progress { return .progress(progress) }
         if started { return .waiting }
@@ -178,13 +118,59 @@ struct OnboardingModelsView: View {
     // MARK: - Download
 
     private func startHebrewDownload() async {
-        hebrewDownloadStarted = true
-        hebrewError = nil
+        guard backend == .whisperkit,
+              let hebrew = models.first(where: { $0.hebrewEntry != nil }),
+              !installer.isInstalled(hebrew),
+              installer.progress(of: hebrew) == nil
+        else { return }
+        await download(hebrew)
+    }
+
+    private func download(_ model: OnboardingSpeechModel) async {
+        started.insert(model.id)
+        errors[model.id] = nil
+        // Not a child task: the download must go on when the user leaves
+        // this step and `.task` is cancelled.
+        let job = Task { try await installer.download(model) }
         do {
-            try await downloader.download(ModelManifest.hebrewTurbo)
+            try await job.value
+        } catch is CancellationError {
+            return
         } catch {
-            hebrewError = error.localizedDescription
-            hebrewDownloadStarted = false
+            errors[model.id] = error.localizedDescription
+        }
+        started.remove(model.id)
+    }
+}
+
+// MARK: - Place badge
+
+/// Shows where a choice runs: on this Mac for free, or at a company.
+struct PlaceBadge: View {
+    let place: DataPlace
+
+    var body: some View {
+        Label(place.label, systemImage: icon)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.12), in: Capsule())
+    }
+
+    private var icon: String {
+        switch place {
+        case .thisMac: "lock.laptopcomputer"
+        case .cloud: "cloud"
+        case .nothing: "minus.circle"
+        }
+    }
+
+    private var color: Color {
+        switch place {
+        case .thisMac: .green
+        case .cloud: .orange
+        case .nothing: .secondary
         }
     }
 }

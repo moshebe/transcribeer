@@ -1,0 +1,29 @@
+{
+  "segments" : [
+    {
+      "end" : 2.5,
+      "source" : "mic",
+      "start" : 0,
+      "text" : "Let's look at the plan"
+    },
+    {
+      "end" : 4.75,
+      "source" : "mic",
+      "start" : 2.5,
+      "text" : "for the new office."
+    },
+    {
+      "end" : 9.5,
+      "source" : "mic",
+      "start" : 4.75,
+      "text" : "I have the floor plans here."
+    },
+    {
+      "end" : 12.25,
+      "source" : "mic",
+      "start" : 9.5,
+      "text" : "Great, show us the second floor."
+    }
+  ],
+  "version" : 1
+}

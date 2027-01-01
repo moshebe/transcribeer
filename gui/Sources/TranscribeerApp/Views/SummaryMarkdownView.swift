@@ -19,6 +19,8 @@ struct SummaryMarkdownView: View {
     /// render has no per-substring highlight hook.
     var searchQuery: String = ""
     var activeOccurrence: Int?
+    /// A double click on a block opens the editor at this UTF-16 offset.
+    var onEdit: ((Int) -> Void)?
 
     private var searchActive: Bool { !searchQuery.isEmpty }
     // ponytail: while searching, fall back to the raw markdown source so
@@ -37,10 +39,15 @@ struct SummaryMarkdownView: View {
 
     private var richView: some View {
         ScrollView {
+            let blocks = SummaryBlocks.split(text)
+            let offsets = onEdit == nil ? [] : SummaryBlocks.sourceOffsets(of: blocks, in: text)
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(SummaryBlocks.split(text).enumerated()), id: \.offset) { index, block in
+                ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                     blockView(block)
                         .padding(.top, block.isHeading && index > 0 ? 10 : 0)
+                        .simultaneousGesture(TapGesture(count: 2).onEnded {
+                            if let onEdit, index < offsets.count { onEdit(offsets[index]) }
+                        })
                 }
             }
             .padding(.bottom, 24)
@@ -62,6 +69,9 @@ struct SummaryMarkdownView: View {
             .markdownBlockStyle(\.listItem) { configuration in
                 configuration.label.markdownMargin(top: .em(0.6))
             }
+            // Lines between the rows only: the vertical lines of MarkdownUI are
+            // in the wrong place in a right-to-left table.
+            .markdownTableBorderStyle(.init(.horizontalBorders, color: .secondary.opacity(0.35)))
             .markdownBlockStyle(\.numberedListMarker) { configuration in
                 Text(ParagraphDirectionMarks.listNumber(configuration.itemNumber, direction: block.direction))
                     .monospacedDigit()

@@ -20,10 +20,13 @@ enum LLMBackend: String, CaseIterable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .ollama, .openai, .anthropic, .gemini: rawValue
-        case .claudeSubscription: "claude subscription (Claude Code)"
-        case .codexSubscription: "chatgpt subscription (Codex)"
-        case .cursorSubscription: "Cursor (subscription)"
+        case .ollama: "Ollama"
+        case .openai: "OpenAI"
+        case .anthropic: "Anthropic"
+        case .gemini: "Gemini"
+        case .claudeSubscription: "Claude subscription (Claude Code)"
+        case .codexSubscription: "ChatGPT subscription (Codex)"
+        case .cursorSubscription: "Cursor subscription"
         }
     }
 

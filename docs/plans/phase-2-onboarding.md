@@ -6,6 +6,10 @@ Status (checked 2026-12-21): shipped over three releases.
   The routing code (`TranscriptionService+LanguageRouting.swift`) and the language detector came in #27 (v0.3.0).
 - Track 2.3 (auto-detect UX): auto language detection came in #27 (v0.3.0).
   The detected-language chip (`Views/DetectedLanguageChip.swift`) came in #59 (v0.4.0).
+- Redesign (2027-01, branch `feat/onboarding`): six steps (welcome, languages, models, permissions,
+  summaries, sound test). Rules are in `Services/OnboardingPlan.swift`; live services sit behind protocols in
+  `Services/OnboardingServices.swift` so tests use fakes. The step is saved; `currentVersion` stays `1.0`.
+  Accessibility is no longer asked in the setup. The track 2.1 design below is the first version.
 
 Goals: first-run wizard that gets a non-technical user from install to first
 successful recording in <5 minutes, including Hebrew model download and

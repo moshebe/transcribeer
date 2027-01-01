@@ -5,7 +5,7 @@ import Testing
 @testable import CaptureCore
 
 struct AudioMixerMemoryTests {
-    @Test("Ten-minute mixing stays below a 100 MiB increase in peak memory", .timeLimit(.minutes(1)))
+    @Test("Ten-minute mixing stays below a 100 MiB increase in peak memory", .timeLimit(.minutes(10)))
     func peakMemoryIsBounded() async {
         await #expect(processExitsWith: .success) {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

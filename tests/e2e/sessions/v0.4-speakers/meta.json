@@ -1,0 +1,19 @@
+{
+  "endedAt": "2026-11-20T09:12:30.000Z",
+  "language": "en",
+  "name": "Office planning",
+  "name_source": "user",
+  "notes": "",
+  "speaker_names": {
+    "Speaker 0": "Noa",
+    "Speaker 1": "Eli"
+  },
+  "startedAt": "2026-11-20T09:00:00.000Z",
+  "transcription_meta": {
+    "audio_seconds": 750.5,
+    "backend": "whisperkit",
+    "completed_at": "2026-11-20T09:14:00.000Z",
+    "duration_seconds": 40.25,
+    "model": "openai_whisper-large-v3_turbo"
+  }
+}

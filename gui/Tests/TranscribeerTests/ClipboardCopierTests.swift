@@ -5,7 +5,7 @@ import Testing
 
 struct ClipboardCopierTests {
     private static func privatePasteboard() -> NSPasteboard {
-        NSPasteboard(name: NSPasteboard.Name("transcribeer-test-\(UUID().uuidString)"))
+        NSPasteboard.withUniqueName()
     }
 
     @Test("Copy writes the text as is, Markdown included")
@@ -38,7 +38,7 @@ struct ClipboardCopierTests {
         #expect(board.string(forType: .string) == "keep")
     }
 
-    @Test("copySummary reads summary.md from the session folder")
+    @Test("copySummary reads summary.md from the session folder and copies it formatted")
     func copiesSummaryFile() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("transcribeer-copy-summary-\(UUID().uuidString)")
@@ -49,7 +49,9 @@ struct ClipboardCopierTests {
         defer { board.releaseGlobally() }
 
         #expect(ClipboardCopier.copySummary(ofSessionAt: dir, to: board))
-        #expect(board.string(forType: .string) == "## Notes\n- a")
+        #expect(board.string(forType: .string) == "Notes\n\n• a")
+        #expect(board.data(forType: .html) != nil)
+        #expect(board.data(forType: .rtf) != nil)
     }
 
     @Test("copySummary returns false when there is no summary file")

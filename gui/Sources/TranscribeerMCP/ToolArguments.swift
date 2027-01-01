@@ -1,4 +1,5 @@
 import Foundation
+import TranscribeerSessions
 
 /// A tool input problem the model can fix. Sent back as a tool result with
 /// `isError: true`, not as a protocol error, so the model sees it.
@@ -52,6 +53,65 @@ struct ToolArguments {
             throw ToolInputError("\(name) must be a whole number from \(range.lowerBound) to \(range.upperBound).")
         }
         return number.intValue
+    }
+
+    /// A list of non-blank strings, trimmed. Empty when absent. At most
+    /// `maxCount` entries, so one call can't make the server do unbounded work.
+    func stringArray(_ name: String, maxCount: Int) throws -> [String] {
+        guard let value = raw[name], !(value is NSNull) else { return [] }
+        let message = "\(name) must be an array of at most \(maxCount) non-empty strings."
+        guard let array = value as? [Any], array.count <= maxCount else { throw ToolInputError(message) }
+        return try array.map { item in
+            guard let text = (item as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
+            else { throw ToolInputError(message) }
+            return text
+        }
+    }
+
+    /// Whether the call gives `name` a value other than null.
+    func has(_ name: String) -> Bool {
+        guard let value = raw[name] else { return false }
+        return !(value is NSNull)
+    }
+
+    /// One of `allowed`, or `fallback` when absent.
+    func choice(_ name: String, from allowed: [String], default fallback: String) throws -> String {
+        guard let value = raw[name], !(value is NSNull) else { return fallback }
+        guard let text = value as? String, allowed.contains(text) else {
+            throw ToolInputError("\(name) must be one of: \(allowed.joined(separator: ", ")).")
+        }
+        return text
+    }
+
+    /// A time in the recording, in seconds: a number (6005), or text as
+    /// seconds, MM:SS or HH:MM:SS ("100:05", "1:40:05"). Minutes can pass 99,
+    /// as in `transcript.txt`.
+    func seconds(_ name: String) throws -> Double? {
+        guard let value = raw[name], !(value is NSNull) else { return nil }
+        let message = "\(name) must be seconds from the recording start (6005) or a time like \"100:05\" or \"1:40:05\"."
+        if !JSONRPC.isBool(value), let number = value as? NSNumber {
+            guard let seconds = SessionFiles.validSeconds(number.doubleValue) else { throw ToolInputError(message) }
+            return seconds
+        }
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespaces),
+              let seconds = Self.parseTime(text)
+        else { throw ToolInputError(message) }
+        return seconds
+    }
+
+    /// `SS`, `MM:SS` or `HH:MM:SS` with plain digits. Every part after the
+    /// first has two digits and is below 60.
+    static func parseTime(_ text: String) -> Double? {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count),
+              parts.allSatisfy({ part in
+                  !part.isEmpty && part.count <= 9 && part.allSatisfy { $0.isASCII && $0.isNumber }
+              }),
+              parts.dropFirst().allSatisfy({ $0.count == 2 })
+        else { return nil }
+        let values = parts.compactMap { Double($0) }
+        guard values.count == parts.count, values.dropFirst().allSatisfy({ $0 < 60 }) else { return nil }
+        return SessionFiles.validSeconds(values.reduce(0) { $0 * 60 + $1 })
     }
 
     /// `from`/`to` as a range of start times. A `to` date (`YYYY-MM-DD`)

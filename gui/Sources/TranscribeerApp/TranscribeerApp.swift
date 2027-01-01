@@ -86,12 +86,12 @@ struct TranscribeerApp: App {
         }
         .menuBarExtraStyle(.menu)
 
-        Settings {
+        Window("Settings", id: SettingsWindow.id) {
             SettingsView(
                 config: $config,
-                transcriptionService: runner.transcriptionService,
                 onboardingState: onboardingState,
-                applyHotkey: { [appDelegate] cfg in appDelegate.applyHotkey(from: cfg) }
+                applyHotkey: { [appDelegate] cfg in appDelegate.applyHotkey(from: cfg) },
+                runner: runner,
             )
             .environment(resourceGovernor)
             .onChange(of: config.scheduledTranscriptionEnabled) { _, _ in
@@ -107,6 +107,10 @@ struct TranscribeerApp: App {
                 runner.concurrencyLimits = newValue
             }
         }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .defaultSize(SettingsWindow.defaultSize)
+        .commands { SettingsCommands() }
 
         Window("History", id: "history") {
             HistoryView(config: $config, runner: runner, focus: historyFocus)
@@ -115,7 +119,13 @@ struct TranscribeerApp: App {
         .defaultSize(width: 900, height: 600)
 
         Window("Setup", id: "onboarding") {
-            OnboardingSheet(state: onboardingState)
+            OnboardingSheet(
+                state: onboardingState,
+                config: $config,
+                services: .live(transcription: runner.transcriptionService),
+                saveConfig: { ConfigManager.save($0) },
+                startRecording: startFirstRecording
+            )
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
@@ -127,6 +137,8 @@ struct TranscribeerApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+        // The app opens it when it has a question; from the Window menu it was empty.
+        .commandsRemoved()
     }
 
     // MARK: - Menu
@@ -196,7 +208,7 @@ struct TranscribeerApp: App {
 
         case .done(let path, _):
             statusLine
-            Button("Open Session") {
+            Button("Open Meeting") {
                 performCompletion(.primary(sessionPath: path))
             }
             Button(FinderReveal.label) {
@@ -221,7 +233,7 @@ struct TranscribeerApp: App {
             NSApp.activate(ignoringOtherApps: true)
             openWindow(id: "history")
         }
-        SettingsLink {
+        OpenSettingsButton(destination: .lastPage) {
             Text("Settings…")
         }
         .keyboardShortcut(",")
@@ -247,8 +259,15 @@ struct TranscribeerApp: App {
                 "gc: trashed \(trashed.count, privacy: .public) abandoned session(s) at launch",
             )
         }
+        // Rebuilds index.jsonl in the background, after the clean-up above.
+        SessionIndexWriter.shared.configure(
+            sessionsDir: sessionsDir,
+            enabled: config.integrations.agentIndexEnabled,
+        )
         Task { await runLaunchMaintenance(recovering: toRecover, sessionsDir: sessionsDir, ffmpegPath: ffmpegPath) }
         Task { await runRetentionPeriodically() }
+        // Read the History rows once now, so the first History window opens at once.
+        Task.detached(priority: .utility) { _ = SessionListCache.shared.load(sessionsDir: sessionsDir) }
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
         runner.concurrencyLimits = config.concurrency
@@ -313,17 +332,6 @@ struct TranscribeerApp: App {
             }
         }
         arm()
-    }
-
-    private func showFirstRunOnboardingIfNeeded() {
-        guard onboardingState.shouldShowOnboarding else { return }
-        openWindow(id: "onboarding")
-    }
-
-    /// Show History, or the setup wizard while setup is not finished.
-    private func showMainWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        openWindow(id: onboardingState.shouldShowOnboarding ? "onboarding" : "history")
     }
 
     // MARK: - Meeting integration
@@ -539,10 +547,15 @@ struct TranscribeerApp: App {
 private extension TranscribeerApp {
     /// Launch work on old sessions, in order: recover interrupted recordings
     /// (sidecar maintenance acts on sessions with `audio.m4a`), compact
-    /// sidecars, then recover sessions that were still too fresh at launch.
+    /// sidecars, queue work left by a quit, then recover sessions that were
+    /// still too fresh at launch.
     func runLaunchMaintenance(recovering candidates: [URL], sessionsDir: String, ffmpegPath: String) async {
+        await Task.detached(priority: .utility) { SessionSplitter.removeLeftovers(sessionsDir: sessionsDir) }.value
         await RecordingRecovery.runAtLaunch(candidates: candidates)
         await maintainHistoricalAudioSidecars(sessionsDir: sessionsDir, ffmpegPath: ffmpegPath)
+        // Speaker separation and a planned summary that a quit or a crash
+        // left. After the compaction, so it never reads a file being replaced.
+        await runner.resumePendingSpeakerSeparations(sessionsDir: sessionsDir, config: ConfigManager.load())
         await RecordingRecovery.recheckAfterQuietPeriod(sessionsDir: sessionsDir)
     }
 
@@ -670,5 +683,28 @@ extension TranscribeerApp {
             }
             try? await Task.sleep(for: Self.retentionInterval)
         }
+    }
+}
+
+// MARK: - Main window and first recording
+
+private extension TranscribeerApp {
+    func showFirstRunOnboardingIfNeeded() {
+        guard onboardingState.shouldShowOnboarding else { return }
+        openWindow(id: "onboarding")
+    }
+
+    /// Show History, or the setup wizard while setup is not finished.
+    func showMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: onboardingState.shouldShowOnboarding ? "onboarding" : "history")
+    }
+
+    /// The last step of the setup: record, and show the recording page, so
+    /// the user sees that it works.
+    func startFirstRecording() {
+        guard !runner.state.isRecording else { return }
+        runner.startRecording(config: ConfigManager.load())
+        appDelegate.mainWindowRequests.deliver(())
     }
 }

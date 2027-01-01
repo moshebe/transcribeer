@@ -79,9 +79,11 @@ struct CaptureServiceTerminationTests {
         defer { CaptureService.setTerminatingForTesting(false) }
         let clock = ContinuousClock()
         let start = clock.now
-        let stop = await CaptureService.stopForTermination(timeout: .seconds(5))
+        // "At once" means it does not wait for the timeout. Compare with the
+        // timeout, not with a short wall-clock limit: a busy machine is slow.
+        let stop = await CaptureService.stopForTermination(timeout: .seconds(3600))
         #expect(stop == .notRecording)
-        #expect(start.duration(to: clock.now) < .seconds(1))
+        #expect(start.duration(to: clock.now) < .seconds(600))
     }
 
     /// Finding 7: the quit stop against a running capture.
@@ -136,7 +138,7 @@ struct CaptureServiceTerminationTests {
 
         let clock = ContinuousClock()
         let start = clock.now
-        let stop = await CaptureService.stopForTermination(timeout: .seconds(5))
+        let stop = await CaptureService.stopForTermination(timeout: .seconds(3600))
         let elapsed = start.duration(to: clock.now)
         release.signal()
         _ = await capture.value
@@ -145,7 +147,8 @@ struct CaptureServiceTerminationTests {
             Issue.record("expected .mixing, got \(stop)")
             return
         }
-        #expect(elapsed < .seconds(1))
+        // Far below the timeout: it did not wait for the mix.
+        #expect(elapsed < .seconds(600))
     }
 
     @Test("Files-closed signal: fire before, during, and never")

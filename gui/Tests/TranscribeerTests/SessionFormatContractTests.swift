@@ -20,6 +20,12 @@ import TranscribeerSessions
 struct SessionFormatContractTests {
     static let current = "v0.3-two-source"
     static let python = "v0.1-python"
+    static let outline = "v0.5-outline"
+    /// The same meeting with an outline the user edited: `edited_at`, a done
+    /// item, items added with no time.
+    static let outlineEdited = "v0.6-outline-edited"
+    /// A room meeting with `segments.json` and `speaker_names`.
+    static let speakers = "v0.4-speakers"
 
     /// Copy a pinned session into a temporary sessions folder, so tests can
     /// edit it.
@@ -136,7 +142,7 @@ struct SessionFormatContractTests {
 
     @Test(
         "The MCP server's reader (SessionStore) reads a pinned session as the app does",
-        arguments: [current, python],
+        arguments: [current, python, speakers, outline, outlineEdited],
     )
     func sessionStoreMatchesApp(name: String) throws {
         let session = try Self.copySession(name)
@@ -156,8 +162,37 @@ struct SessionFormatContractTests {
         #expect(record.notes == detail.notes)
         #expect(record.participants == detail.participants)
         #expect(store.summary(of: record) == detail.summary)
-        #expect(store.transcript(of: record) == detail.transcript)
+        // The MCP server applies the speaker names, as the page does.
+        #expect(store.transcript(of: record) == detail.namedTranscript)
+        #expect(store.outline(of: record) == detail.outline)
         #expect(store.list().map(\.id) == [name])
+    }
+
+    @Test("An edit writes the shape of the pinned edited outline, and the v0.5 outline reads as not edited")
+    func editedOutlineShape() throws {
+        let session = try Self.copySession(Self.outline)
+        defer { try? FileManager.default.removeItem(at: session.deletingLastPathComponent()) }
+        let plain = try #require(SessionOutline.load(folder: session))
+        #expect(!plain.outline.isEdited)
+        #expect(plain.outline.actionItems.allSatisfy { !$0.done && $0.startSeconds != nil })
+
+        let pinned = E2EPaths.sessions.appendingPathComponent(Self.outlineEdited)
+            .appendingPathComponent(SessionOutline.fileName)
+        let pinnedData = try Data(contentsOf: pinned)
+        let pinnedJSON = try #require(try JSONSerialization.jsonObject(with: pinnedData) as? [String: Any])
+        try SessionManager.editOutline(in: session, basedOn: plain.outline.createdAt) { outline in
+            outline.setDone(true, actionItem: 0, at: Date(timeIntervalSince1970: 1_800_000_000))
+            outline.add(.actionItem, .init(text: "Book the support rota meeting", owner: "Maya Stone"))
+            return true
+        }
+        let written = try Data(contentsOf: session.appendingPathComponent(SessionOutline.fileName))
+        let json = try #require(try JSONSerialization.jsonObject(with: written) as? [String: Any])
+        #expect(Set(json.keys) == Set(pinnedJSON.keys), "the same top-level keys as the pinned file")
+        #expect(json["version"] as? Int == 1)
+        let items = try #require(json["action_items"] as? [[String: Any]])
+        let pinnedItems = try #require(pinnedJSON["action_items"] as? [[String: Any]])
+        #expect(Set(items[0].keys) == Set(pinnedItems[0].keys))
+        #expect(Set(items[2].keys) == Set(pinnedItems[2].keys))
     }
 
     @Test("History lists both pinned sessions")

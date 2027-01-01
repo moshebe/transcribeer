@@ -13,6 +13,7 @@ enum SummaryContext {
         var title: String = ""
         var participants: [SessionParticipant] = []
         var notes: String = ""
+        var calendar: EventContext?
     }
 
     static func meeting(in session: URL) -> Meeting {
@@ -21,6 +22,7 @@ enum SummaryContext {
             title: meta["name"] as? String ?? "",
             participants: SessionManager.participants(session),
             notes: meta["notes"] as? String ?? "",
+            calendar: calendar(in: meta),
         )
     }
 
@@ -43,6 +45,10 @@ enum SummaryContext {
                 \(lines.joined(separator: "\n"))
                 """
             )
+        }
+
+        if let calendar = meeting.calendar, let section = calendarSection(calendar) {
+            sections.append(section)
         }
 
         let notes = meeting.notes.trimmingCharacters(in: .whitespacesAndNewlines)

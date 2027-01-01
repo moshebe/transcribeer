@@ -35,7 +35,7 @@ enum SubscriptionCLIRunner {
 
     /// `executable` is a parameter so a test can run a stand-in program.
     /// The tool is stopped when it prints nothing for `idleTimeout` seconds
-    /// (by default the time for that tool).
+    /// (by default the time for that tool), as measured by `now`.
     static func stream(
         _ tool: SubscriptionCLI,
         executable: URL,
@@ -43,6 +43,7 @@ enum SubscriptionCLIRunner {
         userMessage: String,
         model: String,
         idleTimeout: TimeInterval? = nil,
+        now: @escaping @Sendable () -> TimeInterval = IdleWatchdog.uptime,
     ) throws -> AsyncThrowingStream<SummarizationStreamEvent, Error> {
         let message = tool.standardInput(systemPrompt: systemPrompt, userMessage: userMessage)
         let arguments: [String]
@@ -72,7 +73,13 @@ enum SubscriptionCLIRunner {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    try await pump(child, tool: tool, idleTimeout: idleTimeout ?? tool.idleTimeout, into: continuation)
+                    try await pump(
+                        child,
+                        tool: tool,
+                        idleTimeout: idleTimeout ?? tool.idleTimeout,
+                        now: now,
+                        into: continuation
+                    )
                     continuation.finish()
                 } catch {
                     child.stop()
@@ -126,12 +133,13 @@ enum SubscriptionCLIRunner {
         _ child: ChildProcess,
         tool: SubscriptionCLI,
         idleTimeout: TimeInterval,
+        now: @escaping @Sendable () -> TimeInterval,
         into continuation: AsyncThrowingStream<SummarizationStreamEvent, Error>.Continuation
     ) async throws {
         var parser = SubscriptionCLIOutputParser(tool: tool)
         var outcome = Outcome()
         // Stopping the tool closes its output, which ends the loop below.
-        let watchdog = IdleWatchdog(timeout: idleTimeout) { child.stop() }
+        let watchdog = IdleWatchdog(timeout: idleTimeout, now: now) { child.stop() }
         defer { watchdog.stop() }
         for await line in child.lines {
             watchdog.touch()
@@ -169,8 +177,9 @@ enum SubscriptionCLIRunner {
 
     // MARK: - Status command
 
-    /// Longest time a status command may take.
-    static let captureTimeout: TimeInterval = 10
+    /// Longest time a status command may take. On a busy Mac a tool can need
+    /// more than 10 seconds to start, and a stopped check reads as "not signed in".
+    static let captureTimeout: TimeInterval = 30
 
     /// Run a short command (a status check) and return what it printed.
     /// Both are empty when the command cannot start.

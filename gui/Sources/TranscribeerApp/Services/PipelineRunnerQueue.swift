@@ -16,14 +16,25 @@ struct QueuedSession: Identifiable {
         case transcribe(languageOverride: String?, backendOverride: String?)
         /// Re-summarize from history or the nightly batch.
         case summarize(profile: String?, overrides: PipelineRunner.SummarizeOverrides)
+        /// Make `outline.json` for an older session from its transcript
+        /// (Settings → Summarization → Older meetings).
+        case outline
+        /// Label the speakers of the transcript again on this Mac ("Fix Speakers").
+        case fixSpeakers
+        /// Separation left from before a quit (`PendingSpeakerSeparation`),
+        /// then the planned summary when `summarize`.
+        case separateSpeakers(summarize: Bool)
 
-        enum Kind { case recording, transcribe, summarize }
+        enum Kind { case recording, transcribe, summarize, outline, fixSpeakers, separateSpeakers }
 
         var kind: Kind {
             switch self {
             case .recording: .recording
             case .transcribe: .transcribe
             case .summarize: .summarize
+            case .outline: .outline
+            case .fixSpeakers: .fixSpeakers
+            case .separateSpeakers: .separateSpeakers
             }
         }
 
@@ -41,6 +52,12 @@ struct QueuedSession: Identifiable {
     /// Prompt profile of a recording's summary, fixed when it was queued:
     /// the next recording may change the runner's value meanwhile.
     var promptProfile: String?
+    /// A `.summarize` job that resumes the planned summary of a job from
+    /// before a quit (`PendingSpeakerSeparation`).
+    var resumesPlannedSummary = false
+    /// An `.outline` job the user started with "Make a New Outline…" on an
+    /// outline they edited, after they confirmed: it may replace the edit.
+    var replacesEditedOutline = false
     /// Receives the result of history jobs. Called exactly once: when the job
     /// finishes, or with "Cancelled" when it is removed from the queue.
     var completion: ((PipelineRunner.CLIResult) -> Void)?
@@ -58,11 +75,7 @@ extension PipelineRunner {
     /// of job for the same session is already queued or running.
     @discardableResult
     func enqueueProcessing(_ item: QueuedSession) -> Bool {
-        let kind = item.job.duplicateKind
-        let duplicate = jobs.contains { other in
-            Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
-        }
-        guard !duplicate else {
+        guard duplicateJob(of: item) == nil else {
             logger.info("duplicate job ignored session=\(item.session.lastPathComponent, privacy: .public)")
             return false
         }
@@ -77,10 +90,34 @@ extension PipelineRunner {
     func runQueued(_ session: URL, config: AppConfig, job: QueuedSession.Job) async -> CLIResult {
         await withCheckedContinuation { cont in
             let item = QueuedSession(session: session, config: config, job: job) { cont.resume(returning: $0) }
-            if !enqueueProcessing(item) {
-                cont.resume(returning: CLIResult(ok: false, error: "Already queued"))
+            if let existing = duplicateJob(of: item) {
+                let error = Self.duplicateMessage(existing: existing.item.job.kind, requested: job.kind)
+                cont.resume(returning: CLIResult(ok: false, error: error))
+            } else {
+                enqueueProcessing(item)
             }
         }
+    }
+
+    /// The queued or running job that `item` would repeat, if any.
+    func duplicateJob(of item: QueuedSession) -> ProcessingJob? {
+        let kind = item.job.duplicateKind
+        return jobs.first { other in
+            // A summary job that only makes the outline now has its summary
+            // saved: a new request for the session waits for it, it does not
+            // repeat it.
+            guard other.stage != .outline || other.item.job.kind == .outline else { return false }
+            return Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
+        }
+    }
+
+    /// Why a request is refused. A re-transcribe is refused while the
+    /// recording job of its meeting runs, also after the transcript is done
+    /// and while the summary is written: that is not the same request.
+    static func duplicateMessage(existing: QueuedSession.Job.Kind, requested: QueuedSession.Job.Kind) -> String {
+        existing == requested
+            ? "Already queued"
+            : "This meeting is still being processed. Try again when it is done."
     }
 
     // MARK: - Reading the queue
@@ -141,6 +178,7 @@ extension PipelineRunner {
         guard !job.isStarted else { return }
         jobs.removeAll { $0 === job }
         appendSessionLog(job.session, "removed from the processing queue")
+        dropPlannedWork(of: job)
         job.item.completion?(CLIResult(ok: false, error: Self.cancelledError))
         requestSchedule()
     }
@@ -201,6 +239,7 @@ extension PipelineRunner {
         )
         for job in wanting {
             job.blockReason = decision.blocked[job.id]
+            job.showSpeakerWait()
         }
         for id in decision.granted {
             guard let job = jobs.first(where: { $0.id == id }) else { continue }
@@ -251,6 +290,12 @@ extension PipelineRunner {
             return await runTranscribeJob(job, languageOverride: languageOverride, backendOverride: backendOverride)
         case let .summarize(profile, overrides):
             return await runSummarizeJob(job, profile: profile, overrides: overrides)
+        case .outline:
+            return await runOutlineJob(job)
+        case .fixSpeakers:
+            return await runFixSpeakersJob(job)
+        case .separateSpeakers(let summarize):
+            return await runSeparateSpeakersJob(job, summarize: summarize)
         }
     }
 

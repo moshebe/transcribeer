@@ -3,7 +3,8 @@ import TranscribeerCore
 
 /// Stateless helpers that orchestrate cloud transcription for a session
 /// directory: per-source API calls, silence checks, and merging mic + sys
-/// streams using the same timing/labelling rules the local path uses.
+/// streams using the same timing/labelling rules the local path uses
+/// (`DualSourceTranscriber.labelAndMerge`).
 ///
 /// Lives outside `TranscriptionService` so the @MainActor-bound class body
 /// stays focused on UI-facing state and stays under the file/type length
@@ -16,10 +17,10 @@ enum CloudTranscriptionCoordinator {
         let timing: DualSourceTranscriber.TimingInfo
         let model: String
         let language: String
-        let selfLabel: String
-        let otherLabel: String
+        let speakers: DualSourceTranscriber.SpeakerOptions
         let onMicProgress: @Sendable (CloudProgressTracker.Snapshot) -> Void
         let onSysProgress: @Sendable (CloudProgressTracker.Snapshot) -> Void
+        var onSeparationStage: (@Sendable (DiarizationGate.Stage) -> Void)?
     }
 
     /// Transcribe both sources in parallel via the cloud API, drop silent
@@ -54,12 +55,14 @@ enum CloudTranscriptionCoordinator {
                 probeSeconds: 0
             )
         }
-        return DualSourceTranscriber.mergeAndTag(
+        // The pipeline separates the microphone voices after it saved the text.
+        return try await DualSourceTranscriber.labelAndMerge(
             micSegments: mic,
             sysSegments: sys,
+            micURL: cfg.micURL,
             timing: cfg.timing,
-            selfLabel: cfg.selfLabel,
-            otherLabel: cfg.otherLabel
+            options: cfg.speakers,
+            onSeparationStage: cfg.onSeparationStage
         )
     }
 
@@ -85,7 +88,8 @@ enum CloudTranscriptionCoordinator {
                 start: seg.start,
                 end: seg.end,
                 speaker: "Speaker",
-                text: seg.text
+                text: seg.text,
+                source: .mixed
             )
         }
     }

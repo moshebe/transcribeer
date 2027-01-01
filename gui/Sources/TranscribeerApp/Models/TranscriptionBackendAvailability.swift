@@ -28,6 +28,11 @@ struct TranscriptionBackendAvailability: Equatable, Sendable {
         available.contains(backend)
     }
 
+    /// `resolve()` off the main thread: it looks for tools and Keychain items.
+    static func resolveInBackground() async -> Self {
+        await Task.detached(priority: .utility) { resolve() }.value
+    }
+
     /// A subscription backend is available when its tool is installed; the
     /// sign-in is checked when a transcription starts.
     static func resolve(

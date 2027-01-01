@@ -118,6 +118,10 @@ struct NotesEditor: View {
         textView.font = .systemFont(ofSize: 13)
         textView.textContainerInset = NSSize(width: 16, height: 12)
         textView.drawsBackground = false
+        // Word order follows each paragraph; the side follows most letters,
+        // so Hebrew notes sit on the right, as in the summary.
+        textView.baseWritingDirection = .natural
+        textView.alignment = SummaryBlocks.isMostlyRightToLeft(text) ? .right : .left
     }
 }
 

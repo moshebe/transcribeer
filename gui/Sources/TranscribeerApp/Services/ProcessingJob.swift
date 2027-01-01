@@ -8,6 +8,12 @@ final class ProcessingJob: Identifiable {
     enum Stage: Equatable {
         case transcription
         case summary
+        /// An outline for an older session. Uses the summary's lane.
+        case outline
+        /// "Fix Speakers": speaker separation on this Mac.
+        case speakers
+        /// Speaker separation after a transcript was saved, on this Mac.
+        case separation
     }
 
     enum Phase: Equatable {
@@ -38,6 +44,14 @@ final class ProcessingJob: Identifiable {
     var isTranscribing = false
     /// True while the summary streams for this job.
     var isSummarizing = false
+    /// True while this job makes the outline and the description, after the
+    /// summary is saved, or makes an outline for an older meeting.
+    var isOutlining = false
+    /// True while this job labels the speakers again ("Fix Speakers"), or
+    /// separates them after the transcript was saved.
+    var isFixingSpeakers = false
+    /// Separation left after the transcript of this job was saved.
+    var pendingSeparation: PendingSpeakerSeparation?
     /// Why a waiting job does not start yet; `nil` while it runs.
     var blockReason: LaneScheduler.BlockReason?
 
@@ -49,7 +63,13 @@ final class ProcessingJob: Identifiable {
     init(item: QueuedSession, order: Int) {
         self.item = item
         self.order = order
-        stage = item.job.kind == .summarize ? .summary : .transcription
+        stage = switch item.job.kind {
+        case .summarize: .summary
+        case .outline: .outline
+        case .fixSpeakers: .speakers
+        case .separateSpeakers: .separation
+        case .recording, .transcribe: .transcription
+        }
     }
 
     var isStarted: Bool { phase != .waiting }
@@ -58,8 +78,24 @@ final class ProcessingJob: Identifiable {
     var lane: ProcessingLane {
         switch stage {
         case .transcription: .transcription(transcriptionBackend)
-        case .summary: .summary(summaryBackend)
+        case .summary, .outline: .summary(summaryBackend)
+        case .speakers, .separation: .local
         }
+    }
+
+    /// A summary follows in this job.
+    var plansSummary: Bool {
+        switch item.job {
+        case let .recording(summarize), let .separateSpeakers(summarize): summarize
+        case .transcribe, .summarize, .outline, .fixSpeakers: false
+        }
+    }
+
+    /// While the speaker separation waits for its place, show why: the
+    /// recording, or other work on this Mac.
+    func showSpeakerWait() {
+        guard stage == .separation, phase != .running else { return }
+        transcription.speakerStage = blockReason == .recording ? .waitingForRecording : .waitingForTurn
     }
 
     var transcriptionBackend: TranscriptionBackend {
@@ -78,7 +114,10 @@ final class ProcessingJob: Identifiable {
 
     /// The pipeline phase this job shows when it is the only one running.
     var appState: AppState {
-        stage == .summary ? .summarizing : .transcribing
+        switch stage {
+        case .transcription, .speakers, .separation: .transcribing
+        case .summary, .outline: .summarizing
+        }
     }
 
     /// Give the job a place, or resume it when it waits for its next stage.
