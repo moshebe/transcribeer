@@ -144,7 +144,8 @@ extension PipelineRunner {
             .summarization,
             in: session,
             files: files,
-            meta: ["summarization_meta": usage.dict()],
+            // A new summary is not the user's edit.
+            meta: ["summarization_meta": usage.dict(), SessionManager.summaryEditedKey: nil],
         )
     }
 

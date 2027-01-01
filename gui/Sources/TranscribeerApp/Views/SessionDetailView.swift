@@ -26,6 +26,12 @@ struct SessionDetailView: View {
     /// Swap the current transcript or summary with its previous version.
     let onRestore: (PipelineStage) -> Void
     let onDismissFailure: () -> Void
+    /// Writes an edited summary to a session folder; returns an error text.
+    var onSaveSummary: SummaryEditState.Save = { _, _ in "Editing is not available here." }
+    /// The user ended an edit of the summary; `true` when the file changed.
+    var onFinishSummaryEdit: (URL, Bool) -> Void = { _, _ in }
+    /// The session folder whose summary is open in the editor, or `nil`.
+    var onSummaryEditing: (URL?) -> Void = { _ in }
 
     /// Everything the detail view wants to override for a single regenerate:
     /// prompt profile, model, and one-shot "focus on X" instructions. A nil
@@ -63,6 +69,8 @@ struct SessionDetailView: View {
     @State private var summaryStartedAt: Date?
     @State private var summaryOptionsOpen = false
     @State private var showSummarySource = false
+    /// The open edit of the summary. Internal for `SessionDetailView+SummaryEdit`.
+    @State var summaryEdit = SummaryEditState()
     /// Shared audio player VM. Owned here so the transcript rows can seek
     /// the same player instance the `AudioPlayerView` drives.
     @State private var playerVM = AudioPlayerVM()
@@ -96,6 +104,7 @@ struct SessionDetailView: View {
                 failureBanner
                 tabBar
                 if showsSummaryOptions { summaryOptions }
+                if activeTab == .summary, summaryEdit.isEditing { summaryFormatBar }
             }
             .padding(.top, 20)
             .padding(.bottom, 14)
@@ -133,6 +142,8 @@ struct SessionDetailView: View {
         .overlay(alignment: .topTrailing) { findBar }
         .onChange(of: findQuery) { _, _ in findIndex = 0 }
         .onChange(of: activeTab) { _, _ in findIndex = 0 }
+        .onChange(of: activeTab) { _, tab in if tab != .summary { finishSummaryEdit() } }
+        .onDisappear { finishSummaryEdit() }
         .confirmationDialog(
             SessionDeletionFilter.confirmTitle(names: [detail.name.isEmpty ? session.name : detail.name]),
             isPresented: $showDeleteConfirm,
@@ -162,6 +173,9 @@ struct SessionDetailView: View {
             // field makes.
             nameSaveTask?.cancel()
             nameSaveTask = nil
+            // The edit keeps its own session folder, so this saves to the
+            // session the user edited, not the one now open.
+            finishSummaryEdit()
             syncFields()
         }
         // Work around the state-sync race where this view is rendered with a
@@ -189,6 +203,8 @@ struct SessionDetailView: View {
         }
         .onChange(of: isSummarizingThisSession) { _, isActive in
             summaryStartedAt = isActive ? (summaryStartedAt ?? Date()) : nil
+            // A summary that is being written cannot be edited.
+            if isActive { finishSummaryEdit() }
         }
     }
 
@@ -274,7 +290,10 @@ struct SessionDetailView: View {
     @ViewBuilder
     private var contextualAction: some View {
         switch activeTab {
+        case .summary where summaryEdit.isEditing:
+            summaryDoneButton
         case .summary:
+            summaryEditButton
             restoreButton(.summarization, busy: isSummarizingThisSession)
             if !summaryText.isEmpty {
                 Toggle(
@@ -355,7 +374,12 @@ struct SessionDetailView: View {
 
     @ViewBuilder
     private var summaryView: some View {
-        if summaryText.isEmpty {
+        if summaryEdit.isEditing {
+            summaryEditor(
+                searchQuery: findVisible ? findQuery : "",
+                activeOccurrence: findVisible ? clampedIndex(matchCount) : nil,
+            )
+        } else if summaryText.isEmpty {
             summaryMessage
         } else {
             SummaryMarkdownView(
@@ -363,16 +387,24 @@ struct SessionDetailView: View {
                 showSource: showSummarySource,
                 searchQuery: findVisible ? findQuery : "",
                 activeOccurrence: findVisible ? clampedIndex(matchCount) : nil,
+                onEdit: canEditSummary ? { startSummaryEdit(at: $0) } : nil,
             )
         }
     }
 
-    private var isSummarizingThisSession: Bool {
+    /// Closes the summary options and the source view, for the editor.
+    func closeSummaryPanels() {
+        summaryOptionsOpen = false
+        showSummarySource = false
+    }
+
+    var isSummarizingThisSession: Bool {
         runner.isSummarizing(session.path)
     }
 
     private var showsSummaryOptions: Bool {
         activeTab == .summary && summaryOptionsOpen && detail.canSummarize && !isSummarizingThisSession
+            && !summaryEdit.isEditing
     }
 
     private var summaryOptions: some View {
@@ -641,7 +673,8 @@ private extension SessionDetailView {
         guard findVisible, !findQuery.isEmpty else { return 0 }
         switch activeTab {
         case .transcript: return transcriptMatchLocations(in: transcriptLines).count
-        case .summary: return TextMatcher.count(of: findQuery, in: summaryText)
+        case .summary:
+            return TextMatcher.count(of: findQuery, in: summaryEdit.isEditing ? summaryEdit.text : summaryText)
         case .notes: return TextMatcher.count(of: findQuery, in: notes)
         }
     }

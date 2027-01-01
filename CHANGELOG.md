@@ -16,6 +16,8 @@ New:
 - The menu bar, the toolbar and the Dock menu show one line while several meetings process, for example "Processing 3 meetings".
 - A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
 - A subscription tool that prints nothing for 5 minutes (Codex: 15) is stopped, and the summary fails with an error that says so.
+- Edit the summary on its page: click Edit or double-click the text. A small format bar and shortcuts (⌘B, ⌘I, ⌘K, ⇧⌘7 bullets, ⇧⌘9 numbers, ⇧⌘L checklist) change the style, Return goes on with a list, and a click on a task box checks it. Changes are saved as you type, and Undo takes them back. Each paragraph keeps its own direction while you type in Hebrew or English. The file stays Markdown: text you do not touch stays the same, tables stay as they are, and no direction marks go into the file.
+- "Summarize Again…" on an edited summary asks first. Your edit becomes the previous version, so Restore Previous brings it back. `meta.json` records the edit time as `summary_edited_at`.
 
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.

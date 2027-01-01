@@ -66,6 +66,9 @@ struct SessionDetail {
     var lastFailure: SessionFailure?
     /// Stages with a previous result the user can restore.
     var restorableStages: Set<PipelineStage> = []
+    /// When the user last edited the summary by hand; `nil` for a summary as
+    /// the AI wrote it.
+    var summaryEditedAt: Date?
 }
 
 // MARK: - Session Manager
@@ -173,6 +176,7 @@ enum SessionManager {
                 .flatMap(PipelineUsage.init(dict:)),
             lastFailure: failure(in: meta),
             restorableStages: Set(PipelineStage.allCases.filter { hasPrevious($0, in: dir) }),
+            summaryEditedAt: summaryEditedAt(in: meta),
         )
     }
 

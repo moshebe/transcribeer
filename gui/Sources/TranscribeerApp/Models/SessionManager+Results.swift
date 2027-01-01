@@ -30,7 +30,7 @@ enum PipelineStage: String, CaseIterable, Sendable {
     var metaKeys: [String] {
         switch self {
         case .transcription: ["language", "detected_language", "transcription_meta"]
-        case .summarization: ["summarization_meta"]
+        case .summarization: ["summarization_meta", SessionManager.summaryEditedKey]
         }
     }
 }
