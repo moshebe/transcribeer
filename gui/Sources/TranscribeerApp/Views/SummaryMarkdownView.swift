@@ -50,12 +50,22 @@ struct SummaryMarkdownView: View {
 
     /// `MarkdownUI` does not pass the layout direction to all its nested views,
     /// so it is set on the `Markdown` view itself. The Hebrew locale keeps list
-    /// numbers and alignment in line with it.
+    /// numbers and alignment in line with it. The layout direction sets only
+    /// the side; the marks set the word order of each paragraph.
     private func blockView(_ block: SummaryBlocks.Block) -> some View {
-        Markdown(block.text)
+        Markdown(ParagraphDirectionMarks.marked(block.text, direction: block.direction))
             .markdownTextStyle(\.text) { FontSize(PageStyle.textSize) }
             .markdownBlockStyle(\.paragraph) { configuration in
                 configuration.label.lineSpacing(PageStyle.lineSpacing)
+            }
+            // More space between list items than between the lines of one item.
+            .markdownBlockStyle(\.listItem) { configuration in
+                configuration.label.markdownMargin(top: .em(0.6))
+            }
+            .markdownBlockStyle(\.numberedListMarker) { configuration in
+                Text(ParagraphDirectionMarks.listNumber(configuration.itemNumber, direction: block.direction))
+                    .monospacedDigit()
+                    .relativeFrame(minWidth: .em(1.5), alignment: .trailing)
             }
             .markdownBlockStyle(\.heading1) { heading($0, size: 20) }
             .markdownBlockStyle(\.heading2) { heading($0, size: 17) }
