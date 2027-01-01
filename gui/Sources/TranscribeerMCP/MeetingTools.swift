@@ -49,6 +49,7 @@ struct MeetingTools {
             case Name.list: return .success(try listMeetings(args))
             case Name.get: return .success(try getMeeting(args))
             case Name.search: return .success(try searchMeetings(args))
+            case Name.actionItems: return .success(try listActionItems(args))
             default: return nil
             }
         } catch {
@@ -66,15 +67,22 @@ struct MeetingTools {
         let limit = try args.int("limit", default: Limits.listDefault, in: 1...Limits.listMax)
         let cursor = try Cursor(args.string("cursor"))
 
+        var outlines: [String: SessionOutline.Loaded] = [:]
         let matches = store.list().filter { record in
-            range.contains(record.start)
-                && filter.matches(record)
-                && (query.map { record.title.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-                    ?? true)
+            guard range.contains(record.start), filter.matches(record) else { return false }
+            let outline = store.outline(of: record)
+            outlines[record.id] = outline
+            guard let query else { return true }
+            return Self.contains(record.title, query)
+                || (outline?.outline.topics.contains { Self.contains($0.title, query) } ?? false)
+                || (outline?.outline.keywords.contains { Self.contains($0, query) } ?? false)
         }
         let remaining = cursor.map { cursor in matches.filter(cursor.isBefore) } ?? matches
         let page = remaining.prefix(limit)
-        var result: JSONRPC.Object = ["meetings": page.map(summary), "total": matches.count]
+        var result: JSONRPC.Object = [
+            "meetings": page.map { summary($0, outline: outlines[$0.id]) },
+            "total": matches.count,
+        ]
         if remaining.count > page.count, let last = page.last {
             result["nextCursor"] = Cursor(record: last).text
         }
@@ -137,8 +145,10 @@ struct MeetingTools {
             )
         }
         let record = try store.session(id: id)
+        let outline = store.outline(of: record)
 
-        var result = summary(record)
+        var result = summary(record, outline: outline)
+        result["outline"] = outline.map(outlineObject) ?? NSNull()
         result["language"] = record.language
         result["notes"] = record.notes
         result["summary"] = store.summary(of: record) ?? NSNull()
@@ -229,6 +239,46 @@ struct MeetingTools {
     private static func nonBlank(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    // MARK: - list_action_items
+
+    /// Action items from the outlines of the matching meetings: newest
+    /// meeting first, then in time order. `owner` matches part of the owner
+    /// name, without case and accents.
+    private func listActionItems(_ args: ToolArguments) throws -> JSONRPC.Object {
+        try args.allowOnly(["from", "to", "owner", "people", "tags", "limit"])
+        let range = try args.dateRange(in: timeZone)
+        let owner = try args.string("owner")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filter = try MeetingFilter(args)
+        let limit = try args.int("limit", default: Limits.actionItemsDefault, in: 1...Limits.actionItemsMax)
+
+        var items: [JSONRPC.Object] = []
+        var total = 0
+        var withoutOutline = 0
+        for record in store.list() where range.contains(record.start) && filter.matches(record) {
+            guard let loaded = store.outline(of: record) else {
+                withoutOutline += 1
+                continue
+            }
+            for item in loaded.outline.actionItems.sorted(by: { $0.startSeconds < $1.startSeconds }) {
+                if let owner, !owner.isEmpty, !(item.owner.map { Self.contains($0, owner) } ?? false) { continue }
+                total += 1
+                guard items.count < limit else { continue }
+                var entry = Self.actionItem(item)
+                entry["meeting_id"] = record.id
+                entry["meeting_title"] = record.title
+                entry["meeting_start"] = timestamp(record.start)
+                if loaded.isStale { entry["stale"] = true }
+                items.append(entry)
+            }
+        }
+        return [
+            "action_items": items,
+            "total": total,
+            "truncated": total > items.count,
+            "meetings_without_outline": withoutOutline,
+        ]
     }
 
     // MARK: - search_meetings
@@ -347,8 +397,9 @@ struct MeetingTools {
 
     // MARK: - Shared
 
-    /// The fields `list_meetings` returns for one meeting.
-    private func summary(_ record: SessionRecord) -> JSONRPC.Object {
+    /// The fields `list_meetings` returns for one meeting. `outline` is
+    /// `fresh`, `stale` or `missing`; `topics` are the outline's titles.
+    private func summary(_ record: SessionRecord, outline: SessionOutline.Loaded?) -> JSONRPC.Object {
         var item: JSONRPC.Object = [
             "id": record.id,
             "title": record.title,
@@ -362,7 +413,51 @@ struct MeetingTools {
         item["end"] = record.end.map(timestamp)
         item["duration_seconds"] = store.durationSeconds(of: record).flatMap(Self.wholeSeconds)
         item["description"] = record.description
+        item["outline"] = (outline?.status ?? .missing).rawValue
+        if let outline { item["topics"] = outline.outline.topics.map(\.title) }
         return item
+    }
+
+    /// `outline` of `get_meeting`: topics, decisions and action items with
+    /// their times, and keywords. `stale: true` when the transcript changed
+    /// after the outline was made. Tag suggestions are for the user and
+    /// stay in the app.
+    private func outlineObject(_ loaded: SessionOutline.Loaded) -> JSONRPC.Object {
+        let outline = loaded.outline
+        var item: JSONRPC.Object = [
+            "topics": outline.topics.map { topic in
+                var entry = Self.timed(["title": topic.title], topic.startSeconds)
+                entry["end_seconds"] = topic.endSeconds
+                entry["summary"] = topic.summary
+                return entry
+            },
+            "decisions": outline.decisions.map { Self.timed(["text": $0.text], $0.startSeconds) },
+            "action_items": outline.actionItems.map(Self.actionItem),
+            "keywords": outline.keywords,
+            "created_at": timestamp(outline.createdAt),
+        ]
+        if loaded.isStale { item["stale"] = true }
+        return item
+    }
+
+    static func actionItem(_ item: SessionOutline.ActionItem) -> JSONRPC.Object {
+        var entry = timed(["text": item.text], item.startSeconds)
+        entry["owner"] = item.owner
+        entry["due"] = item.due
+        return entry
+    }
+
+    /// Adds `start_seconds` and its `MM:SS` form.
+    private static func timed(_ item: JSONRPC.Object, _ seconds: Int) -> JSONRPC.Object {
+        var entry = item
+        entry["start_seconds"] = seconds
+        entry["timestamp"] = TranscriptParser.formatTimestamp(Double(seconds))
+        return entry
+    }
+
+    /// `text` contains `query`, without case and accents.
+    static func contains(_ text: String, _ query: String) -> Bool {
+        text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
     }
 
     /// `people` of a meeting: name, `from` (`seen`, `invited`, `added`) and

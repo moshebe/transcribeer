@@ -147,6 +147,24 @@ public struct SessionStore: Sendable {
         readText(SessionFiles.summaryFile, in: record.folder)
     }
 
+    /// The outline of `record` and whether it matches the transcript, or
+    /// `nil` when there is no readable `outline.json` (missing, too large,
+    /// damaged, or a newer version).
+    public func outline(of record: SessionRecord) -> SessionOutline.Loaded? {
+        guard let file = fileInside(SessionOutline.fileName, record.folder, maxBytes: Self.maxFileBytes),
+              let data = try? Data(contentsOf: file),
+              let outline = SessionOutline(data: data)
+        else { return nil }
+        let transcript = fileInside(SessionFiles.transcriptFile, record.folder, maxBytes: Self.maxFileBytes)
+            .flatMap { try? Data(contentsOf: $0) }
+        return SessionOutline.Loaded(outline: outline, status: outline.status(transcript: transcript))
+    }
+
+    /// `fresh`, `stale` or `missing` for `record`.
+    public func outlineStatus(of record: SessionRecord) -> SessionOutline.Status {
+        outline(of: record)?.status ?? .missing
+    }
+
     /// Length of the recording in seconds: the audio file, else the
     /// recording window, else the audio length the transcriber saw.
     /// Every value is checked with `SessionFiles.validSeconds`, so a damaged

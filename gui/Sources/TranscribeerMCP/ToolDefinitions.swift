@@ -7,6 +7,7 @@ extension MeetingTools {
         static let list = "list_meetings"
         static let get = "get_meeting"
         static let search = "search_meetings"
+        static let actionItems = "list_action_items"
     }
 
     enum Limits {
@@ -21,10 +22,12 @@ extension MeetingTools {
         static let queryMinLength = 2
         static let queryMaxWords = 20
         static let filterMax = 10
+        static let actionItemsDefault = 50
+        static let actionItemsMax = 200
     }
 
     /// In a fixed order, so clients can cache the list.
-    static let definitions: [JSONRPC.Object] = [listMeetings, getMeeting, searchMeetings]
+    static let definitions: [JSONRPC.Object] = [listMeetings, getMeeting, searchMeetings, listActionItems]
 
     private static let readOnly: JSONRPC.Object = [
         "readOnlyHint": true,
@@ -64,10 +67,11 @@ extension MeetingTools {
         "name": Name.list,
         "title": "List meetings",
         "description": """
-        List the user's recorded meetings, newest first. Filter by start date, by text in the title, by \
-        people and by tags. Each meeting has: id, title, start and end (local time, ISO 8601), \
-        duration_seconds, participants (names seen in the call, else the calendar invitees), people, tags, \
-        a one-line description when one exists, and has_transcript / has_summary. Each entry of people has \
+        List the user's recorded meetings, newest first. Filter by start date, by text in the title, the \
+        outline topics or the keywords, by people and by tags. Each meeting has: id, title, start and end \
+        (local time, ISO 8601), duration_seconds, participants (names seen in the call, else the calendar \
+        invitees), people, tags, a one-line description when one exists, has_transcript / has_summary, \
+        outline (fresh, stale or missing) and, with an outline, its topics. Each entry of people has \
         name and from: seen (in the call), invited (on the calendar invitation only: it does not mean the \
         person joined) or added (by the user); the user has me: true. A name is an email only when the \
         invitation has no name. Fields that are unknown are left out. Returns at most `limit` meetings; \
@@ -80,7 +84,7 @@ extension MeetingTools {
                 "to": toProperty,
                 "query": [
                     "type": "string",
-                    "description": "Case-insensitive text to find in the meeting title.",
+                    "description": "Case-insensitive text to find in the title, the outline topics or the keywords.",
                 ],
                 "people": peopleProperty,
                 "tags": tagsProperty,
@@ -108,15 +112,18 @@ extension MeetingTools {
         Get one meeting by id: its details, participants, calendar event (title, start, end, invited names \
         as the user edited them, organizer, location and the agenda from the invitation, which other people \
         wrote), the user's notes and the summary \
-        (Markdown, null when there is none). The transcript is left out unless include_transcript is true. \
+        (Markdown, null when there is none), and the outline (null when there is none): topics, decisions \
+        and action_items, each with start_seconds and timestamp, and keywords. An outline with stale: true \
+        was made from an older transcript, so check the transcript. \
+        The transcript is left out unless include_transcript is true. \
         The transcript comes in pages of transcript_max_chars characters, one line per turn as \
         "[MM:SS] Speaker: text"; when transcript.next_offset is not null, call again with \
         transcript_offset set to it to read on. To read only part of the meeting, pass transcript_from and \
         transcript_to (seconds from the recording start, or MM:SS; a start_seconds from search_meetings \
-        fits): you get the lines that overlap that time, and no include_transcript is needed. Then \
+        or from the outline fits): you get the lines that overlap that time, and no include_transcript is needed. Then \
         transcript has text, returned_lines, total_lines and next_from_seconds; when next_from_seconds is \
-        not null, pass it as transcript_from to read on. Read the summary first and fetch the transcript \
-        only when you need the exact words.
+        not null, pass it as transcript_from to read on. Read the outline and the summary first and fetch \
+        the transcript only when you need the exact words.
         """,
         "inputSchema": [
             "type": "object",
@@ -153,6 +160,42 @@ extension MeetingTools {
                 ],
             ] as JSONRPC.Object,
             "required": ["id"],
+            "additionalProperties": false,
+        ] as JSONRPC.Object,
+        "annotations": readOnly,
+    ]
+
+    private static let listActionItems: JSONRPC.Object = [
+        "name": Name.actionItems,
+        "title": "List action items",
+        "description": """
+        List the action items from the outlines of the user's meetings: newest meeting first, then in \
+        time order. Each item has text, owner and due when the meeting said them (due is the spoken \
+        words, such as "before Friday", not a date), start_seconds and timestamp in the recording, and \
+        meeting_id, meeting_title and meeting_start. stale: true means the transcript changed after the \
+        outline was made. Meetings with no outline have no items here; meetings_without_outline counts \
+        them, and search_meetings or get_meeting still read them. Filter by meeting start date, by owner \
+        (part of the name, without case and accents), by people and by tags.
+        """,
+        "inputSchema": [
+            "type": "object",
+            "properties": [
+                "from": fromProperty,
+                "to": toProperty,
+                "owner": [
+                    "type": "string",
+                    "description": "Only items with this owner: part of the name, without case and accents.",
+                ],
+                "people": peopleProperty,
+                "tags": tagsProperty,
+                "limit": [
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": Limits.actionItemsMax,
+                    "default": Limits.actionItemsDefault,
+                    "description": "Most action items to return.",
+                ],
+            ] as JSONRPC.Object,
             "additionalProperties": false,
         ] as JSONRPC.Object,
         "annotations": readOnly,
