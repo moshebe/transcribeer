@@ -100,9 +100,9 @@ extension PipelineRunner {
             let detail = error.localizedDescription
             historyLogger.error(
                 """
-                re-transcribe failed: \(detail, privacy: .public) \
+                re-transcribe failed: \(detail, privacy: .private) \
                 type=\(String(reflecting: type(of: error)), privacy: .public) \
-                raw=\(String(reflecting: error), privacy: .public)
+                raw=\(String(reflecting: error), privacy: .private)
                 """
             )
             appendSessionLog(session, "re-transcribe failed: \(detail)")
@@ -210,7 +210,7 @@ extension PipelineRunner {
             historyLogger.info("re-summarize cancelled")
             appendSessionLog(session, "re-summarize cancelled")
         } else if !result.ok {
-            historyLogger.error("re-summarize failed: \(result.error, privacy: .public)")
+            historyLogger.error("re-summarize failed: \(result.error, privacy: .private)")
             appendSessionLog(session, "re-summarize failed: \(result.error)")
             recordJobFailure(result, stage: .summarization, session: session)
         }

@@ -58,6 +58,22 @@ struct DiskSpacePolicyTests {
         #expect(free > 0)
     }
 
+    @Test("A false 0 from the important-usage value does not stop a recording", arguments: [
+        (Int64?(0), Int?(80_000_000_000), Int64?(80_000_000_000)),
+        (Int64?(0), Int?(0), Int64?(0)),
+        (Int64?(0), Int?.none, Int64?.none),
+        (Int64?.none, Int?(5_000_000_000), Int64?(5_000_000_000)),
+        (Int64?.none, Int?.none, Int64?.none),
+        (Int64?(90_000_000_000), Int?(80_000_000_000), Int64?(90_000_000_000)),
+    ])
+    func reconcileFalseZero(important: Int64?, plain: Int?, expected: Int64?) {
+        let free = DiskSpacePolicy.reconcile(important: important, plain: plain)
+        #expect(free == expected)
+        if let plain, plain > 0 {
+            #expect(DiskSpacePolicy.decide(freeBytes: free) != .stop)
+        }
+    }
+
     static let bodyCases: [(Int, String)] = [
         (0, "Low disk space: less than a minute of recording left."),
         (1, "Low disk space: about 1 minute of recording left."),

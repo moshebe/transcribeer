@@ -76,18 +76,18 @@ enum ZoomTitleReader {
                 let winTitle = copyString(window, attribute: kAXTitleAttribute as CFString) ?? ""
                 if let fromButton = titleFromInfoButton(in: window) {
                     logger.info(
-                        "title via info-button in window[\(index, privacy: .public)]='\(winTitle, privacy: .public)' → '\(fromButton, privacy: .public)'",
+                        "title via info-button in window[\(index, privacy: .public)]='\(winTitle, privacy: .private)' → '\(fromButton, privacy: .private)'",
                     )
                     return fromButton
                 }
                 if let cleaned = cleanTitle(winTitle) {
                     logger.info(
-                        "title via window-title fallback window[\(index, privacy: .public)]='\(winTitle, privacy: .public)' → '\(cleaned, privacy: .public)'",
+                        "title via window-title fallback window[\(index, privacy: .public)]='\(winTitle, privacy: .private)' → '\(cleaned, privacy: .private)'",
                     )
                     return cleaned
                 }
                 logger.debug(
-                    "no title in window[\(index, privacy: .public)]='\(winTitle, privacy: .public)'",
+                    "no title in window[\(index, privacy: .public)]='\(winTitle, privacy: .private)'",
                 )
             }
         }
@@ -120,7 +120,7 @@ enum ZoomTitleReader {
                    meetingInfoButtonIdentifiers.contains(identifier) {
                     sawKnownIdentifier = true
                     logger.debug(
-                        "info-button found id=\(identifier, privacy: .public) t='\(title ?? "", privacy: .public)' d='\(description ?? "", privacy: .public)'",
+                        "info-button found id=\(identifier, privacy: .public) t='\(title ?? "", privacy: .private)' d='\(description ?? "", privacy: .private)'",
                     )
                 }
                 if let accepted = extractInfoButtonTopic(

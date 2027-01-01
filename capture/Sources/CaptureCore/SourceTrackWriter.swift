@@ -20,6 +20,10 @@ private let logger = Logger(subsystem: "com.transcribeer", category: "SourceTrac
 /// device clock drift are left to `AudioMixer`.
 final class SourceTrackWriter {
     private let url: URL
+    private let health: WriteHealthMonitor?
+    /// Name this writer reports under in `health`.
+    private let source: String
+    private let makeConverter: (AVAudioFormat, AVAudioFormat) -> AVAudioConverter?
     private var file: AVAudioFile?
     private var converter: AVAudioConverter?
 
@@ -43,8 +47,19 @@ final class SourceTrackWriter {
     /// is capped so a bad clock reading can't write hours of silence.
     static let maxPaddingSeconds: Double = 30
 
-    init(url: URL) {
+    /// `makeConverter` is a seam for tests.
+    init(
+        url: URL,
+        health: WriteHealthMonitor? = nil,
+        source: String? = nil,
+        makeConverter: @escaping (AVAudioFormat, AVAudioFormat) -> AVAudioConverter? = { from, to in
+            AVAudioConverter(from: from, to: to)
+        }
+    ) {
         self.url = url
+        self.health = health
+        self.source = source ?? url.lastPathComponent
+        self.makeConverter = makeConverter
     }
 
     /// Append `buffer`, received at `date` from capture `generation`.
@@ -56,7 +71,15 @@ final class SourceTrackWriter {
         if file == nil {
             open(format: mono.format, at: date)
         }
-        guard let file, let output = convertToFileFormat(mono) else { return }
+        // An open failure was already reported.
+        guard let file else { return }
+        guard let output = convertToFileFormat(mono) else {
+            health?.recordConversionFailure(
+                "cannot convert \(mono.format.sampleRate) Hz to \(file.processingFormat.sampleRate) Hz",
+                source: source
+            )
+            return
+        }
 
         if let lastGeneration, lastGeneration != generation {
             padGap(before: output, arrivingAt: date, file: file)
@@ -67,10 +90,12 @@ final class SourceTrackWriter {
             try file.write(from: output)
             framesWritten += Int64(output.frameLength)
             lastWriteDate = date
+            health?.recordSuccess(source: source)
         } catch {
             logger.error(
                 "write failed file=\(self.url.lastPathComponent, privacy: .public): \(error.localizedDescription)"
             )
+            reportFailure("write failed", error)
         }
     }
 
@@ -101,6 +126,7 @@ final class SourceTrackWriter {
             logger.error(
                 "open failed file=\(self.url.lastPathComponent, privacy: .public): \(error.localizedDescription)"
             )
+            reportFailure("open failed", error)
         }
     }
 
@@ -133,7 +159,15 @@ final class SourceTrackWriter {
             )
         } catch {
             logger.error("pad failed: \(error.localizedDescription)")
+            reportFailure("pad failed", error)
         }
+    }
+
+    private func reportFailure(_ what: String, _ error: Error) {
+        health?.recordFailure(
+            "\(what) file=\(url.lastPathComponent): \(error.localizedDescription)",
+            source: source
+        )
     }
 
     private func convertToFileFormat(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
@@ -142,7 +176,7 @@ final class SourceTrackWriter {
         if buffer.format == target { return buffer }
 
         if converter?.inputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: target)
+            converter = makeConverter(buffer.format, target)
             logger.info(
                 """
                 format change file=\(self.url.lastPathComponent, privacy: .public) \

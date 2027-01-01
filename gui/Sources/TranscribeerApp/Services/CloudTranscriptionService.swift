@@ -250,7 +250,7 @@ enum CloudTranscriptionService {
                 chunk failed backend=\(ctx.backend.rawValue, privacy: .public) \
                 offset=\(chunk.startOffset, privacy: .public) \
                 model=\(ctx.model, privacy: .public) \
-                error=\(error.localizedDescription, privacy: .public)
+                error=\(error.localizedDescription, privacy: .private)
                 """
             )
             throw error
