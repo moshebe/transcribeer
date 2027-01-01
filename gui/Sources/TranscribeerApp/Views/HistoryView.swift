@@ -14,7 +14,9 @@ struct HistoryView: View {
     /// Sessions other parts of the app ask this window to select.
     let focus: HistoryFocus
 
-    @State private var sessions: [Session] = []
+    /// Sidebar rows (`HistoryRows`). `rows.revision` re-runs an open search
+    /// when files change and makes the sidebar lists again.
+    @State private var rows = HistoryRows()
     @State private var selectedSessionIDs: Set<String> = []
     @State private var detail: SessionDetail?
     @State private var searchText = ""
@@ -22,8 +24,6 @@ struct HistoryView: View {
     /// and show at once; these arrive after the debounce and the index scan.
     @State private var contentHits: [String: HistorySearchHit] = [:]
     @State private var contentHitsQuery = ""
-    /// Bumped by `refresh()` so an open search re-runs when files change.
-    @State private var sessionsRevision = 0
     @State private var searchService = HistorySearchService()
     @State private var profiles: [String] = ["default"]
     @State private var statusText = ""
@@ -49,7 +49,12 @@ struct HistoryView: View {
     @State private var filterExpanded = false
     @State private var tagRules = TagRulesStore.load()
     @State private var trashUndo = SessionTrashUndo()
+    /// Bumped when `contentHits` is set.
+    @State private var hitsRevision = 0
+    @State private var sidebarMemo = HistorySidebarMemo()
     @Environment(\.undoManager) private var undoManager
+
+    private var sessions: [Session] { rows.sessions }
 
     /// Single selection helper — `nil` when zero or multiple rows are selected.
     /// Used to decide whether to render the detail pane or a multi-select
@@ -121,7 +126,8 @@ struct HistoryView: View {
         // `loadDetail`, leaving the view showing the pre-run text until
         // the next user action. See tr-9d76.
         .onChange(of: runner.activeSessionPaths) { old, new in
-            if !old.subtracting(new).isEmpty { reloadOnPipelineFinish() }
+            let finished = old.subtracting(new)
+            if !finished.isEmpty { reloadOnPipelineFinish(finished) }
         }
         .onChange(of: selectedSessionIDs) { _, _ in
             reloadForSelectionChange()
@@ -133,6 +139,10 @@ struct HistoryView: View {
             NotificationCenter.default.publisher(for: PromptProfileManager.didChangeNotification)
         ) { _ in
             profiles = PromptProfileManager.listProfiles()
+        }
+        // A folder changed by hand (Finder, an editor) shows when the user comes back.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: TagRulesStore.didChangeNotification)) { _ in
             tagRules = TagRulesStore.load()
@@ -149,6 +159,8 @@ struct HistoryView: View {
             selectedSessionIDs = [path]
             return
         }
+        // Read this row now: the full read runs off the main thread.
+        reloadRows([URL(fileURLWithPath: path)])
         if refreshFirst { refresh() }
         guard let target = sessions.first(where: { $0.id == path }) else { return }
         // An active filter or search could hide the session. Clear each only then.
@@ -163,8 +175,9 @@ struct HistoryView: View {
     }
 
     /// Runs the on-disk reload when a session's run just finished.
-    private func reloadOnPipelineFinish() {
+    private func reloadOnPipelineFinish(_ finished: Set<String>) {
         // Also without a selection: the row shows a failure of any session.
+        reloadRows(finished.map { URL(fileURLWithPath: $0) })
         refresh()
         if let id = selectedSessionID { loadDetail(sessionID: id) }
     }
@@ -203,39 +216,9 @@ struct HistoryView: View {
             RecordToolbarButton(runner: runner, config: config) {
                 selectedSessionIDs = [QueueView.selectionTag]
             }
-            importButton
-            settingsButton
+            ImportAudioToolbarButton(action: importAudioFile)
+            SettingsToolbarButton()
         }
-    }
-
-    /// Tray-icon next to the primary action — lets users import an existing
-    /// audio file (Voice Memos export, Zoom recording, WhatsApp .m4a, anything
-    /// AVFoundation can decode) as a new session so they can transcribe it
-    /// without re-recording.
-    private var importButton: some View {
-        Button {
-            importAudioFile()
-        } label: {
-            Image(systemName: "square.and.arrow.down")
-        }
-        .help("Import audio file…")
-        .accessibilityLabel("Import audio file")
-        .keyboardShortcut("i", modifiers: .command)
-    }
-
-    /// Gear icon next to the primary action — opens the Settings scene. Gives
-    /// users a discoverable in-window entry point instead of relying on the
-    /// macOS App menu or ⌘, (which aren't obvious if the menu bar extras are
-    /// hidden behind the notch).
-    private var settingsButton: some View {
-        Button {
-            SettingsWindow.open(.lastPage, with: openWindow)
-        } label: {
-            Image(systemName: "gearshape")
-        }
-        .help("Settings (⌘,)")
-        .accessibilityLabel("Settings")
-        .keyboardShortcut(",", modifiers: .command)
     }
 
     // MARK: - Import
@@ -246,6 +229,8 @@ struct HistoryView: View {
     /// sidebar.
     private func importAudioFile() {
         guard let outcome = SessionImportPanel.run(sessionsDir: config.expandedSessionsDir) else { return }
+        // The first one at once, to select it; the full read adds the others.
+        if let first = outcome.firstImported { reloadRows([first]) }
         refresh()
         if let first = outcome.firstImported?.path {
             selectedSessionIDs = [first]
@@ -266,6 +251,7 @@ struct HistoryView: View {
             loadDetail(sessionID: id)
         }
         if let id = HistorySelection.afterStateChange(from: old, to: new, currentSession: runner.currentSession) {
+            reloadRows([URL(fileURLWithPath: id)])
             selectedSessionIDs = [id]
             loadDetail(sessionID: id)
         }
@@ -274,11 +260,12 @@ struct HistoryView: View {
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        let tagOptions = allTags
+        let lists = sidebarLists
+        let tagOptions = lists.allTags
         return List(selection: $selectedSessionIDs) {
             QueueSidebarRow(jobCount: runner.jobs.count)
                 .tag(QueueView.selectionTag)
-            ForEach(SessionGrouper.group(filteredSessions, now: Date()), id: \.title) { group in
+            ForEach(lists.groups, id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.sessions) { session in
                         SessionRow(
@@ -297,20 +284,19 @@ struct HistoryView: View {
                 filter: $filter,
                 isExpanded: $filterExpanded,
                 tagOptions: tagOptions,
-                peopleOptions: filter.peopleOptions(sessions, limit: Self.peopleShown),
-                morePeople: Array(filter.peopleOptions(sessions, limit: .max).dropFirst(Self.peopleShown))
-                    .filter { !filter.hasPerson($0) },
+                peopleOptions: lists.people,
+                morePeople: lists.morePeople,
             )
             .background(.bar)
         }
         .overlay {
-            if showsNoMatch {
+            if lists.showsNoMatch {
                 HistoryNoMatchView(query: searchText, filterIsActive: filter.isActive) { filter.clear() }
             }
         }
         .searchable(text: $searchText, placement: .sidebar, prompt: "Search title, notes, summary, transcript…")
         // `.task(id:)` cancels the previous search when the query changes.
-        .task(id: SearchTrigger(query: searchText, revision: sessionsRevision)) {
+        .task(id: SearchTrigger(query: searchText, revision: rows.revision)) {
             await runContentSearch()
         }
         .navigationTitle("Transcribeer")
@@ -325,7 +311,7 @@ struct HistoryView: View {
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         })
         .confirmationDialog(
-            deletionDialogTitle,
+            SessionDeletionFilter.confirmTitle(names: sessionsPendingDeletion.map(\.name)),
             isPresented: Binding(
                 get: { !sessionsPendingDeletion.isEmpty },
                 set: { if !$0 { sessionsPendingDeletion = [] } },
@@ -337,7 +323,7 @@ struct HistoryView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(deletionDialogMessage)
+            Text(SessionDeletionFilter.confirmMessage(count: sessionsPendingDeletion.count))
         }
     }
 
@@ -408,14 +394,6 @@ struct HistoryView: View {
         return count > 1 ? "Delete \(count) Sessions…" : "Delete…"
     }
 
-    private var deletionDialogTitle: String {
-        SessionDeletionFilter.confirmTitle(names: sessionsPendingDeletion.map(\.name))
-    }
-
-    private var deletionDialogMessage: String {
-        SessionDeletionFilter.confirmMessage(count: sessionsPendingDeletion.count)
-    }
-
     // MARK: - Detail
 
     @ViewBuilder
@@ -429,7 +407,7 @@ struct HistoryView: View {
                 onTryAgain: tryAgain,
                 onDismissFailure: { session in
                     SessionManager.clearFailure(session.path)
-                    refresh()
+                    reloadRows([session.path])
                 },
             )
         } else if let recording = recordingPageSession {
@@ -456,7 +434,7 @@ struct HistoryView: View {
                 statusText: $statusText,
                 onRename: { newName in
                     SessionManager.setName(session.path, newName)
-                    refresh()
+                    reloadRows([session.path])
                     // Keep `detail.name` in sync with what was just written to
                     // disk. Without this, `detail.name` stays at the pre-edit
                     // value for the entire editing session, causing
@@ -471,7 +449,7 @@ struct HistoryView: View {
                 onSaveNotes: { newNotes in
                     SessionManager.setNotes(session.path, newNotes)
                     // Re-run an open search so a stale notes snippet goes away.
-                    sessionsRevision += 1
+                    rows.touch()
                 },
                 onTranscribe: { request in
                     transcribe(session: session, request: request)
@@ -493,23 +471,23 @@ struct HistoryView: View {
                 },
                 onDismissFailure: {
                     SessionManager.clearFailure(session.path)
-                    refresh()
+                    reloadRows([session.path])
                     loadDetail(sessionID: session.id)
                 },
                 calendarHooks: SessionCalendarHooks(config: $config) {
-                    refresh()
+                    reloadRows([session.path])
                     if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
                 },
                 tagsRow: SessionTagsRow(
                     tags: detail.tags,
-                    allTags: allTags,
+                    allTags: sidebarLists.allTags,
                     onAdd: { addTag($0, to: [session]) },
                     onRemove: { removeTag($0, from: [session]) },
                 ),
                 onSetSpeakerNames: { names in
                     runner.setSpeakerNames(names, session: session.path, config: config)
                     // Search finds speaker names: re-run an open search.
-                    sessionsRevision += 1
+                    rows.touch()
                     if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
                 },
                 onFixSpeakers: { pendingSpeakerFix = .make(session, config: config) },
@@ -518,12 +496,12 @@ struct HistoryView: View {
             let selected = sessions.filter { selectedSessionIDs.contains($0.id) }
             MultiSelectionPanel(
                 count: selectedSessionIDs.count,
-                allTags: allTags,
+                allTags: sidebarLists.allTags,
                 tagLists: selected.map(\.tags),
                 onAdd: { addTag($0, to: selected) },
                 onRemove: { removeTag($0, from: selected) },
             )
-        } else if sessions.isEmpty {
+        } else if rows.loaded, sessions.isEmpty {
             ContentUnavailableView(
                 "No Sessions Yet",
                 systemImage: "mic",
@@ -546,46 +524,36 @@ struct HistoryView: View {
         HistorySelection.recordingPage(runner.state, session: runner.currentSession, selected: selectedSessionID)
     }
 
-    private var filteredSessions: [Session] {
-        let hits = activeContentHits
-        return sessions.filter { session in
-            filter.matches(session) && SessionSearch.matches(
-                name: session.name,
+    /// Filtered rows, groups, tags and people. Made again only when an input
+    /// changes, not on each redraw (`HistorySidebarMemo`).
+    private var sidebarLists: HistorySidebarLists {
+        sidebarMemo.lists(
+            for: .init(
+                sessionsRevision: rows.revision,
+                filter: filter,
                 query: searchText,
-                tags: session.tags,
-                hasContentHit: hits[session.id] != nil,
-            )
-        }
-    }
-
-    /// People shown in the filter before "More…".
-    private static let peopleShown = 12
-
-    /// Tags to offer: built-in and rule tags, then the tags in use.
-    private var allTags: [String] {
-        TagCatalog.allTags(sessions: sessions.map(\.tags), rules: tagRules)
-    }
-
-    /// The sidebar says "No meeting matches" when the search or the filter
-    /// lists no rows. A search waits for its content scan first.
-    private var showsNoMatch: Bool {
-        guard !sessions.isEmpty, filteredSessions.isEmpty else { return false }
-        if HistorySearchFolding.normalizedQuery(searchText) != nil { return contentHitsQuery == searchText }
-        return filter.isActive
+                searchedQuery: contentHitsQuery,
+                hitsRevision: hitsRevision,
+                rules: tagRules,
+                today: Calendar.current.startOfDay(for: Date()),
+            ),
+            sessions: sessions,
+            contentHits: activeContentHits,
+        )
     }
 
     private func addTag(_ tag: String, to targets: [Session]) {
         SessionManager.addTag(tag, to: targets.map(\.path))
-        refreshAfterTagChange()
+        refreshAfterTagChange(targets)
     }
 
     private func removeTag(_ tag: String, from targets: [Session]) {
         SessionManager.removeTag(tag, from: targets.map(\.path))
-        refreshAfterTagChange()
+        refreshAfterTagChange(targets)
     }
 
-    private func refreshAfterTagChange() {
-        refresh()
+    private func refreshAfterTagChange(_ targets: [Session]) {
+        reloadRows(targets.map(\.path))
         if let id = selectedSessionID { loadDetail(sessionID: id) }
     }
 
@@ -618,6 +586,7 @@ struct HistoryView: View {
         guard HistorySearchFolding.normalizedQuery(query) != nil else {
             contentHits = [:]
             contentHitsQuery = ""
+            hitsRevision += 1
             return
         }
         // Debounce: a newer keystroke cancels this task during the sleep.
@@ -627,6 +596,7 @@ struct HistoryView: View {
             let hits = try await searchService.search(query: query, in: targets)
             contentHits = hits
             contentHitsQuery = query
+            hitsRevision += 1
         } catch is CancellationError {
             return
         } catch {
@@ -634,15 +604,44 @@ struct HistoryView: View {
         }
     }
 
+    /// Read the whole list again, off the main thread. Rows of folders that
+    /// did not change come from `SessionListCache`. Use it when folders may
+    /// have come or gone; for an edit of known sessions use `reloadRows`.
     private func refresh() {
-        sessionsRevision += 1
-        // Local rules only; a session the pipeline still writes waits.
-        SessionManager.applyTagRules(sessionsDir: config.expandedSessionsDir, rules: tagRules) { folder in
-            runner.isSessionInUse(folder)
+        let token = rows.startRead()
+        let sessionsDir = config.expandedSessionsDir
+        let rules = tagRules
+        Task {
+            let listing = await Task.detached(priority: .userInitiated) {
+                SessionListCache.shared.load(sessionsDir: sessionsDir, rules: rules)
+            }.value
+            switch rows.outcome(of: token) {
+            case .drop: return
+            case .readAgain: refresh()
+            case .apply:
+                // Tag rules write `meta.json` here, on the main thread like every
+                // other edit. A session the pipeline still writes waits.
+                let changed = listing.needTagRules.filter { !runner.isSessionInUse($0) }
+                for dir in changed { SessionManager.applyTagRules(dir, rules: tagRules) }
+                rows.apply(listing.sessions, changed: changed)
+                pruneSelection()
+            }
         }
-        sessions = SessionManager.listSessions(sessionsDir: config.expandedSessionsDir)
-        // Drop selections for sessions that no longer exist (e.g. deleted
-        // from disk) so the detail pane doesn't show stale rows.
+    }
+
+    /// Read only the rows of `dirs` again, at once. Tag rules run on them
+    /// first, as in a full read.
+    private func reloadRows(_ dirs: [URL]) {
+        for dir in dirs where !runner.isSessionInUse(dir) {
+            SessionManager.applyTagRules(dir, rules: tagRules)
+        }
+        rows.replaceRows(dirs)
+        pruneSelection()
+    }
+
+    /// Drop selections for sessions that no longer exist (e.g. deleted
+    /// from disk) so the detail pane doesn't show stale rows.
+    private func pruneSelection() {
         let existing = Set(sessions.map(\.id)).union([QueueView.selectionTag])
         let pruned = selectedSessionIDs.intersection(existing)
         if pruned != selectedSessionIDs { selectedSessionIDs = pruned }
@@ -670,7 +669,7 @@ struct HistoryView: View {
                     sessionsDir: config.expandedSessionsDir,
                     exportFormats: config.integrations.exportFormats
                 )
-                refresh()
+                reloadRows([session.path, new])
                 selectedSessionIDs = [new.path]
                 loadDetail(sessionID: new.path)
                 statusText = "Split into a new session."
@@ -707,14 +706,14 @@ struct HistoryView: View {
         statusText = [deletedText, skipped]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        refresh()
+        reloadRows(deletable.map(\.path))
     }
 
     /// Put sessions back from the Trash and select a single one.
     private func restore(_ items: [TrashedSession]) {
         guard !items.isEmpty else { return }
         statusText = withAnimation { trashUndo.restore(items) }
-        refresh()
+        reloadRows(items.map(\.original))
         if items.count == 1, let item = items.first, sessions.contains(where: { $0.id == item.original.path }) {
             selectedSessionIDs = [item.original.path]
             loadDetail(sessionID: item.original.path)
@@ -738,7 +737,7 @@ struct HistoryView: View {
                 backendOverride: request.backend
             )
             statusText = StatusToastPolicy.text(for: result, stage: .transcription)
-            refresh()
+            reloadRows([target])
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
     }
@@ -760,7 +759,7 @@ struct HistoryView: View {
                 overrides: overrides
             )
             statusText = StatusToastPolicy.text(for: result, stage: .summarization)
-            refresh()
+            reloadRows([target])
             if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
         }
     }
@@ -778,7 +777,7 @@ struct HistoryView: View {
         let result = runner.restorePrevious(stage, session: session.path, config: config)
         let what = stage == .transcription ? "transcript" : "summary"
         statusText = result.ok ? "Previous \(what) restored." : "Restore failed: \(result.error)"
-        refresh()
+        reloadRows([session.path])
         if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
     }
 }

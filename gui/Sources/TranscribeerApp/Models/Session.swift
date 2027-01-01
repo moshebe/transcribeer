@@ -6,7 +6,7 @@ import TranscribeerSessions
 private let logger = Logger(subsystem: "com.transcribeer", category: "SessionManager")
 
 /// Represents a single recording session directory.
-struct Session: Identifiable, Equatable {
+struct Session: Identifiable, Equatable, Sendable {
     let id: String  // directory path
     let path: URL
     let name: String
@@ -95,18 +95,10 @@ enum SessionManager {
     /// back to the directory's filesystem creation date for imported or
     /// legacy sessions. This keeps split sessions adjacent to their originals
     /// instead of jumping to the top of the list.
+    /// Rows come from `SessionListCache`: a folder is read again only when
+    /// its files changed.
     static func listSessions(sessionsDir: String) -> [Session] {
-        let dir = URL(fileURLWithPath: (sessionsDir as NSString).expandingTildeInPath)
-        guard let contents = try? FileManager.default.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.creationDateKey, .isDirectoryKey],
-            options: .skipsHiddenFiles,
-        ) else { return [] }
-
-        return contents
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
-            .map(sessionRow)
-            .sorted { $0.date > $1.date }
+        SessionListCache.shared.load(sessionsDir: sessionsDir).sessions
     }
 
     /// Create a new session directory.
@@ -129,7 +121,10 @@ enum SessionManager {
     }
 
     static func sessionRow(_ dir: URL) -> Session {
-        let meta = readMeta(dir)
+        sessionRow(dir, meta: readMeta(dir))
+    }
+
+    static func sessionRow(_ dir: URL, meta: [String: Any]) -> Session {
         let rawName = meta["name"] as? String ?? ""
         let displayName = rawName.isEmpty ? dir.lastPathComponent : rawName
         let startedAt = parseDate(meta["startedAt"])
@@ -326,7 +321,7 @@ enum SessionManager {
     /// Raw audio length in seconds, used to rederive transcription cost from
     /// the price-per-minute catalog. `nil` when no audio file is present.
     static func audioDurationSeconds(in dir: URL) -> Double? {
-        SessionFiles.audioDurationSeconds(in: dir)
+        SessionListCache.shared.audioSeconds(in: dir)
     }
 
     static func displayName(_ dir: URL) -> String {
@@ -464,7 +459,7 @@ enum SessionManager {
 
     /// Audio duration as `M:SS`, or "—" without readable audio.
     private static func audioDuration(_ dir: URL) -> String {
-        guard let duration = SessionFiles.audioDurationSeconds(in: dir) else { return "—" }
+        guard let duration = SessionListCache.shared.audioSeconds(in: dir) else { return "—" }
         let seconds = Int(duration)
         let m = seconds / 60
         let s = seconds % 60

@@ -51,6 +51,7 @@ Changed:
 - "Edit Profiles…" opens the Prompts page with that profile, the queue's "Change" opens the limits, and a model install failure has a "Transcription Settings…" button.
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
 - New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
+- The History list stays fast with thousands of meetings. It reads a meeting folder again only when its files changed, reads in the background, and an edit updates only its own row. The audio length is read once. A change made by hand in a folder shows when you come back to the app.
 
 Fixed:
 - In a Hebrew summary, a list item, quote or table cell that starts with an English word now reads from the right, with its full stops at the end. An English paragraph that starts with a Hebrew word reads from the left. The transcript does the same for a Hebrew line that starts with an English word.
