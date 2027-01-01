@@ -13,8 +13,6 @@ New:
 
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
-
-Changed:
 - New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
 
 Fixed:
