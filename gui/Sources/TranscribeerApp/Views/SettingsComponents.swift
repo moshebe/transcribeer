@@ -52,3 +52,78 @@ struct SettingsStatusIcon: View {
         .accessibilityLabel(accessibilityLabel)
     }
 }
+
+// MARK: - Page layout
+
+/// Shared measures of the Settings pages, so every page has the same width
+/// and spacing.
+enum SettingsLayout {
+    /// Widest a settings card gets; wider windows get side margins.
+    static let columnWidth: CGFloat = 700
+    /// Inner margin of a grouped `Form`, so a page title lines up with the cards.
+    static let formInset: CGFloat = 20
+
+    static func sideMargin(for width: CGFloat) -> CGFloat {
+        max(0, (width - columnWidth) / 2)
+    }
+}
+
+extension View {
+    /// Style of a Settings page form: grouped boxes in a centered column.
+    func settingsForm() -> some View {
+        modifier(SettingsFormModifier())
+    }
+}
+
+private struct SettingsFormModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { proxy in
+            content
+                .formStyle(.grouped)
+                .contentMargins(.horizontal, SettingsLayout.sideMargin(for: proxy.size.width), for: .scrollContent)
+        }
+    }
+}
+
+/// A rarely needed group of options, closed until the user opens it.
+struct AdvancedSettingsSection<Content: View>: View {
+    var title = "Advanced"
+    @ViewBuilder let content: Content
+    @State private var isExpanded = false
+
+    var body: some View {
+        Section {
+            DisclosureGroup(isExpanded: $isExpanded) {
+                content
+            } label: {
+                Text(title)
+            }
+        }
+    }
+}
+
+/// Label of a stepper row: a title, an optional line of help, and the value
+/// at the trailing edge, next to the stepper.
+struct SettingsValueLabel: View {
+    let title: String
+    var detail: String?
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let detail {
+                    Text(detail)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(value)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

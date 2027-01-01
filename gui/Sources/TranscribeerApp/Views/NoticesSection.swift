@@ -6,6 +6,7 @@ struct NoticesSection: View {
     let config: AppConfig
     let transcriptionService: TranscriptionService
     let hebrewDownloader: HebrewModelDownloader
+    var openSettings: (SettingsDestination) -> Void = { _ in }
 
     var body: some View {
         let notices = currentNotices
@@ -31,7 +32,10 @@ struct NoticesSection: View {
                 progress: .none,
                 action: NoticeAction(title: "Dismiss") {
                     transcriptionService.modelInstallFailure = nil
-                }
+                },
+                settingsAction: NoticeAction(title: "Transcription Settings…") {
+                    openSettings(.transcriptionModels)
+                },
             ))
         }
 
@@ -115,6 +119,8 @@ struct Notice: Identifiable {
     let message: String?
     let progress: NoticeProgress
     let action: NoticeAction?
+    /// Opens the Settings page where the user can fix the cause.
+    var settingsAction: NoticeAction?
 }
 
 enum NoticeProgress {
@@ -150,6 +156,9 @@ private struct NoticeRow: View {
             }
             Spacer(minLength: 8)
             progressView
+            if let settingsAction = notice.settingsAction {
+                Button(settingsAction.title, action: settingsAction.perform)
+            }
             if let action = notice.action {
                 Button(action.title, action: action.perform)
             }

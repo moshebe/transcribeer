@@ -7,6 +7,9 @@ struct QueueView: View {
     /// cannot match a session.
     static let selectionTag = "transcribeer://queue"
 
+    /// "Change" opens the limits on the Pipeline page.
+    static let settingsDestination = SettingsDestination.concurrencyLimits
+
     let runner: PipelineRunner
     let sessions: [Session]
     let config: AppConfig

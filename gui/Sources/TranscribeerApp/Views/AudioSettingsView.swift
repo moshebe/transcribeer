@@ -138,8 +138,7 @@ struct AudioSettingsView: View {
                 .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
-        .padding(.top, 8)
+        .settingsForm()
         .onAppear { refreshDevices() }
         .task(id: config.audio.ffmpegPath) { await refreshFFmpegStatus() }
         .onDisappear { saveTask?.cancel() }

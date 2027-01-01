@@ -60,9 +60,9 @@ struct ConcurrencySettingsSection: View {
 
     private var requestsNote: String {
         let total = config.concurrency.clamped.apiTranscriptions * Self.requestsPerTranscription
-        return "A long call already sends up to \(Self.requestsPerTranscription) requests to the API at once, "
-            + "so this allows up to \(total) at the same time. A new API account can refuse this many "
-            + "requests. Transcribeer then waits and tries again."
+        return "A long call sends up to \(Self.requestsPerTranscription) requests to the API, "
+            + "so this allows up to \(total) at the same time. If the service refuses some, "
+            + "Transcribeer waits and tries again."
     }
 
     private func placeGroup(

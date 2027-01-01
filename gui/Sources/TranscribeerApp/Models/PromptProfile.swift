@@ -79,6 +79,30 @@ enum PromptProfileManager {
         notifyChanged()
     }
 
+    /// Give a profile a new name. `default` cannot be renamed, and the new
+    /// name must be free, so no profile is written over.
+    static func rename(from oldName: String, to newName: String, in directory: URL = promptsDir) throws {
+        guard oldName != defaultName else { throw ProfileError.invalidName("reserved") }
+        let target = try validateName(newName)
+        guard target != oldName else { return }
+        let existing = listProfiles(in: directory)
+        guard !existing.contains(target) else { throw ProfileError.nameTaken(target) }
+        try FileManager.default.moveItem(
+            at: fileURL(for: oldName, in: directory),
+            to: fileURL(for: target, in: directory),
+        )
+        notifyChanged()
+    }
+
+    /// First free name for a copy of `name`: "name copy", "name copy 2", …
+    static func copyName(for name: String, existing: [String]) -> String {
+        let base = "\(name) copy"
+        guard existing.contains(base) else { return base }
+        var number = 2
+        while existing.contains("\(base) \(number)") { number += 1 }
+        return "\(base) \(number)"
+    }
+
     /// True when `default` has a user-saved override on disk.
     static func hasDefaultOverride(in directory: URL = promptsDir) -> Bool {
         FileManager.default.fileExists(atPath: fileURL(for: defaultName, in: directory).path)
@@ -200,10 +224,12 @@ enum PromptProfileManager {
 
     enum ProfileError: LocalizedError {
         case invalidName(String)
+        case nameTaken(String)
 
         var errorDescription: String? {
             switch self {
             case let .invalidName(reason): "Invalid profile name (\(reason))."
+            case let .nameTaken(name): "A profile named \"\(name)\" already exists."
             }
         }
     }

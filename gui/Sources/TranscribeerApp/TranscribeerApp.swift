@@ -86,7 +86,7 @@ struct TranscribeerApp: App {
         }
         .menuBarExtraStyle(.menu)
 
-        Settings {
+        Window("Settings", id: SettingsWindow.id) {
             SettingsView(
                 config: $config,
                 transcriptionService: runner.transcriptionService,
@@ -107,6 +107,10 @@ struct TranscribeerApp: App {
                 runner.concurrencyLimits = newValue
             }
         }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .defaultSize(SettingsWindow.defaultSize)
+        .commands { SettingsCommands() }
 
         Window("History", id: "history") {
             HistoryView(config: $config, runner: runner, focus: historyFocus)
@@ -221,7 +225,7 @@ struct TranscribeerApp: App {
             NSApp.activate(ignoringOtherApps: true)
             openWindow(id: "history")
         }
-        SettingsLink {
+        OpenSettingsButton(destination: .lastPage) {
             Text("Settings…")
         }
         .keyboardShortcut(",")
