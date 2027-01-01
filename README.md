@@ -232,8 +232,10 @@ Tools:
 | Tool | What it does |
 |------|--------------|
 | `list_meetings` | Meetings newest first: id, title, start, duration, participants, whether a transcript and summary exist. Filters: date range, text in the title. Paged with `limit` and `cursor`. |
-| `get_meeting` | One meeting: details, notes, summary. The transcript only when asked, in pages (`transcript_offset`, `transcript_max_chars`). |
-| `search_meetings` | Case-insensitive search in titles, summaries and transcripts. Returns short snippets with timestamps. |
+| `get_meeting` | One meeting: details, notes, summary. The transcript only when asked, in pages (`transcript_offset`, `transcript_max_chars`), or only the lines in a time range (`transcript_from`, `transcript_to`: seconds or `MM:SS`). |
+| `search_meetings` | Case-insensitive search in titles, summaries and transcripts. Returns short snippets with timestamps. `match` is `phrase` (default), `all` or `any` words. |
+
+With `match: all` or `any`, a query word also finds longer words that start with it ("budget" finds "budgets"). A Hebrew word also finds itself after up to three prefix letters (ו ה ב כ ל מ ש), so "תקציב" finds "והתקציב". Hebrew points, final letters and quote marks do not matter. There is no other grammar: type the base form of a word, without its prefix letters. A snippet's `start_seconds` goes straight into `transcript_from` of `get_meeting`.
 
 The server reads the app's sessions folder: `[paths] sessions_dir` in `~/.transcribeer/config.toml`, else `~/.transcribeer/sessions`. To use another folder, pass `--sessions-dir <folder>` or set `TRANSCRIBEER_SESSIONS_DIR`. Logs go to stderr. Run `transcribeer-mcp --help` for details.
 
