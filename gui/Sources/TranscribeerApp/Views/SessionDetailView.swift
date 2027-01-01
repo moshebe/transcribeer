@@ -29,6 +29,12 @@ struct SessionDetailView: View {
     var calendarHooks = SessionCalendarHooks()
     /// The session's tags and the button that edits them, under the header.
     var tagsRow: SessionTagsRow?
+    /// Save the speaker names of this session (a rename or its undo).
+    var onSetSpeakerNames: (SpeakerNames) -> Void = { _ in }
+    /// Ask to fix the speakers of this session (shows the confirmation).
+    var onFixSpeakers: () -> Void = {}
+
+    @Environment(\.undoManager) private var undoManager
 
     /// Everything the detail view wants to override for a single regenerate:
     /// prompt profile, model, and one-shot "focus on X" instructions. A nil
@@ -102,6 +108,10 @@ struct SessionDetailView: View {
                 )
                 if let tagsRow { tagsRow }
                 failureBanner
+                SummaryOutdatedBanner(runner: runner, session: session.path, hasSummary: !detail.summary.isEmpty) {
+                    activeTab = .summary
+                    summaryOptionsOpen = true
+                }
                 tabBar
                 if showsSummaryOptions { summaryOptions }
             }
@@ -307,7 +317,8 @@ struct SessionDetailView: View {
             )
             summaryTabBarAction
         case .transcript:
-            restoreButton(.transcription, busy: isTranscribingThisSession)
+            restoreButton(.transcription, busy: isTranscribingThisSession || runner.isFixingSpeakers(session.path))
+            FixSpeakersStatus(runner: runner, session: session.path)
             transcriptCopyButton
             RetranscribeMenu(
                 config: config,
@@ -315,6 +326,8 @@ struct SessionDetailView: View {
                 canTranscribe: detail.canTranscribe,
                 hasTranscript: !detail.transcript.isEmpty,
                 onTranscribe: onTranscribe,
+                fixSpeakersUnavailable: fixSpeakersUnavailable,
+                onFixSpeakers: onFixSpeakers,
             )
         case .notes: EmptyView()
         }
@@ -418,6 +431,9 @@ struct SessionDetailView: View {
                 activeLineIndex: match?.lineIndex,
                 activeOccurrence: match?.occurrence,
                 searchToken: findIndex,
+                speakerNames: isStreamingTranscript ? SpeakerNames() : detail.speakerNames,
+                people: detail.people,
+                onRenameSpeaker: isStreamingTranscript || runner.isFixingSpeakers(session.path) ? nil : renameSpeaker,
             )
         }
     }
@@ -527,6 +543,20 @@ private extension SessionDetailView {
     }
 }
 
+// MARK: - SessionDetailView: speakers
+
+private extension SessionDetailView {
+    var fixSpeakersUnavailable: String? {
+        SpeakerFixText.unavailable(runner: runner, session: session.path, detail: detail)
+    }
+
+    func renameSpeaker(_ label: String, _ name: String?) {
+        SpeakerNamesUndo.rename(
+            label, to: name, in: detail.speakerNames, undoManager: undoManager, save: onSetSpeakerNames,
+        )
+    }
+}
+
 // MARK: - SessionDetailView: transcript helpers + export
 
 private extension SessionDetailView {
@@ -571,7 +601,7 @@ private extension SessionDetailView {
     }
 
     func exportTranscript() {
-        export(content: detail.transcript, defaultName: "transcript", ext: "txt")
+        export(content: detail.namedTranscript, defaultName: "transcript", ext: "txt")
     }
 
     func exportSummary() {
@@ -689,7 +719,7 @@ private extension SessionDetailView {
     var transcriptCopyButton: some View {
         CopyButton(
             title: "Copy",
-            text: { detail.transcript },
+            text: { detail.namedTranscript },
             // Copies what is on screen. A re-run keeps the old transcript
             // there, so it stays copyable; a first run's live text is partial.
             isDisabled: !CopyButton.canCopy(text: detail.transcript, isBusy: isStreamingTranscript),

@@ -42,6 +42,14 @@ struct TranscriptView: View {
     /// current match into view.
     var searchToken: Int = 0
 
+    /// Names the user gave to the speaker labels. Colors stay with the label.
+    var speakerNames = SpeakerNames()
+    /// People of the session, offered as names.
+    var people: [String] = []
+    /// Called with a label and its new name (`nil` removes it). `nil` when
+    /// speakers can't be renamed (the live preview).
+    var onRenameSpeaker: ((String, String?) -> Void)?
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -54,7 +62,10 @@ struct TranscriptView: View {
                             otherLabel: otherLabel,
                             timeWidth: timeWidth,
                             searchQuery: searchQuery,
-                            activeOccurrence: index == activeLineIndex ? activeOccurrence : nil
+                            activeOccurrence: index == activeLineIndex ? activeOccurrence : nil,
+                            speakerName: speakerNames.byLabel[line.speaker],
+                            people: people,
+                            onRenameSpeaker: onRenameSpeaker
                         )
                         .id(line.id)
                     }
@@ -121,8 +132,20 @@ private struct TranscriptRow: View {
     /// Non-nil only when this row holds the current find match; identifies
     /// which occurrence within the line's text gets the active accent.
     let activeOccurrence: Int?
+    /// The name of `line.speaker`, if the user gave one.
+    let speakerName: String?
+    let people: [String]
+    let onRenameSpeaker: ((String, String?) -> Void)?
+
+    @State private var isRenaming = false
 
     private var isRTL: Bool { TextDirection.paragraphDirection(line.text) == .rightToLeft }
+
+    /// What the row shows for the speaker: the name, else the label.
+    private var shownSpeaker: String { speakerName ?? line.speaker }
+
+    /// Link target of the speaker label. Only this row reads it.
+    private static let renameURL = URL(string: "transcribeer-speaker:rename")
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -147,6 +170,14 @@ private struct TranscriptRow: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
+                // The speaker label is a link; its color is the speaker's.
+                .tint(speakerColor(for: line.speaker))
+                .environment(\.openURL, OpenURLAction { url in
+                    guard url == Self.renameURL else { return .systemAction }
+                    isRenaming = true
+                    return .handled
+                })
+                .popover(isPresented: $isRenaming, arrowEdge: .bottom) { renamePopover }
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 10)
@@ -155,17 +186,44 @@ private struct TranscriptRow: View {
                 .fill(isActive ? Color.accentColor.opacity(0.12) : Color.clear),
         )
         .animation(.easeInOut(duration: 0.15), value: isActive)
+        .contextMenu {
+            if onRenameSpeaker != nil {
+                Button("Name “\(line.speaker)”…") { isRenaming = true }
+            }
+        }
+        .accessibilityAction(named: "Name \(line.speaker)") {
+            if onRenameSpeaker != nil { isRenaming = true }
+        }
+    }
+
+    private var renamePopover: some View {
+        SpeakerRenamePopover(
+            label: line.speaker,
+            currentName: speakerName,
+            people: people,
+            onSave: { name in
+                isRenaming = false
+                onRenameSpeaker?(line.speaker, name)
+            },
+            onCancel: { isRenaming = false },
+        )
     }
 
     /// "Speaker: text" as one paragraph, see `ParagraphDirectionMarks.speakerPrefix`.
     private var speech: AttributedString {
         let direction: LayoutDirection = isRTL ? .rightToLeft : .leftToRight
-        var speaker = AttributedString(
-            ParagraphDirectionMarks.speakerPrefix(line.speaker, text: line.text, direction: direction),
-        )
+        let prefix = ParagraphDirectionMarks.speakerPrefix(shownSpeaker, text: line.text, direction: direction)
+        // Without ": ", which is not part of the link that renames the speaker.
+        var speaker = AttributedString(String(prefix.dropLast(2)))
         speaker.font = .system(size: PageStyle.textSize, weight: .semibold)
         speaker.foregroundColor = speakerColor(for: line.speaker)
-        return speaker
+        if onRenameSpeaker != nil, let url = Self.renameURL {
+            speaker.link = url
+        }
+        var colon = AttributedString(": ")
+        colon.font = .system(size: PageStyle.textSize, weight: .semibold)
+        colon.foregroundColor = speakerColor(for: line.speaker)
+        return speaker + colon
             + TextMatcher.highlighted(text: line.text, query: searchQuery, activeOccurrence: activeOccurrence)
     }
 

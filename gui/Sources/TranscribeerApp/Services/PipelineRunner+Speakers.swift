@@ -1,0 +1,157 @@
+import Foundation
+import os.log
+import TranscribeerCore
+import TranscribeerSessions
+
+private let speakersLogger = Logger(subsystem: "com.transcribeer", category: "speakers")
+
+/// "Fix Speakers" and speaker names. Neither sends anything off this Mac.
+extension PipelineRunner {
+    // MARK: - Fix Speakers
+
+    /// Label the speakers of `session` again. Queued as a job on this Mac:
+    /// one at a time, waits while a recording runs, can be stopped.
+    func fixSpeakers(_ session: URL, config: AppConfig) async -> CLIResult {
+        await runQueued(session, config: config, job: .fixSpeakers)
+    }
+
+    /// True while a "Fix Speakers" job runs for `session`.
+    func isFixingSpeakers(_ session: URL) -> Bool {
+        runningJob(for: session)?.isFixingSpeakers ?? false
+    }
+
+    /// Local speaker separation. Only tests change it.
+    nonisolated(unsafe) static var speakerFixDiarize: DualSourceTranscriber.Diarizer = { url, count in
+        try await DiarizationService.diarize(audioURL: url, numSpeakers: count)
+    }
+
+    /// Body of a queued "Fix Speakers" job. The old transcript becomes the
+    /// previous version; the usage record of the transcription stays.
+    func runFixSpeakersJob(_ job: ProcessingJob) async -> CLIResult {
+        let session = job.session
+        let config = job.item.config
+        job.isFixingSpeakers = true
+        defer {
+            job.isFixingSpeakers = false
+            job.transcription.speakerStage = nil
+        }
+        appendSessionLog(session, "fix speakers start")
+        do {
+            let text = try await fixedTranscript(session: session, config: config, run: job.transcription)
+            try Task.checkCancellation()
+            try commitFixedSpeakers(text, session: session, config: config)
+            appendSessionLog(session, "fix speakers done")
+            return CLIResult(ok: true, error: "")
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                appendSessionLog(session, "fix speakers cancelled")
+                return CLIResult(ok: false, error: Self.cancelledError)
+            }
+            speakersLogger.error("fix speakers failed: \(error.localizedDescription, privacy: .private)")
+            appendSessionLog(session, "fix speakers failed: \(error.localizedDescription)")
+            return CLIResult(ok: false, error: error.localizedDescription)
+        }
+    }
+
+    /// The new transcript text and, for the exact path, its segments.
+    private func fixedTranscript(
+        session: URL,
+        config: AppConfig,
+        run: TranscriptionRun,
+    ) async throws -> (text: String, segments: SessionSegments?) {
+        let plan = try SessionManager.speakerFixPlan(session, otherLabel: config.audio.otherLabel).get()
+        guard let micURL = SourceAudioFiles.preferredURL(in: session, source: .mic) else {
+            throw SpeakerFix.Unavailable.noMicAudio
+        }
+        let timing = try transcriptionService.readTiming(from: session)
+        let micOffset = DualSourceTranscriber.streamOffsets(timing).mic
+        let options = TranscriptionService.speakerOptions(from: config)
+        let diarize = Self.speakerFixDiarize
+        let observer: @Sendable (DiarizationGate.Stage) -> Void = { stage in
+            Task { @MainActor in run.speakerStage = stage }
+        }
+        let labeled = try await Task.detached(priority: .userInitiated) {
+            try await DiarizationGate.$stageObserver.withValue(observer) {
+                try await SpeakerFix.run(plan, micURL: micURL, micOffset: micOffset, options: options, diarize: diarize)
+            }
+        }.valueCancellingOnCancel()
+        let result = TranscriptResult(labeled)
+        if case .segments = plan { return (result.text, result.segments) }
+        return (result.text, nil)
+    }
+
+    /// Commit the fixed transcript: the old one becomes the previous
+    /// version, a speaker name follows its voice or is dropped, and the
+    /// subtitles and meeting notes are made again.
+    private func commitFixedSpeakers(
+        _ fixed: (text: String, segments: SessionSegments?),
+        session: URL,
+        config: AppConfig,
+    ) throws {
+        var files = [SessionFiles.transcriptFile: fixed.text]
+        if let segments = fixed.segments {
+            files[SessionSegments.fileName] = try segments.encoded()
+        }
+        let names = SessionManager.speakerNames(session, forNewTranscript: fixed.text)
+        // Without `segments`, commitResult moves an old segments.json into the previous version.
+        try SessionManager.commitResult(
+            .transcription,
+            in: session,
+            files: files,
+            meta: [SpeakerNames.metaKey: names.metaValue],
+        )
+        refreshTranscriptExports(session: session, config: config)
+        if FileManager.default.fileExists(atPath: session.appendingPathComponent(SessionFiles.summaryFile).path) {
+            summaryOutdatedSessions.insert(Self.pathKey(session))
+        }
+    }
+
+    /// True when the speakers of `session` were fixed after its summary.
+    func isSummaryOutdated(_ session: URL) -> Bool {
+        summaryOutdatedSessions.contains(Self.pathKey(session))
+    }
+
+    /// Hide the "Summarize Again…" offer of `session`.
+    func dismissSummaryOutdated(_ session: URL) {
+        summaryOutdatedSessions.remove(Self.pathKey(session))
+    }
+
+    // MARK: - Speaker names
+
+    /// Save the speaker names of `session` (a rename, or its undo).
+    /// `transcript.txt` keeps its labels; the subtitles and meeting notes
+    /// are made again with the names.
+    func setSpeakerNames(_ names: SpeakerNames, session: URL, config: AppConfig) {
+        guard SessionManager.setSpeakerNames(session, names) else { return }
+        // Names are private: the log only says that they changed.
+        appendSessionLog(session, "speaker names changed")
+        refreshTranscriptExports(session: session, config: config)
+    }
+
+    /// Make the subtitle files and the meeting notes again from the current
+    /// transcript with its speaker names.
+    func refreshTranscriptExports(session: URL, config: AppConfig) {
+        let text = SessionManager.namedTranscript(session)
+        for line in SubtitleExporter.export(
+            transcript: text ?? "",
+            to: session,
+            formatNames: text == nil ? [] : config.integrations.exportFormats,
+        ) {
+            appendSessionLog(session, line)
+        }
+        if let line = MeetingNotesExporter.exportIfEnabled(session: session, config: config) {
+            appendSessionLog(session, line)
+        }
+    }
+}
+
+extension Task where Failure == Error {
+    /// The task's value; cancelling the caller cancels the task.
+    func valueCancellingOnCancel() async throws -> Success {
+        try await withTaskCancellationHandler {
+            try await value
+        } onCancel: {
+            cancel()
+        }
+    }
+}

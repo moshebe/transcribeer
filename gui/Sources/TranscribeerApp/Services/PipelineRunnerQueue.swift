@@ -16,14 +16,17 @@ struct QueuedSession: Identifiable {
         case transcribe(languageOverride: String?, backendOverride: String?)
         /// Re-summarize from history or the nightly batch.
         case summarize(profile: String?, overrides: PipelineRunner.SummarizeOverrides)
+        /// Label the speakers of the transcript again on this Mac ("Fix Speakers").
+        case fixSpeakers
 
-        enum Kind { case recording, transcribe, summarize }
+        enum Kind { case recording, transcribe, summarize, fixSpeakers }
 
         var kind: Kind {
             switch self {
             case .recording: .recording
             case .transcribe: .transcribe
             case .summarize: .summarize
+            case .fixSpeakers: .fixSpeakers
             }
         }
 
@@ -267,6 +270,8 @@ extension PipelineRunner {
             return await runTranscribeJob(job, languageOverride: languageOverride, backendOverride: backendOverride)
         case let .summarize(profile, overrides):
             return await runSummarizeJob(job, profile: profile, overrides: overrides)
+        case .fixSpeakers:
+            return await runFixSpeakersJob(job)
         }
     }
 

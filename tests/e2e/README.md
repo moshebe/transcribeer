@@ -30,6 +30,10 @@ rate unit tests (`TranscribeerE2ETests`). Step 4 is `swift run TranscribeerE2E`.
 - `v0.4-tags/`: tags with their sources and a removed tag (`tags`,
   `tag_sources`, `removed_tags`), one other participant and one invitee,
   so the `1:1` rule gives the pinned rule tag.
+- `v0.4-speakers/`: a meeting in a room (microphone only): `segments.json`
+  (version 1: source, start, end and text of each segment before the lines
+  were labelled and joined), `Speaker 0` / `Speaker 1` labels in
+  `transcript.txt`, and `speaker_names` in `meta.json`.
 - `v0.1-python/`: a session from the Python version: `meta.json` with only
   `name`, `tags` and `notes`; `Speaker 1` / `???` labels; Whisper special
   tokens and a wrapped line in the transcript; no `timing.json`.
@@ -39,8 +43,8 @@ directions:
 
 - Read: History (`SessionManager`), the transcript parser and the timing
   reader still load every pinned field. Edits keep keys the app does not know.
-- Write: the current writers produce the pinned `meta.json`, `timing.json`
-  and `transcript.txt`. A renamed key fails here, so a new session still
+- Write: the current writers produce the pinned `meta.json`, `timing.json`,
+  `transcript.txt` and `segments.json`. A renamed key fails here, so a new session still
   loads in an older build, the Obsidian plugin and scripts.
 
 If you change the format on purpose, keep reading the old shape and add a new

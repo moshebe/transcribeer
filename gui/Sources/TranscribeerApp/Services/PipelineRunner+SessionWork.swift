@@ -37,6 +37,7 @@ extension PipelineRunner {
                 guard isSummary else { return .none }
                 return job.phase == .betweenStages ? .waitingForPlace : .running
             case .transcription: return isSummary ? .transcriptFirst : .running
+            case .speakers: return isSummary ? .none : .running
             }
         }
 

@@ -225,7 +225,7 @@ public enum DualSourceTranscriber {
     /// Per-stream offsets relative to the earliest *recorded* stream start.
     /// A missing epoch (stream absent) must not pull the session start to 0 —
     /// epochs are Unix timestamps, so that would shift the other stream by ~56 years.
-    static func streamOffsets(_ timing: TimingInfo) -> (mic: Double, sys: Double) {
+    public static func streamOffsets(_ timing: TimingInfo) -> (mic: Double, sys: Double) {
         let sessionStart = [timing.micStartEpoch, timing.sysStartEpoch].compactMap(\.self).min() ?? 0
         let mic = timing.micStartEpoch.map { $0 - sessionStart } ?? 0
         let sys = timing.sysStartEpoch.map { $0 - sessionStart } ?? 0
@@ -281,13 +281,14 @@ public enum DualSourceTranscriber {
         let labeled: [LabeledSegment]
         if cfg.diarization == "off" || cfg.diarization == "none" {
             labeled = segments.map { seg in
-                LabeledSegment(start: seg.start, end: seg.end, speaker: "Speaker", text: seg.text)
+                LabeledSegment(start: seg.start, end: seg.end, speaker: "Speaker", text: seg.text, source: .mixed)
             }
         } else {
             let diarSegments = try await diarizeFunc(mixed, cfg.numSpeakers > 0 ? cfg.numSpeakers : nil)
             labeled = TranscriptFormatter.assignSpeakers(
                 whisperSegments: segments,
-                diarSegments: diarSegments
+                diarSegments: diarSegments,
+                source: .mixed
             )
         }
 

@@ -16,7 +16,7 @@ extension TranscriptionService {
         timing: DualSourceTranscriber.TimingInfo,
         backend: TranscriptionBackend,
         run: TranscriptionRun,
-    ) async throws -> String {
+    ) async throws -> TranscriptResult {
         disarmIdleTimer()
 
         let micURL = SourceAudioFiles.preferredURL(in: session, source: .mic)
@@ -81,6 +81,6 @@ extension TranscriptionService {
 
         run.liveSegments = appSegments.map(Self.toLiveSegment)
         armIdleTimer(minutes: config.idleUnloadMinutes)
-        return TranscriptFormatter.formatDual(appSegments)
+        return TranscriptResult(appSegments)
     }
 }

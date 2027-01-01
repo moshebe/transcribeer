@@ -2,11 +2,14 @@ import AVFoundation
 import Foundation
 import os
 import TranscribeerCore
+import TranscribeerSessions
 
 /// Splits an existing recording at a given timestamp into two sessions:
 /// the original is truncated to `[0, splitTime]` and a freshly created
 /// session holds `[splitTime, duration]` with all timestamps shifted to
 /// start at zero.
+///
+/// `segments.json` is split with the same rule as `transcript.txt`.
 ///
 /// Only the mixed audio file (`audio.m4a` / `audio.wav`) is split. Dual-source
 /// artifacts (`audio.mic.caf`, `audio.sys.caf`, `timing.json`) are removed
@@ -189,6 +192,7 @@ enum SessionSplitter {
 
         let (left, right) = partitionTranscript(text, at: splitTime)
         writeOrRemove(text: left, at: originalPath)
+        splitSegments(originalDir: originalDir, newDir: newDir, splitTime: splitTime)
         // The previous version covers the whole recording; restoring it
         // after the split would undo the split for this half only.
         SessionManager.discardPrevious(.transcription, in: originalDir)
@@ -197,8 +201,30 @@ enum SessionSplitter {
             try? right.write(to: newPath, atomically: true, encoding: .utf8)
         }
         // The subtitle files in the original folder cover the whole recording.
-        refreshSubtitles(in: originalDir, transcript: left, exportFormats: exportFormats)
-        refreshSubtitles(in: newDir, transcript: right, exportFormats: exportFormats)
+        // Both halves keep the speaker names of the recording.
+        let names = SessionManager.speakerNames(originalDir)
+        if let value = names.metaValue {
+            var meta = SessionManager.readMeta(newDir)
+            meta[SpeakerNames.metaKey] = value
+            SessionManager.writeMeta(newDir, meta)
+        }
+        refreshSubtitles(in: originalDir, transcript: names.apply(to: left), exportFormats: exportFormats)
+        refreshSubtitles(in: newDir, transcript: names.apply(to: right), exportFormats: exportFormats)
+    }
+
+    /// Split `segments.json` with the same rule as the transcript, so each
+    /// half keeps the segments of its own lines.
+    private static func splitSegments(originalDir: URL, newDir: URL, splitTime: TimeInterval) {
+        let originalURL = originalDir.appendingPathComponent(SessionSegments.fileName)
+        guard FileManager.default.fileExists(atPath: originalURL.path) else { return }
+        // A file this version can't read can't be split: remove it rather
+        // than leave segments of the whole recording in one half.
+        let halves = SessionSegments.read(originalDir)?.partition(at: splitTime)
+        writeOrRemove(text: (try? halves?.left?.encoded()) ?? "", at: originalURL)
+        if let right = try? halves?.right?.encoded() {
+            let url = newDir.appendingPathComponent(SessionSegments.fileName)
+            try? right.write(to: url, atomically: true, encoding: .utf8)
+        }
     }
 
     /// Rebuild the subtitle files of one half from its new transcript. A half

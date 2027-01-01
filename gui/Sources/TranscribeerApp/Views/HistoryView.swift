@@ -34,6 +34,7 @@ struct HistoryView: View {
     /// entire selection when the user hits Delete with multiple rows selected.
     /// Drives the confirmation dialog so nothing is deleted in a single click.
     @State private var sessionsPendingDeletion: [Session] = []
+    @State private var pendingSpeakerFix: PendingSpeakerFix?
     /// Tracks the last session whose detail was actually read from disk so
     /// the `selectedSessionIDs` observer can skip reloads when the effective
     /// single-selection hasn't changed.
@@ -318,6 +319,11 @@ struct HistoryView: View {
             let targets = sessions.filter { selectedSessionIDs.contains($0.id) }
             if !targets.isEmpty { sessionsPendingDeletion = targets }
         }
+        .modifier(FixSpeakersConfirmation(pending: $pendingSpeakerFix, runner: runner, config: config) { target, text in
+            statusText = text
+            refresh()
+            if selectedSessionID == target.path { loadDetail(sessionID: target.path) }
+        })
         .confirmationDialog(
             deletionDialogTitle,
             isPresented: Binding(
@@ -370,6 +376,8 @@ struct HistoryView: View {
             onTranscribe: { transcribe(session: session, request: $0) },
             onSummarize: { summarize(session: session, request: $0) }
         )
+        Button("Fix Speakers…") { pendingSpeakerFix = .make(session, config: config) }
+            .disabled(!session.hasAudio || !session.hasTranscript || runner.isSessionInUse(session.path))
         if runner.queuePosition(of: session.path) != nil {
             Button("Remove from Queue") {
                 runner.removeFromQueue(session.path)
@@ -497,7 +505,14 @@ struct HistoryView: View {
                     allTags: allTags,
                     onAdd: { addTag($0, to: [session]) },
                     onRemove: { removeTag($0, from: [session]) },
-                )
+                ),
+                onSetSpeakerNames: { names in
+                    runner.setSpeakerNames(names, session: session.path, config: config)
+                    // Search finds speaker names: re-run an open search.
+                    sessionsRevision += 1
+                    if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
+                },
+                onFixSpeakers: { pendingSpeakerFix = .make(session, config: config) },
             )
         } else if selectedSessionIDs.count > 1 {
             let selected = sessions.filter { selectedSessionIDs.contains($0.id) }
@@ -639,7 +654,7 @@ struct HistoryView: View {
             detail = nil
             return
         }
-        detail = SessionManager.sessionDetail(URL(fileURLWithPath: sessionID))
+        detail = SessionManager.sessionDetail(URL(fileURLWithPath: sessionID), otherLabel: config.audio.otherLabel)
     }
 
     /// Run `SessionSplitter` on `session` and, when it succeeds, refresh the

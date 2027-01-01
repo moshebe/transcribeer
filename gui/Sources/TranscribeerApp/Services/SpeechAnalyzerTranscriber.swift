@@ -82,6 +82,7 @@ enum SpeechAnalyzerTranscriber {
                 // One mixed file: the app cannot tell who spoke.
                 speaker: DualSourceTranscriber.neutralLabel,
                 text: seg.text,
+                source: .mixed,
             )
         }
         return .init(

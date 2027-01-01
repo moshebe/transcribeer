@@ -1,6 +1,7 @@
 import Foundation
 import os
 import TranscribeerCore
+import TranscribeerSessions
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "history-search")
 
@@ -260,8 +261,10 @@ actor HistorySearchService {
     private static func buildEntry(for dir: URL, fingerprint: Fingerprint) throws -> Entry {
         try Task.checkCancellation()
         let meta = SessionManager.readMeta(dir)
+        // Speaker names count as people of the meeting: a search for one finds it.
         let participants = (meta["participants"] as? [[String: Any]] ?? [])
             .compactMap { $0["name"] as? String }
+            + SpeakerNames(meta: meta).byLabel.values.sorted()
         let notes = meta["notes"] as? String ?? ""
         try Task.checkCancellation()
         let summary = readText(dir.appendingPathComponent("summary.md"))
