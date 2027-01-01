@@ -23,6 +23,7 @@ Changed:
 
 Fixed:
 - A cloud transcription that ends while a transcription on this Mac runs no longer unloads the model that run uses: the idle timer waits until no local transcription runs.
+- "Re-transcribe" while a new recording is still processed (for example while its summary is written) says that the meeting is still being processed, not "Already queued".
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.
 - A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost. A `meta.json` that cannot be read or copied is not written over.
 - Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.

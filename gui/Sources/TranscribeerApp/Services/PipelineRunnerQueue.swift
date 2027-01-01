@@ -58,11 +58,7 @@ extension PipelineRunner {
     /// of job for the same session is already queued or running.
     @discardableResult
     func enqueueProcessing(_ item: QueuedSession) -> Bool {
-        let kind = item.job.duplicateKind
-        let duplicate = jobs.contains { other in
-            Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
-        }
-        guard !duplicate else {
+        guard duplicateJob(of: item) == nil else {
             logger.info("duplicate job ignored session=\(item.session.lastPathComponent, privacy: .public)")
             return false
         }
@@ -77,10 +73,30 @@ extension PipelineRunner {
     func runQueued(_ session: URL, config: AppConfig, job: QueuedSession.Job) async -> CLIResult {
         await withCheckedContinuation { cont in
             let item = QueuedSession(session: session, config: config, job: job) { cont.resume(returning: $0) }
-            if !enqueueProcessing(item) {
-                cont.resume(returning: CLIResult(ok: false, error: "Already queued"))
+            if let existing = duplicateJob(of: item) {
+                let error = Self.duplicateMessage(existing: existing.item.job.kind, requested: job.kind)
+                cont.resume(returning: CLIResult(ok: false, error: error))
+            } else {
+                enqueueProcessing(item)
             }
         }
+    }
+
+    /// The queued or running job that `item` would repeat, if any.
+    func duplicateJob(of item: QueuedSession) -> ProcessingJob? {
+        let kind = item.job.duplicateKind
+        return jobs.first { other in
+            Self.samePath(other.session, item.session) && other.item.job.duplicateKind == kind
+        }
+    }
+
+    /// Why a request is refused. A re-transcribe is refused while the
+    /// recording job of its meeting runs, also after the transcript is done
+    /// and while the summary is written: that is not the same request.
+    static func duplicateMessage(existing: QueuedSession.Job.Kind, requested: QueuedSession.Job.Kind) -> String {
+        existing == requested
+            ? "Already queued"
+            : "This meeting is still being processed. Try again when it is done."
     }
 
     // MARK: - Reading the queue
