@@ -271,8 +271,12 @@ enum SessionSplitter {
               !text.isEmpty else { return }
 
         // Read before the transcript changes: a fresh outline is cut, a stale
-        // one is removed.
-        let outline = SessionOutline.load(folder: originalDir).flatMap { $0.status == .fresh ? $0.outline : nil }
+        // one is removed. An outline the user edited is cut also when stale,
+        // and both halves stay stale: its times may be off.
+        let outline = SessionOutline.load(folder: originalDir).flatMap { loaded -> SplitOutline? in
+            guard loaded.status == .fresh || loaded.outline.isEdited else { return nil }
+            return SplitOutline(outline: loaded.outline, isStale: loaded.isStale)
+        }
         let (left, right) = partitionTranscript(text, at: splitTime)
         writeOrRemove(text: left, at: originalPath)
         splitSegments(originalDir: originalDir, newDir: newDir, splitTime: splitTime)
@@ -309,21 +313,31 @@ enum SessionSplitter {
     /// Give each half the topics, decisions and action items of its own time.
     /// The outline of the whole meeting must not stay in one half: it tells
     /// about the part that was cut off.
+    private struct SplitOutline {
+        let outline: SessionOutline
+        let isStale: Bool
+    }
+
     private static func splitOutline(
-        _ outline: SessionOutline?,
+        _ split: SplitOutline?,
         originalDir: URL,
         newDir: URL,
         splitTime: TimeInterval
     ) {
         let url = originalDir.appendingPathComponent(SessionOutline.fileName)
-        let previous = SessionManager.previousDir(originalDir).appendingPathComponent(SessionOutline.fileName)
-        try? FileManager.default.removeItem(at: previous)
+        // Older outlines cover the whole recording too.
+        let previousDir = SessionManager.previousDir(originalDir)
+        for previous in [SessionOutline.fileName, SessionManager.replacedOutlineFile] {
+            try? FileManager.default.removeItem(at: previousDir.appendingPathComponent(previous))
+        }
         try? FileManager.default.removeItem(at: url)
         func hash(_ dir: URL) -> String {
+            // A stale outline stays stale: no transcript has an empty hash.
+            guard split?.isStale == false else { return "" }
             let data = try? Data(contentsOf: dir.appendingPathComponent(SessionFiles.transcriptFile))
             return data.map(SessionOutline.sha256) ?? ""
         }
-        guard let halves = outline?.partition(
+        guard let halves = split?.outline.partition(
             at: splitTime,
             leftSHA256: hash(originalDir),
             rightSHA256: hash(newDir),

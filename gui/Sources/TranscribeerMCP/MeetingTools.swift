@@ -244,12 +244,14 @@ struct MeetingTools {
     // MARK: - list_action_items
 
     /// Action items from the outlines of the matching meetings: newest
-    /// meeting first, then in time order. `owner` matches part of the owner
-    /// name, without case and accents.
+    /// meeting first, then in time order (items the user added, with no
+    /// time, last). `owner` matches part of the owner name, without case and
+    /// accents. `status`: `open` (the default), `done` or `all`.
     private func listActionItems(_ args: ToolArguments) throws -> JSONRPC.Object {
-        try args.allowOnly(["from", "to", "owner", "people", "tags", "limit"])
+        try args.allowOnly(["from", "to", "owner", "status", "people", "tags", "limit"])
         let range = try args.dateRange(in: timeZone)
         let owner = try args.string("owner")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let status = try args.choice("status", from: ["open", "done", "all"], default: "open")
         let filter = try MeetingFilter(args)
         let limit = try args.int("limit", default: Limits.actionItemsDefault, in: 1...Limits.actionItemsMax)
 
@@ -261,8 +263,9 @@ struct MeetingTools {
                 withoutOutline += 1
                 continue
             }
-            for item in loaded.outline.actionItems.sorted(by: { $0.startSeconds < $1.startSeconds }) {
+            for item in Self.timeOrder(loaded.outline.actionItems) {
                 if let owner, !owner.isEmpty, !(item.owner.map { Self.contains($0, owner) } ?? false) { continue }
+                if status != "all", item.done != (status == "done") { continue }
                 total += 1
                 guard items.count < limit else { continue }
                 var entry = Self.actionItem(item)
@@ -419,8 +422,9 @@ struct MeetingTools {
     }
 
     /// `outline` of `get_meeting`: topics, decisions and action items with
-    /// their times, and keywords. `stale: true` when the transcript changed
-    /// after the outline was made. Tag suggestions are for the user and
+    /// their times (none for an item the user added), `done` on each action
+    /// item, keywords, and `edited_at` when the user changed it. `stale: true`
+    /// when the transcript changed after the outline was made. Tag suggestions are for the user and
     /// stay in the app.
     private func outlineObject(_ loaded: SessionOutline.Loaded) -> JSONRPC.Object {
         let outline = loaded.outline
@@ -436,19 +440,31 @@ struct MeetingTools {
             "keywords": outline.keywords,
             "created_at": timestamp(outline.createdAt),
         ]
+        item["edited_at"] = outline.editedAt.map(timestamp)
         if loaded.isStale { item["stale"] = true }
         return item
     }
 
     static func actionItem(_ item: SessionOutline.ActionItem) -> JSONRPC.Object {
-        var entry = timed(["text": item.text], item.startSeconds)
+        var entry = timed(["text": item.text, "done": item.done], item.startSeconds)
         entry["owner"] = item.owner
         entry["due"] = item.due
         return entry
     }
 
-    /// Adds `start_seconds` and its `MM:SS` form.
-    private static func timed(_ item: JSONRPC.Object, _ seconds: Int) -> JSONRPC.Object {
+    /// Action items by start time, stable; items with no time last.
+    static func timeOrder(_ items: [SessionOutline.ActionItem]) -> [SessionOutline.ActionItem] {
+        items.enumerated().sorted { lhs, rhs in
+            let left = lhs.element.startSeconds ?? .max
+            let right = rhs.element.startSeconds ?? .max
+            return left == right ? lhs.offset < rhs.offset : left < right
+        }.map(\.element)
+    }
+
+    /// Adds `start_seconds` and its `MM:SS` form. An item the user added
+    /// has no time: it gets neither key.
+    private static func timed(_ item: JSONRPC.Object, _ seconds: Int?) -> JSONRPC.Object {
+        guard let seconds else { return item }
         var entry = item
         entry["start_seconds"] = seconds
         entry["timestamp"] = TranscriptParser.formatTimestamp(Double(seconds))

@@ -143,7 +143,13 @@ extension PipelineRunner {
     /// `transcript.txt` keeps its labels; the subtitles and meeting notes
     /// are made again with the names.
     func setSpeakerNames(_ names: SpeakerNames, session: URL, config: AppConfig) {
+        let old = SessionManager.speakerNames(session)
         guard SessionManager.setSpeakerNames(session, names) else { return }
+        // The outline was made with the names of the time: its owners follow.
+        for label in Set(old.byLabel.keys).union(names.byLabel.keys)
+            where old.name(for: label) != names.name(for: label) {
+            SessionManager.renameOutlineOwner(old.name(for: label), to: names.name(for: label), in: session)
+        }
         // Names are private: the log only says that they changed.
         appendSessionLog(session, "speaker names changed")
         refreshTranscriptExports(session: session, config: config)

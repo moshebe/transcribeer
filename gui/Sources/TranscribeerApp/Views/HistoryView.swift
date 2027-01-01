@@ -516,7 +516,11 @@ struct HistoryView: View {
                     rows.touch()
                     if selectedSessionID == folder.path { loadDetail(sessionID: folder.path) }
                 },
-                onSummaryEditing: { summaryEditGate.editingSession = $0 }
+                onSummaryEditing: { summaryEditGate.editingSession = $0 },
+                onOutlineChanged: { folder in
+                    reloadRows([folder])
+                    if selectedSessionID == folder.path { loadDetail(sessionID: folder.path) }
+                }
             )
         } else if selectedSessionIDs.count > 1 {
             let selected = visibleSelection

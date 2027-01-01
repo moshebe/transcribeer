@@ -96,6 +96,9 @@ Example for `tests/e2e/sessions/v0.3-two-source`, written by hand from its trans
 | `action_items[]` | `text`, `start_seconds`; `owner` and `due` only when the transcript states them. `due` is the spoken text, not a computed date. |
 | `keywords[]` | At most 15, in the language of the transcript. |
 | `suggested_tags[]` | Only tags that exist, and none from `tags` or `removed_tags`. |
+| `edited_at` | Optional. When the user last changed the outline on the session page. An edited outline is the user's: no automatic run replaces it. |
+| `action_items[].done` | Optional, `true` when the user checked the item off. Never set by the AI. |
+| `untimed` on an item | Optional, `true` for an item the user added. It has no time; `start_seconds` is 0 so a reader from before this field still keeps the item. |
 
 Checks before the file is written: valid JSON, known fields only, limits above, and every time inside the transcript. An
 item with a bad time is dropped. A failed outline never fails the summary: log it, and leave the outline out.

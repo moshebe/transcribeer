@@ -22,6 +22,15 @@ import Foundation
 ///   "suggested_tags": ["Customer"]
 /// }
 /// ```
+///
+/// The user can edit the outline. An edited file keeps `version` 1, so an
+/// older reader still reads it, and adds optional fields:
+///
+/// - `edited_at`: when the user last changed it. An edited outline is the
+///   user's: no automatic run replaces it (`SessionManager.saveOutline`).
+/// - `done: true` on an action item that is done.
+/// - `untimed: true` on an item the user added. It has no time in the
+///   recording; `start_seconds` is 0 so an older reader keeps the item.
 public struct SessionOutline: Equatable, Sendable {
     public static let fileName = "outline.json"
     /// `version` of the files this build writes. A reader ignores a file
@@ -29,12 +38,13 @@ public struct SessionOutline: Equatable, Sendable {
     public static let version = 1
 
     public struct Topic: Equatable, Sendable {
-        public let title: String
-        public let startSeconds: Int
+        public var title: String
+        /// `nil` for a topic the user added: it has no time.
+        public let startSeconds: Int?
         public let endSeconds: Int?
         public let summary: String?
 
-        public init(title: String, startSeconds: Int, endSeconds: Int? = nil, summary: String? = nil) {
+        public init(title: String, startSeconds: Int?, endSeconds: Int? = nil, summary: String? = nil) {
             self.title = title
             self.startSeconds = startSeconds
             self.endSeconds = endSeconds
@@ -43,37 +53,48 @@ public struct SessionOutline: Equatable, Sendable {
     }
 
     public struct Decision: Equatable, Sendable {
-        public let text: String
-        public let startSeconds: Int
+        public var text: String
+        /// `nil` for a decision the user added.
+        public let startSeconds: Int?
 
-        public init(text: String, startSeconds: Int) {
+        public init(text: String, startSeconds: Int?) {
             self.text = text
             self.startSeconds = startSeconds
         }
     }
 
     public struct ActionItem: Equatable, Sendable {
-        public let text: String
-        /// Only when the transcript names the owner.
-        public let owner: String?
+        public var text: String
+        /// Only when the transcript names the owner, or the user typed one.
+        public var owner: String?
         /// The spoken text ("before Friday"), never a computed date.
-        public let due: String?
-        public let startSeconds: Int
+        public var due: String?
+        /// `nil` for an action item the user added.
+        public var startSeconds: Int?
+        /// The user checked it off. Never set by the AI.
+        public var done: Bool
 
-        public init(text: String, owner: String? = nil, due: String? = nil, startSeconds: Int) {
+        public init(text: String, owner: String? = nil, due: String? = nil, startSeconds: Int?, done: Bool = false) {
             self.text = text
             self.owner = owner
             self.due = due
             self.startSeconds = startSeconds
+            self.done = done
         }
     }
 
     /// The parts of the outline before and after `seconds`, for a split
     /// meeting. The times of the second part start at 0. The keywords and the
     /// suggested tags have no time, so nobody can tell which half they are
-    /// from: both halves go without them. `nil` for a half with no topic.
+    /// from: both halves go without them. Items the user added with no time
+    /// stay in the first part, which keeps the folder. A done item stays
+    /// done, and `edited_at` goes to both parts.
+    ///
+    /// `nil` for a half with no topic, decision or action item.
     public func partition(at seconds: Double, leftSHA256: String, rightSHA256: String) -> (left: Self?, right: Self?) {
         let cut = Int(seconds.rounded())
+        func isLeft(_ start: Int?) -> Bool { start.map { $0 < cut } ?? true }
+        func shifted(_ start: Int?) -> Int? { start.map { $0 - cut } }
         var left = self
         left.transcriptSHA256 = leftSHA256
         left.keywords = []
@@ -81,7 +102,7 @@ public struct SessionOutline: Equatable, Sendable {
         var right = left
         right.transcriptSHA256 = rightSHA256
 
-        left.topics = topics.filter { $0.startSeconds < cut }.map { topic in
+        left.topics = topics.filter { isLeft($0.startSeconds) }.map { topic in
             Topic(
                 title: topic.title,
                 startSeconds: topic.startSeconds,
@@ -89,23 +110,33 @@ public struct SessionOutline: Equatable, Sendable {
                 summary: topic.summary,
             )
         }
-        left.decisions = decisions.filter { $0.startSeconds < cut }
-        left.actionItems = actionItems.filter { $0.startSeconds < cut }
-        right.topics = topics.filter { $0.startSeconds >= cut }.map { topic in
+        left.decisions = decisions.filter { isLeft($0.startSeconds) }
+        left.actionItems = actionItems.filter { isLeft($0.startSeconds) }
+        right.topics = topics.filter { !isLeft($0.startSeconds) }.map { topic in
             Topic(
                 title: topic.title,
-                startSeconds: topic.startSeconds - cut,
+                startSeconds: shifted(topic.startSeconds),
                 endSeconds: topic.endSeconds.map { $0 - cut },
                 summary: topic.summary,
             )
         }
-        right.decisions = decisions.filter { $0.startSeconds >= cut }
-            .map { Decision(text: $0.text, startSeconds: $0.startSeconds - cut) }
-        right.actionItems = actionItems.filter { $0.startSeconds >= cut }.map { item in
-            ActionItem(text: item.text, owner: item.owner, due: item.due, startSeconds: item.startSeconds - cut)
+        right.decisions = decisions.filter { !isLeft($0.startSeconds) }
+            .map { Decision(text: $0.text, startSeconds: shifted($0.startSeconds)) }
+        right.actionItems = actionItems.filter { !isLeft($0.startSeconds) }.map { item in
+            var moved = item
+            moved.startSeconds = shifted(item.startSeconds)
+            return moved
         }
-        return (left.topics.isEmpty ? nil : left, right.topics.isEmpty ? nil : right)
+        return (left.isEmpty ? nil : left, right.isEmpty ? nil : right)
     }
+
+    /// No topic, no decision and no action item.
+    public var isEmpty: Bool {
+        topics.isEmpty && decisions.isEmpty && actionItems.isEmpty
+    }
+
+    /// The user changed this outline (`edited_at`).
+    public var isEdited: Bool { editedAt != nil }
 
     /// Whether an outline still matches its transcript.
     public enum Status: String, Sendable {
@@ -125,6 +156,8 @@ public struct SessionOutline: Equatable, Sendable {
     public var actionItems: [ActionItem]
     public var keywords: [String]
     public var suggestedTags: [String]
+    /// When the user last changed the outline; `nil` for the AI's outline.
+    public var editedAt: Date?
 
     public init(
         createdAt: Date,
@@ -136,6 +169,7 @@ public struct SessionOutline: Equatable, Sendable {
         actionItems: [ActionItem] = [],
         keywords: [String] = [],
         suggestedTags: [String] = [],
+        editedAt: Date? = nil,
     ) {
         self.createdAt = createdAt
         self.backend = backend
@@ -146,6 +180,7 @@ public struct SessionOutline: Equatable, Sendable {
         self.actionItems = actionItems
         self.keywords = keywords
         self.suggestedTags = suggestedTags
+        self.editedAt = editedAt
     }
 
     // MARK: - Limits
@@ -192,12 +227,13 @@ public struct SessionOutline: Equatable, Sendable {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let version = json["version"] as? Int, version >= 1, version <= Self.version
         else { return nil }
-        let check = Check(maxSeconds: nil)
+        let check = Check(maxSeconds: nil, readsUserFields: true)
         self.init(
             createdAt: SessionFiles.parseDate(json["created_at"]) ?? .distantPast,
             backend: Check.text(json["backend"], max: Limits.nameLength) ?? "",
             model: Check.text(json["model"], max: Limits.nameLength) ?? "",
             transcriptSHA256: (json["transcript_sha256"] as? String) ?? "",
+            editedAt: SessionFiles.parseDate(json["edited_at"]),
         )
         check.fill(&self, from: json)
     }
@@ -210,7 +246,7 @@ public struct SessionOutline: Equatable, Sendable {
     }
 
     public var jsonObject: [String: Any] {
-        [
+        var object: [String: Any] = [
             "version": Self.version,
             "created_at": SessionFiles.isoFormatter.string(from: createdAt),
             "backend": backend,
@@ -222,12 +258,22 @@ public struct SessionOutline: Equatable, Sendable {
             "keywords": keywords,
             "suggested_tags": suggestedTags,
         ]
+        object["edited_at"] = editedAt.map(SessionFiles.isoFormatter.string(from:))
+        return object
+    }
+
+    /// `start_seconds` and `untimed` of an item: an item with no time writes
+    /// 0, so a reader from before `untimed` still keeps it.
+    static func timeFields(_ seconds: Int?, into item: inout [String: Any]) {
+        item["start_seconds"] = seconds ?? 0
+        if seconds == nil { item["untimed"] = true }
     }
 }
 
 public extension SessionOutline.Topic {
     var jsonObject: [String: Any] {
-        var item: [String: Any] = ["title": title, "start_seconds": startSeconds]
+        var item: [String: Any] = ["title": title]
+        SessionOutline.timeFields(startSeconds, into: &item)
         item["end_seconds"] = endSeconds
         item["summary"] = summary
         return item
@@ -236,15 +282,19 @@ public extension SessionOutline.Topic {
 
 public extension SessionOutline.Decision {
     var jsonObject: [String: Any] {
-        ["text": text, "start_seconds": startSeconds]
+        var item: [String: Any] = ["text": text]
+        SessionOutline.timeFields(startSeconds, into: &item)
+        return item
     }
 }
 
 public extension SessionOutline.ActionItem {
     var jsonObject: [String: Any] {
-        var item: [String: Any] = ["text": text, "start_seconds": startSeconds]
+        var item: [String: Any] = ["text": text]
+        SessionOutline.timeFields(startSeconds, into: &item)
         item["owner"] = owner
         item["due"] = due
+        if done { item["done"] = true }
         return item
     }
 }

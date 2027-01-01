@@ -10,23 +10,25 @@ public extension SessionOutline {
     /// - A time is a whole number of seconds, not negative, and with
     ///   `maxSeconds` not after the end of the transcript. An entry with a
     ///   bad time is dropped; a topic's bad `end_seconds` drops the topic.
-    /// - Topics come in time order, at most `Limits.topics`. Lists are cut
-    ///   at their limit.
+    /// - Topics come in time order, at most `Limits.topics`; topics with no
+    ///   time come last, in file order. Lists are cut at their limit.
+    /// - The fields only the user sets (`done`, `untimed`) are read from a
+    ///   file only, never from an AI reply.
     struct Check: Sendable {
         /// End of the transcript in seconds. `nil` skips the bound (reading
         /// a file, where the transcript may have changed or gone).
         public let maxSeconds: Double?
+        /// Read `done` and `untimed`: true for a file, false for an AI reply.
+        public let readsUserFields: Bool
 
-        public init(maxSeconds: Double?) {
+        public init(maxSeconds: Double?, readsUserFields: Bool = false) {
             self.maxSeconds = maxSeconds
+            self.readsUserFields = readsUserFields
         }
 
         /// Fill the lists of `outline` from a JSON object.
         func fill(_ outline: inout SessionOutline, from json: [String: Any]) {
-            outline.topics = Array(
-                objects(json["topics"]).compactMap(topic).sorted { $0.startSeconds < $1.startSeconds }
-                    .prefix(Limits.topics),
-            )
+            outline.topics = Array(Self.timeOrder(objects(json["topics"]).compactMap(topic)).prefix(Limits.topics))
             outline.decisions = Array(objects(json["decisions"]).compactMap(decision).prefix(Limits.decisions))
             outline.actionItems = Array(
                 objects(json["action_items"]).compactMap(actionItem).prefix(Limits.actionItems),
@@ -39,12 +41,31 @@ public extension SessionOutline {
             )
         }
 
+        /// Topics by start time, stable; topics with no time last.
+        static func timeOrder(_ topics: [Topic]) -> [Topic] {
+            topics.enumerated().sorted { lhs, rhs in
+                switch (lhs.element.startSeconds, rhs.element.startSeconds) {
+                case let (left?, right?) where left != right: left < right
+                case (_?, nil): true
+                case (nil, _?): false
+                default: lhs.offset < rhs.offset
+                }
+            }.map(\.element)
+        }
+
+        /// The start of an item: `nil` (no time) for an item the user added
+        /// (`untimed: true` in a file); `.none` drops the item.
+        private func start(_ raw: [String: Any]) -> Int?? {
+            if readsUserFields, raw["untimed"] as? Bool == true { return .some(nil) }
+            return seconds(raw["start_seconds"]).map { .some($0) }
+        }
+
         func topic(_ raw: [String: Any]) -> Topic? {
             guard let title = Self.text(raw["title"], max: Limits.titleLength),
-                  let start = seconds(raw["start_seconds"])
+                  let start = start(raw)
             else { return nil }
             var end: Int?
-            if raw["end_seconds"] != nil, !(raw["end_seconds"] is NSNull) {
+            if let start, raw["end_seconds"] != nil, !(raw["end_seconds"] is NSNull) {
                 guard let value = seconds(raw["end_seconds"]), value >= start else { return nil }
                 end = value
             }
@@ -58,20 +79,21 @@ public extension SessionOutline {
 
         func decision(_ raw: [String: Any]) -> Decision? {
             guard let text = Self.text(raw["text"], max: Limits.textLength),
-                  let start = seconds(raw["start_seconds"])
+                  let start = start(raw)
             else { return nil }
             return Decision(text: text, startSeconds: start)
         }
 
         func actionItem(_ raw: [String: Any]) -> ActionItem? {
             guard let text = Self.text(raw["text"], max: Limits.textLength),
-                  let start = seconds(raw["start_seconds"])
+                  let start = start(raw)
             else { return nil }
             return ActionItem(
                 text: text,
                 owner: Self.text(raw["owner"], max: Limits.nameLength),
                 due: Self.text(raw["due"], max: Limits.dueLength),
                 startSeconds: start,
+                done: readsUserFields && raw["done"] as? Bool == true,
             )
         }
 

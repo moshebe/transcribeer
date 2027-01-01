@@ -77,6 +77,12 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   (`finishSummaryExtras`). `SessionManager.saveOutline` writes them only when `summarization_meta.completed_at`
   still matches and `transcript.txt` still has the outline's hash. The AI gets the named transcript; the hash is of
   the file bytes on disk. The call's usage is `outline_meta` (same fields as `summarization_meta`).
+- Outline edits: the user edits the outline on the page (done, text, add, delete, ⌘Z). The file stays `version` 1
+  with optional `edited_at`, `done` and `untimed` (an added item writes `start_seconds: 0`, so old readers keep it).
+  An edited outline is never replaced by itself: a new summary, a summary restore or edit keep it
+  (`keptOutlineText`), the outline step after a summary skips its AI call, and "Make Outlines…" skips it. Only
+  "Make a New Outline…" on the page replaces it, after a confirm; the edit goes to `previous/outline-replaced.json`
+  for "Restore Previous Outline". Each save checks `created_at` against the outline on disk (`editOutline`).
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions

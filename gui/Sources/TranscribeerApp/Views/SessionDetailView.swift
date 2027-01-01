@@ -41,6 +41,8 @@ struct SessionDetailView: View {
     var onFinishSummaryEdit: (URL, Bool) -> Void = { _, _ in }
     /// The session folder whose summary is open in the editor, or `nil`.
     var onSummaryEditing: (URL?) -> Void = { _ in }
+    /// The outline of a session folder changed on disk (an edit or its undo).
+    var onOutlineChanged: (URL) -> Void = { _ in }
 
     /// Everything the detail view wants to override for a single regenerate:
     /// prompt profile, model, and one-shot "focus on X" instructions. A nil
@@ -88,6 +90,9 @@ struct SessionDetailView: View {
     @State var playerVM = AudioPlayerVM()
     /// Where the transcript scrolls after a click on an outline time.
     @State var transcriptJump: TranscriptJump?
+    /// The outline item open in a text field (`SessionDetailView+Outline`).
+    @State var outlineEdit = OutlineEditState()
+    @State var confirmNewOutline = false
 
     // Find (⌘F) state, shared across the summary / transcript / notes tabs.
     @State var findVisible = false
@@ -168,6 +173,8 @@ struct SessionDetailView: View {
         .onChange(of: activeTab) { _, _ in findIndex = 0 }
         .onChange(of: activeTab) { _, tab in if tab != .summary { finishSummaryEdit() } }
         .onDisappear { finishSummaryEdit() }
+        .onDisappear { finishOutlineEdit() }
+        .editedOutlineConfirmation($confirmNewOutline, session: session.path) { makeNewOutline(replacesEdit: true) }
         .confirmationDialog(
             SessionDeletionFilter.confirmTitle(names: [detail.name.isEmpty ? session.name : detail.name]),
             isPresented: $showDeleteConfirm,
@@ -193,6 +200,7 @@ struct SessionDetailView: View {
             saveEdits()
             // The edit keeps its own session folder too.
             finishSummaryEdit()
+            finishOutlineEdit()
             syncFields()
         }
         // Work around the state-sync race where this view is rendered with a

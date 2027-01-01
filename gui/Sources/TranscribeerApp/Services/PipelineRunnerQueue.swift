@@ -55,6 +55,9 @@ struct QueuedSession: Identifiable {
     /// A `.summarize` job that resumes the planned summary of a job from
     /// before a quit (`PendingSpeakerSeparation`).
     var resumesPlannedSummary = false
+    /// An `.outline` job the user started with "Make a New Outline…" on an
+    /// outline they edited, after they confirmed: it may replace the edit.
+    var replacesEditedOutline = false
     /// Receives the result of history jobs. Called exactly once: when the job
     /// finishes, or with "Cancelled" when it is removed from the queue.
     var completion: ((PipelineRunner.CLIResult) -> Void)?
