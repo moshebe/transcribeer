@@ -75,8 +75,7 @@ struct PendingSpeakerFix: Identifiable {
             session: session,
             name: name,
             plan: SessionManager.speakerFixPlan(session, selfLabel: selfLabel),
-            audioSeconds: SourceAudioFiles.preferredURL(in: session, source: .mic)
-                .flatMap(SessionFiles.audioDurationSeconds(of:)),
+            audioSeconds: SessionManager.speakerFixAudio(session).flatMap(SessionFiles.audioDurationSeconds(of:)),
         )
     }
 

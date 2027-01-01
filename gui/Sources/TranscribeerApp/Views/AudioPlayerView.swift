@@ -140,6 +140,8 @@ struct AudioPlayerView: View {
     /// `nil` hides the split button (e.g. when the parent has nothing
     /// sensible to do with the split — imports before a session is saved).
     var onSplit: ((TimeInterval) -> Void)?
+    /// True while a job runs on the session: a split then waits.
+    var isSessionBusy = false
 
     @State private var showSplitConfirm = false
 
@@ -304,14 +306,16 @@ struct AudioPlayerView: View {
     }
 
     private var canSplit: Bool {
-        vm.hasAudio
+        !isSessionBusy
+            && vm.hasAudio
             && vm.duration > Self.minSplitEdgeDistance * 2
             && vm.currentTime >= Self.minSplitEdgeDistance
             && vm.currentTime <= vm.duration - Self.minSplitEdgeDistance
     }
 
     private var splitHelpText: String {
-        canSplit
+        if isSessionBusy { return "Split when the job on this meeting ends" }
+        return canSplit
             ? "Split recording here (\(formatTime(vm.currentTime)))"
             : "Move the playhead away from the start or end to split"
     }

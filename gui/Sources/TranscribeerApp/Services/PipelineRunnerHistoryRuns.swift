@@ -67,6 +67,7 @@ extension PipelineRunner {
             session,
             "re-transcribe start lang=\(cfg.language) backend=\(cfg.transcriptionBackend)"
         )
+        noteLongerSourceRecordings(session)
 
         job.isTranscribing = true
         defer { job.isTranscribing = false }

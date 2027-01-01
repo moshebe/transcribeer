@@ -16,6 +16,13 @@ New:
 - A running record in `~/.transcribeer/usage.jsonl` keeps one line for each finished run (month, service, model, counts, tokens, estimated cost; no title, no session id). A re-run no longer replaces the cost of the run before it, and a deleted meeting still counts. The Usage page says from which date it is complete. Before that date it reads the last and the previous record of each meeting.
 - An optional monthly limit (off by default, `[usage]` in config.toml). When the estimated cost of the month passes it, a notice says so, and Transcribeer asks before the next paid run: "Continue This Month" or "Skip This Step". A recording never stops, the question waits until a recording ends, and work on this Mac and with a subscription never waits.
 
+Fixed:
+- Split now cuts the microphone and system recordings too (`audio.mic.*`, `audio.sys.*`) and writes a `timing.json` for each half. Re-transcribe and Fix Speakers work on each half and never bring back the other part. The cut does not encode the audio again. All parts are cut before any file changes, and the disk space is checked first: if a cut fails, the meeting stays as it was and the message says why.
+- A meeting split by an older version still has the recordings of the whole meeting. Re-transcribe and Fix Speakers now use `audio.m4a` for it and say so in `run.log`. The recordings are kept.
+- No split while a job runs on the meeting: the scissors are off, and the split checks again after the question.
+- The second half of a split keeps the tags, the calendar event, the participants, your people edits, the speaker names and the language.
+- At the first start with a long history, the tag rules no longer freeze the window (1,000 old meetings blocked it for about 4 s, 3,000 for 16 s). They now write in steps of at most about 30 ms.
+
 ## 0.6.0 - 2027-01-01
 
 New:

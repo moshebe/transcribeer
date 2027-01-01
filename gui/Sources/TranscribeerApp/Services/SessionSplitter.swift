@@ -9,36 +9,50 @@ import TranscribeerSessions
 /// session holds `[splitTime, duration]` with all timestamps shifted to
 /// start at zero.
 ///
+/// Every audio file is cut: `audio.m4a` (or `audio.wav`) and the microphone
+/// and system recordings (`audio.mic.*`, `audio.sys.*`), with a `timing.json`
+/// for each half (`SessionSplitter+Audio.swift`). So re-transcribe and Fix
+/// Speakers work on each half and never reach the other one.
 /// `segments.json` is split with the same rule as `transcript.txt`.
 ///
-/// Only the mixed audio file (`audio.m4a` / `audio.wav`) is split. Dual-source
-/// artifacts (`audio.mic.caf`, `audio.sys.caf`, `timing.json`) are removed
-/// from both sides so any future re-transcribe falls back to the legacy
-/// mixed-audio path and can't reach beyond the split boundary via the
-/// original CAF files.
+/// All parts are cut first, in a hidden folder of the session. Only when
+/// every cut is good are the files swapped, and a failed swap is undone: a
+/// split that fails leaves the meeting as it was.
 enum SessionSplitter {
     // MARK: - Errors
 
     enum SplitError: LocalizedError {
         case noAudio
         case invalidTime(TimeInterval, TimeInterval)
-        case exportSetupFailed
-        case exportFailed(String)
         case audioDurationUnknown
+        case sessionInUse
+        case notEnoughSpace(needed: Int64, available: Int64)
+        case cutFailed(file: String, reason: String)
+        case saveFailed(String)
 
         var errorDescription: String? {
-            switch self {
+            let unchanged = "The meeting was not changed."
+            return switch self {
             case .noAudio:
                 "Session has no audio to split."
             case let .invalidTime(time, duration):
                 "Split time \(Int(time))s is outside the recording (0…\(Int(duration))s)."
-            case .exportSetupFailed:
-                "Could not set up the audio export session."
-            case let .exportFailed(message):
-                "Audio export failed: \(message)"
             case .audioDurationUnknown:
                 "Could not read the recording's duration."
+            case .sessionInUse:
+                "A job runs on this meeting. Split it when the job ends. \(unchanged)"
+            case let .notEnoughSpace(needed, available):
+                "Not enough free disk space: the split needs about \(Self.bytes(needed)), "
+                    + "and \(Self.bytes(available)) is free. \(unchanged)"
+            case let .cutFailed(file, reason):
+                "Could not cut \(file): \(reason). \(unchanged)"
+            case let .saveFailed(reason):
+                "Could not save the split: \(reason). \(unchanged)"
             }
+        }
+
+        private static func bytes(_ count: Int64) -> String {
+            ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
         }
     }
 
@@ -48,10 +62,22 @@ enum SessionSplitter {
     /// Mirrors the view-level disable threshold so the two stay in sync.
     static let minEdgeDistance: TimeInterval = 1.0
 
+    /// Meta keys the second half gets from the first: the context of the
+    /// meeting, so a filter by tag or person finds both halves.
+    static let carriedMetaKeys = [
+        SessionTags.tagsKey, SessionTags.sourcesKey, SessionTags.removedKey,
+        SessionManager.calendarEventKey, SessionManager.calendarRemovedKey, SessionManager.calendarInSummaryKey,
+        "participants", SessionPeople.editsKey, SpeakerNames.metaKey, "language", "detected_language",
+    ]
+
     // MARK: - Public API
 
     /// Split `sessionDir` at `splitTime` (seconds into the recording).
     ///
+    /// - Parameters:
+    ///   - isInUse: true while a job runs on the session. Checked before the
+    ///     cut and again before the files are swapped.
+    ///   - freeSpace: free bytes on the volume of a folder.
     /// - Returns: URL of the newly created session holding the tail of the
     ///   recording.
     @MainActor
@@ -59,52 +85,51 @@ enum SessionSplitter {
         session sessionDir: URL,
         at splitTime: TimeInterval,
         sessionsDir: String,
-        exportFormats: [String]
+        exportFormats: [String],
+        isInUse: @MainActor () -> Bool = { false },
+        freeSpace: (URL) -> Int64? = volumeFreeSpace,
     ) async throws -> URL {
+        guard !isInUse() else { throw SplitError.sessionInUse }
         guard let audioURL = SessionManager.audioURL(in: sessionDir) else {
             throw SplitError.noAudio
         }
-
-        let asset = AVURLAsset(url: audioURL)
-        let duration = try await assetDurationSeconds(asset)
+        let duration = try await assetDurationSeconds(audioURL)
         guard duration > 0 else { throw SplitError.audioDurationUnknown }
         guard splitTime >= minEdgeDistance,
               splitTime <= duration - minEdgeDistance else {
             throw SplitError.invalidTime(splitTime, duration)
         }
 
-        // 1. Materialise both halves to temp files first. Touch the
-        //    on-disk session only after both exports succeed so a failure
-        //    leaves the original session intact.
-        let fileType = audioFileType(for: audioURL)
-        let ext = audioURL.pathExtension.lowercased()
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("transcribeer-split-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let plan = try audioPlan(session: sessionDir, mixed: audioURL, duration: duration, splitTime: splitTime)
+        try checkFreeSpace(plan, in: sessionDir, freeSpace: freeSpace)
 
-        let leftTemp = tempDir.appendingPathComponent("left.\(ext)")
-        let rightTemp = tempDir.appendingPathComponent("right.\(ext)")
-        try await export(asset: asset, to: leftTemp, start: 0, end: splitTime, fileType: fileType)
-        try await export(asset: asset, to: rightTemp, start: splitTime, end: duration, fileType: fileType)
+        // 1. Cut every part into a hidden folder of the session (same volume,
+        //    so the swap is a rename). The session is not touched yet.
+        let staging = sessionDir.appendingPathComponent(".split-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        for cut in plan.cuts {
+            let source = sessionDir.appendingPathComponent(cut.name)
+            if let range = cut.first {
+                try await self.cut(source, range, to: staging.appendingPathComponent("first-\(cut.name)"))
+            }
+            if let range = cut.second {
+                try await self.cut(source, range, to: staging.appendingPathComponent("second-\(cut.name)"))
+            }
+        }
+        // A job may have started on the meeting during the cut.
+        guard !isInUse() else { throw SplitError.sessionInUse }
 
-        // 2. Create the new session directory and move the right half in.
+        // 2. Save: the new session first, then the swap in the original.
         let newSessionDir = SessionManager.newSession(sessionsDir: sessionsDir)
-        let targetAudioName = "audio.\(ext == "wav" ? "wav" : "m4a")"
-        let newAudioURL = newSessionDir.appendingPathComponent(targetAudioName)
-        try FileManager.default.moveItem(at: rightTemp, to: newAudioURL)
+        do {
+            try saveAudio(plan, staging: staging, original: sessionDir, second: newSessionDir, mixed: audioURL)
+        } catch {
+            try? FileManager.default.removeItem(at: newSessionDir)
+            throw SplitError.saveFailed(error.localizedDescription)
+        }
 
-        // 3. Replace the original's audio with the truncated left half.
-        _ = try? FileManager.default.removeItem(at: audioURL)
-        try FileManager.default.moveItem(at: leftTemp, to: audioURL)
-
-        // 4. Strip dual-source artifacts from both sides. Keeping them would
-        //    let a later re-transcribe on the original reach past the split
-        //    (via the untrimmed CAF files) and produce garbage on the new
-        //    session (whose timing.json epochs no longer match).
-        removeDualSourceArtifacts(in: sessionDir)
-
-        // 5. Split the transcript and write each half to its session.
+        // 3. Split the transcript and write each half to its session.
         splitTranscript(
             originalDir: sessionDir,
             newDir: newSessionDir,
@@ -112,15 +137,51 @@ enum SessionSplitter {
             exportFormats: exportFormats
         )
 
-        // 6. Update metadata on both sides (times, language, name).
+        // 4. Update metadata on both sides (times, name, context).
         updateMetadata(
             originalDir: sessionDir,
             newDir: newSessionDir,
             splitTime: splitTime
         )
 
-        logger.info("Split session at \(splitTime, privacy: .public)s → new session at \(newSessionDir.path, privacy: .public)")
+        let cutNames = plan.cuts.map(\.name).joined(separator: ", ")
+        logger.info("Split session at \(splitTime, privacy: .public)s, cut \(cutNames, privacy: .public)")
+        for dir in [sessionDir, newSessionDir] {
+            SessionLogger(logPath: dir.appendingPathComponent("run.log"))
+                .log("split at \(Int(splitTime)) s: cut \(cutNames)")
+        }
         return newSessionDir
+    }
+
+    /// Move the cut parts in place. The original files move into the work
+    /// folder of a `SessionFileTransaction`, so a failed step puts them back;
+    /// they are deleted only when every step worked.
+    private static func saveAudio(
+        _ plan: AudioPlan,
+        staging: URL,
+        original: URL,
+        second: URL,
+        mixed: URL,
+    ) throws {
+        let fileManager = FileManager.default
+        let mixedSecondName = mixed.pathExtension.lowercased() == "wav" ? "audio.wav" : "audio.m4a"
+        for cut in plan.cuts where cut.second != nil {
+            let name = cut.name == mixed.lastPathComponent ? mixedSecondName : cut.name
+            try fileManager.moveItem(
+                at: staging.appendingPathComponent("second-\(cut.name)"),
+                to: second.appendingPathComponent(name),
+            )
+        }
+        try plan.secondTiming?.write(to: second.appendingPathComponent("timing.json"))
+        try SessionFileTransaction.run(in: original, ops: .live) { transaction in
+            for cut in plan.cuts {
+                let url = original.appendingPathComponent(cut.name)
+                try transaction.move(url, to: transaction.work.appendingPathComponent(cut.name))
+                if cut.first != nil {
+                    try transaction.move(staging.appendingPathComponent("first-\(cut.name)"), to: url)
+                }
+            }
+        }
     }
 
     // MARK: - Transcript
@@ -201,13 +262,8 @@ enum SessionSplitter {
             try? right.write(to: newPath, atomically: true, encoding: .utf8)
         }
         // The subtitle files in the original folder cover the whole recording.
-        // Both halves keep the speaker names of the recording.
+        // Both halves keep the speaker names of the recording (`carriedMetaKeys`).
         let names = SessionManager.speakerNames(originalDir)
-        if let value = names.metaValue {
-            var meta = SessionManager.readMeta(newDir)
-            meta[SpeakerNames.metaKey] = value
-            SessionManager.writeMeta(newDir, meta)
-        }
         refreshSubtitles(in: originalDir, transcript: names.apply(to: left), exportFormats: exportFormats)
         refreshSubtitles(in: newDir, transcript: names.apply(to: right), exportFormats: exportFormats)
     }
@@ -301,69 +357,17 @@ enum SessionSplitter {
             endedAt: update.originalEndedAt
         )
 
+        var newMeta = SessionManager.readMeta(newDir)
+        for key in carriedMetaKeys {
+            if let value = originalMeta[key] { newMeta[key] = value }
+        }
+        SessionManager.writeMeta(newDir, newMeta)
         SessionManager.setName(newDir, update.newName)
         SessionManager.setRecordingTimes(
             newDir,
             startedAt: update.newStartedAt,
             endedAt: update.newEndedAt
         )
-        if let language = update.language, !language.isEmpty {
-            SessionManager.setLanguage(newDir, language)
-        }
-    }
-
-    // MARK: - Filesystem helpers
-
-    private static func removeDualSourceArtifacts(in dir: URL) {
-        let names = ["audio.mic.caf", "audio.sys.caf", "timing.json"]
-        let fm = FileManager.default
-        for name in names {
-            let url = dir.appendingPathComponent(name)
-            if fm.fileExists(atPath: url.path) {
-                try? fm.removeItem(at: url)
-            }
-        }
-    }
-
-    // MARK: - AVFoundation glue
-
-    private static func audioFileType(for url: URL) -> AVFileType {
-        switch url.pathExtension.lowercased() {
-        case "wav": .wav
-        case "caf": .caf
-        default: .m4a
-        }
-    }
-
-    private static func assetDurationSeconds(_ asset: AVURLAsset) async throws -> TimeInterval {
-        let duration = try await asset.load(.duration)
-        return CMTimeGetSeconds(duration)
-    }
-
-    private static func export(
-        asset: AVURLAsset,
-        to outputURL: URL,
-        start: TimeInterval,
-        end: TimeInterval,
-        fileType: AVFileType
-    ) async throws {
-        guard let export = AVAssetExportSession(
-            asset: asset,
-            presetName: AVAssetExportPresetPassthrough
-        ) else {
-            throw SplitError.exportSetupFailed
-        }
-        // Use a 1ms timescale — we never ask the user to pick a sub-millisecond
-        // split point and a shared timescale keeps `CMTimeRange` math honest.
-        let startTime = CMTime(seconds: max(0, start), preferredTimescale: 1000)
-        let endTime = CMTime(seconds: end, preferredTimescale: 1000)
-        export.timeRange = CMTimeRange(start: startTime, end: endTime)
-
-        do {
-            try await export.export(to: outputURL, as: fileType)
-        } catch {
-            throw SplitError.exportFailed(error.localizedDescription)
-        }
     }
 
     // MARK: - Date parsing
