@@ -34,7 +34,7 @@ struct SessionRow: View {
             }
 
             // Always show the date/time line. Named sessions (e.g. Zoom
-            // meetings auto-named "Pytorq - Daily") would otherwise collapse
+            // meetings auto-named "Team - Daily") would otherwise collapse
             // to just the title, making multiple instances of a recurring
             // meeting visually indistinguishable in the sidebar.
             HStack(spacing: 4) {
