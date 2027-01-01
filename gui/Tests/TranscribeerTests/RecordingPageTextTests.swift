@@ -39,10 +39,10 @@ struct RecordingPageTextTests {
         config.llmBackend = "anthropic"
         config.pipelineMode = "record+transcribe+summarize"
         #expect(RecordingPageText.plan(config: config)
-            == "After you stop: transcribe with OpenAI, then summarize with anthropic.")
+            == "After you stop: transcribe with OpenAI (cloud), then summarize with Claude (cloud).")
 
         config.pipelineMode = "record+transcribe"
-        #expect(RecordingPageText.plan(config: config) == "After you stop: transcribe with OpenAI.")
+        #expect(RecordingPageText.plan(config: config) == "After you stop: transcribe with OpenAI (cloud).")
 
         config.pipelineMode = "record-only"
         #expect(RecordingPageText.plan(config: config).contains("Nothing else runs"))

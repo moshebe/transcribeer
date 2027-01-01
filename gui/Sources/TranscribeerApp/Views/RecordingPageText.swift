@@ -62,7 +62,8 @@ enum RecordingPageText {
         case (.silent, .system):
             (
                 "No sound from the other side.",
-                "Check the output device, or the permission to record system audio. The recording continues."
+                "This is normal when everybody is in the room with you. In a call, check the output device "
+                    + "and the permission to record system audio. The recording continues."
             )
         case (.notSaved, .microphone):
             (
@@ -86,12 +87,13 @@ enum RecordingPageText {
         if config.promptOnStop {
             return "After you stop, Transcribeer asks what to do with the recording."
         }
-        let transcription = TranscriptionBackend.from(config.transcriptionBackend).displayName
-        let summary = LLMBackend.from(config.llmBackend).displayName
+        // The same words as the session page, so the user knows what leaves the Mac.
+        let transcription = SessionProvenance.place(transcriptionBackend: config.transcriptionBackend)
+        let summary = SessionProvenance.place(summaryBackend: config.llmBackend)
         return switch config.pipelineMode {
         case "record-only": "After you stop, the recording is saved. Nothing else runs."
-        case "record+transcribe": "After you stop: transcribe with \(transcription)."
-        default: "After you stop: transcribe with \(transcription), then summarize with \(summary)."
+        case "record+transcribe": "After you stop: transcribe \(transcription)."
+        default: "After you stop: transcribe \(transcription), then summarize \(summary)."
         }
     }
 }
