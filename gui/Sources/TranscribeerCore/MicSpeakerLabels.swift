@@ -60,8 +60,8 @@ extension DualSourceTranscriber {
     ///
     /// - Parameters:
     ///   - diarize: `nil` uses `diarizeFunc`.
-    ///   - onSeparatingSpeakers: called once before the diarizer starts or
-    ///     waits for `DiarizationGate`, so the UI can say what runs.
+    ///   - onSeparationStage: told when the mic speaker separation waits for
+    ///     the recording, waits for its turn or runs (`DiarizationGate`).
     public static func labelAndMerge(
         micSegments: [TranscriptSegment]?,
         sysSegments: [TranscriptSegment]?,
@@ -69,7 +69,7 @@ extension DualSourceTranscriber {
         timing: TimingInfo,
         options: SpeakerOptions,
         diarize: Diarizer? = nil,
-        onSeparatingSpeakers: (@Sendable () -> Void)? = nil
+        onSeparationStage: (@Sendable (DiarizationGate.Stage) -> Void)? = nil
     ) async throws -> [LabeledSegment] {
         let (micOffset, sysOffset) = streamOffsets(timing)
         let sysHasSpeech = !(sysSegments ?? []).isEmpty
@@ -79,7 +79,7 @@ extension DualSourceTranscriber {
             sysHasSpeech: sysHasSpeech,
             options: options,
             diarize: diarize,
-            onSeparatingSpeakers: onSeparatingSpeakers
+            onSeparationStage: onSeparationStage
         )
         let micShifted = mic.map { seg in
             LabeledSegment(start: seg.start + micOffset, end: seg.end + micOffset, speaker: seg.speaker, text: seg.text)
@@ -114,13 +114,14 @@ extension DualSourceTranscriber {
         sysHasSpeech: Bool,
         options: SpeakerOptions,
         diarize: Diarizer?,
-        onSeparatingSpeakers: (@Sendable () -> Void)? = nil
+        onSeparationStage: (@Sendable (DiarizationGate.Stage) -> Void)? = nil
     ) async throws -> [LabeledSegment] {
         guard !segments.isEmpty else { return [] }
 
         if options.diarizeMic, let micURL {
-            onSeparatingSpeakers?()
-            let diarSegments = try await diarizeMic(micURL, options: options, diarize: diarize ?? diarizeFunc)
+            let diarSegments = try await DiarizationGate.$stageObserver.withValue(onSeparationStage) {
+                try await diarizeMic(micURL, options: options, diarize: diarize ?? diarizeFunc)
+            }
             // In a call, one voice at the microphone is the user.
             if let diarSegments, !(sysHasSpeech && isSingleVoice(diarSegments)) {
                 return TranscriptFormatter.assignSpeakers(whisperSegments: segments, diarSegments: diarSegments)

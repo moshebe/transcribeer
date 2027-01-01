@@ -1,4 +1,5 @@
 import Foundation
+import TranscribeerCore
 
 /// Progress, live text and detected language of one transcription. Each job
 /// owns its own, so two transcriptions at once never mix their values.
@@ -23,14 +24,14 @@ final class TranscriptionRun {
     /// language or when nothing was detected.
     var detectedLanguage: String?
 
-    /// `true` from the start of mic speaker separation, also while it waits
-    /// for its turn (`DiarizationGate`), to the end of the run.
-    var isSeparatingSpeakers = false
+    /// Stage of the mic speaker separation (`DiarizationGate`), from when it
+    /// first waits or runs to the end of the run. `nil` before.
+    var speakerStage: DiarizationGate.Stage?
 
-    /// What the run does now: "Separating speakers…" on any backend, or the
-    /// cloud step ("Transcribing 3 of 6 chunks · OpenAI"). `nil` otherwise.
+    /// What the run does now: the speaker separation stage on any backend,
+    /// or the cloud step ("Transcribing 3 of 6 chunks · OpenAI"). `nil` otherwise.
     var phase: String? {
-        if isSeparatingSpeakers { return "Separating speakers…" }
+        if let speakerStage { return Self.text(for: speakerStage) }
         guard let backendName = cloudBackendName else { return nil }
         let snapshots = [micSnapshot, sysSnapshot].compactMap { $0 }
         let total = snapshots.reduce(0) { $0 + $1.total }
@@ -42,6 +43,14 @@ final class TranscriptionRun {
         return "Transcribing \(completed + 1) of \(total) chunks · \(backendName)"
     }
 
+    static func text(for stage: DiarizationGate.Stage) -> String {
+        switch stage {
+        case .waitingForRecording: "Separating speakers after the recording…"
+        case .waitingForTurn: "Waiting to separate speakers…"
+        case .running: "Separating speakers…"
+        }
+    }
+
     /// Start values for a run with the given sources.
     func begin(mic: Bool = true, sys: Bool = true) {
         progress = 0
@@ -51,7 +60,7 @@ final class TranscriptionRun {
         sysSnapshot = nil
         liveSegments = []
         detectedLanguage = nil
-        isSeparatingSpeakers = false
+        speakerStage = nil
     }
 
     /// Clear the progress values when the run ends. Keeps the segments and
@@ -63,7 +72,7 @@ final class TranscriptionRun {
         micSnapshot = nil
         sysSnapshot = nil
         cloudBackendName = nil
-        isSeparatingSpeakers = false
+        speakerStage = nil
     }
 
     func applyMicProgress(_ value: Double) {

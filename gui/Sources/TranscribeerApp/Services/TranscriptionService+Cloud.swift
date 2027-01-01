@@ -47,7 +47,7 @@ extension TranscriptionService {
             speakers: Self.speakerOptions(from: config),
             onMicProgress: onMicProgress,
             onSysProgress: onSysProgress,
-            onSeparatingSpeakers: { Task { @MainActor in run.isSeparatingSpeakers = true } }
+            onSeparationStage: { stage in Task { @MainActor in run.speakerStage = stage } }
         )
         let task = Task.detached(priority: .userInitiated) { () -> [LabeledSegment] in
             try Task.checkCancellation()
