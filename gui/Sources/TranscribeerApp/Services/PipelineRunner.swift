@@ -75,6 +75,18 @@ final class PipelineRunner {
     /// Stops the recording when the capture files cannot be written.
     let writeFailureGuard = WriteFailureGuard()
 
+    /// Notes the user writes on the recording page. Saved while typing, when
+    /// the capture stops and when the app quits.
+    let recordingNotes = RecordingNotes()
+    /// Capture monitors of the running recording, for the live level meter.
+    private(set) var liveCapture: LiveCapture?
+    /// When the user asked to stop the running recording. The files close and
+    /// the mix runs after it, so the page shows that it saves.
+    private(set) var recordingStopRequestedAt: Date?
+    /// The recording the user chose to discard: it goes to the Trash when the
+    /// capture has stopped, with no processing.
+    @ObservationIgnored var discardRequestedSession: URL?
+
     /// Observable source of meeting participants scraped from Zoom's UI.
     /// Kept as a property so the UI layer can read `.snapshot` for live state.
     /// Started/stopped in lock-step with recording to avoid background AX
@@ -151,6 +163,9 @@ final class PipelineRunner {
         currentSession = session
         recordingLaneSessions.insert(session)
         promptProfile = nil
+        recordingStopRequestedAt = nil
+        discardRequestedSession = nil
+        recordingNotes.begin(session: session)
         let startTime = Date()
         // Persist start time immediately so it’s visible in the sidebar
         // while the recording is still in progress.
@@ -173,6 +188,8 @@ final class PipelineRunner {
 
     func stopRecording() {
         guard state.isRecording else { return }
+        if recordingStopRequestedAt == nil { recordingStopRequestedAt = Date() }
+        recordingNotes.flush()
         CaptureService.stop()
     }
 
@@ -232,6 +249,7 @@ final class PipelineRunner {
         writeFailureGuard.log = logger.log
         writeFailureGuard.onStop = { [weak self] in self?.stopRecording() }
         writeFailureGuard.start(writeHealth)
+        liveCapture = LiveCapture(mic: micActivity, system: sysActivity, writeHealth: writeHealth)
         let recordResult = await CaptureService.record(
             to: session,
             duration: nil,
@@ -240,11 +258,14 @@ final class PipelineRunner {
             sysActivity: sysActivity,
             writeHealth: writeHealth
         )
+        liveCapture = nil
         silentAudioWatcher.stop()
         lowDiskGuard.stop()
         writeFailureGuard.stop()
         stopParticipantsCapture()
+        recordingNotes.end()
         releaseRecordingState()
+        if discardIfRequested(session, logger: logger) { return }
 
         switch recordResult {
         case .permissionDenied(let detail):

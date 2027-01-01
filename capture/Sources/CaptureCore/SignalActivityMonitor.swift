@@ -32,10 +32,12 @@ public struct SignalActivity: Equatable, Sendable {
 
 /// Records, per buffer, whether a capture stream carries any signal.
 ///
-/// It only stores timestamps. The decision to warn lives in the app, which
-/// reads `snapshot()` on its own schedule. The per-buffer path does one
+/// It only stores timestamps and the loudest peak since the last read. The
+/// decision to warn lives in the app, which reads `snapshot()` and
+/// `takePeakLevel()` on its own schedule. The per-buffer path does one
 /// `vDSP_maxmgv` per channel and takes an unfair lock: no allocation and no
-/// UI work.
+/// UI work. It runs on the task that writes the file, never in the Core Audio
+/// callback.
 ///
 /// "Signal" means any sample that is not exactly zero. A live microphone in a
 /// silent room still sends dither and noise; only a dead input (closed
@@ -44,6 +46,8 @@ public final class SignalActivityMonitor: Sendable {
     private struct State {
         var activity = SignalActivity()
         var generation: Int?
+        /// Loudest sample magnitude (0...1) since the last `takePeakLevel()`.
+        var peakSinceRead: Float = 0
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -58,7 +62,10 @@ public final class SignalActivityMonitor: Sendable {
     /// Mark the stream as stopped. Rules do not judge a stopped stream, so
     /// the time spent mixing after Stop never counts as silence.
     public func disarm() {
-        state.withLock { $0.activity.armedAt = nil }
+        state.withLock { state in
+            state.activity.armedAt = nil
+            state.peakSinceRead = 0
+        }
     }
 
     /// Record one buffer. Safe to call from any thread.
@@ -67,8 +74,11 @@ public final class SignalActivityMonitor: Sendable {
         generation: Int,
         at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
     ) {
-        let hasSignal = Self.containsSignal(buffer)
+        let peak = Self.peak(buffer)
+        // A format `peak` cannot read counts as signal, so it never warns.
+        let hasSignal = peak.map { $0 != 0 } ?? true
         state.withLock { state in
+            if let peak, peak > state.peakSinceRead { state.peakSinceRead = peak }
             if state.generation != generation {
                 state.generation = generation
                 state.activity.generationStartedAt = uptime
@@ -84,11 +94,26 @@ public final class SignalActivityMonitor: Sendable {
         state.withLock { $0.activity }
     }
 
+    /// The loudest sample magnitude (0 = silence, 1 = full scale) since the
+    /// last call, for a live level meter. Resets to 0, so it needs one reader.
+    public func takePeakLevel() -> Float {
+        state.withLock { state in
+            defer { state.peakSinceRead = 0 }
+            return state.peakSinceRead
+        }
+    }
+
     /// True when any sample in the buffer is not exactly zero. A format this
     /// cannot read counts as signal, so an unknown format never warns.
     static func containsSignal(_ buffer: AVAudioPCMBuffer) -> Bool {
+        peak(buffer).map { $0 != 0 } ?? true
+    }
+
+    /// The largest sample magnitude in the buffer, scaled to 0...1. Nil for a
+    /// sample format it cannot read. Reads the samples in place: no copy.
+    static func peak(_ buffer: AVAudioPCMBuffer) -> Float? {
         let frames = Int(buffer.frameLength)
-        guard frames > 0 else { return false }
+        guard frames > 0 else { return 0 }
         let format = buffer.format
         let channels = Int(format.channelCount)
         // Interleaved data sits in one buffer of frames * channels samples.
@@ -96,23 +121,28 @@ public final class SignalActivityMonitor: Sendable {
         let samplesPerPlane = format.isInterleaved ? frames * channels : frames
 
         if let data = buffer.floatChannelData {
+            var peak: Float = 0
             for plane in 0..<planes {
-                var peak: Float = 0
-                vDSP_maxmgv(data[plane], 1, &peak, vDSP_Length(samplesPerPlane))
-                if peak != 0 { return true }
+                var planePeak: Float = 0
+                vDSP_maxmgv(data[plane], 1, &planePeak, vDSP_Length(samplesPerPlane))
+                peak = max(peak, planePeak)
             }
-            return false
+            return min(peak, 1)
         }
         if let data = buffer.int16ChannelData {
-            return (0..<planes).contains { plane in
-                UnsafeBufferPointer(start: data[plane], count: samplesPerPlane).contains { $0 != 0 }
+            let peak = (0..<planes).reduce(UInt16(0)) { peak, plane in
+                UnsafeBufferPointer(start: data[plane], count: samplesPerPlane)
+                    .reduce(peak) { max($0, $1.magnitude) }
             }
+            return min(Float(peak) / Float(Int16.max), 1)
         }
         if let data = buffer.int32ChannelData {
-            return (0..<planes).contains { plane in
-                UnsafeBufferPointer(start: data[plane], count: samplesPerPlane).contains { $0 != 0 }
+            let peak = (0..<planes).reduce(UInt32(0)) { peak, plane in
+                UnsafeBufferPointer(start: data[plane], count: samplesPerPlane)
+                    .reduce(peak) { max($0, $1.magnitude) }
             }
+            return min(Float(peak) / Float(Int32.max), 1)
         }
-        return true
+        return nil
     }
 }

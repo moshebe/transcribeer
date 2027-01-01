@@ -60,6 +60,7 @@ struct HistoryView: View {
     /// scene directly.
     @Environment(\.openSettings) private var openSettingsEnv
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationSplitView {
@@ -73,6 +74,8 @@ struct HistoryView: View {
                 )
                 detailPanel
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // After Stop, the recording page fades into the session.
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: recordingPageSession)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) { SessionStatusToast(statusText: $statusText) }
@@ -216,10 +219,7 @@ struct HistoryView: View {
     /// macOS App menu or ⌘, (which aren't obvious if the menu bar extras are
     /// hidden behind the notch).
     private var settingsButton: some View {
-        Button {
-            NSApp.activate(ignoringOtherApps: true)
-            openSettingsEnv()
-        } label: {
+        Button(action: openSettings) {
             Image(systemName: "gearshape")
         }
         .help("Settings (⌘,)")
@@ -337,6 +337,10 @@ struct HistoryView: View {
         // produced sessions and artifacts show up immediately.
         refresh()
 
+        // The recording ended: read the session again, with its notes.
+        if old.isRecording, !new.isRecording, let id = selectedSessionID {
+            loadDetail(sessionID: id)
+        }
         if let id = HistorySelection.afterStateChange(from: old, to: new, currentSession: runner.currentSession) {
             selectedSessionIDs = [id]
             loadDetail(sessionID: id)
@@ -475,16 +479,19 @@ struct HistoryView: View {
                 runner: runner,
                 sessions: sessions,
                 config: config,
-                onOpenSettings: {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openSettingsEnv()
-                },
+                onOpenSettings: openSettings,
                 onTryAgain: tryAgain,
                 onDismissFailure: { session in
                     SessionManager.clearFailure(session.path)
                     refresh()
                 },
             )
+        } else if let recording = recordingPageSession {
+            RecordingView(
+                runner: runner, config: config, page: recording, onRenamed: refresh, onOpenSettings: openSettings,
+            )
+            .id(recording.session)
+            .transition(.opacity)
         } else if let session = selectedSession, let detail {
             SessionDetailView(
                 session: session,
@@ -559,6 +566,17 @@ struct HistoryView: View {
     }
 
     // MARK: - Helpers
+
+    private func openSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        openSettingsEnv()
+    }
+
+    /// The session to show as the recording page: the selected one, while
+    /// it records.
+    private var recordingPageSession: HistorySelection.RecordingPage? {
+        HistorySelection.recordingPage(runner.state, session: runner.currentSession, selected: selectedSessionID)
+    }
 
     private var filteredSessions: [Session] {
         let hits = activeContentHits

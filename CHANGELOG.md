@@ -16,6 +16,10 @@ New:
 - The menu bar, the toolbar and the Dock menu show one line while several meetings process, for example "Processing 3 meetings".
 - A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
 - A subscription tool that prints nothing for 5 minutes (Codex: 15) is stopped, and the summary fails with an error that says so.
+- A recording page in the main window while you record: the time, a title you can edit, a live level for your microphone and for the meeting audio, and notes for the summary. A source that is silent or cannot be saved shows a warning with what to check. Stop and Save, or Discard (after a question) to move the recording to the Trash. After Stop the page fades into the session.
+- Notes written during a recording are saved as you type, when the recording stops and when the app quits.
+- The level meter reads the audio only while the window is on screen. With Reduce Motion the meter moves in steps, without animation.
+- Hebrew notes sit on the right side of the notes editor.
 
 Changed:
 - "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
