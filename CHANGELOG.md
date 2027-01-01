@@ -25,7 +25,7 @@ Fixed:
 - Microphone speech is no longer always labelled "You". Every backend, on this Mac or in the cloud, now uses the same rules:
   - In a call (speech on the meeting audio), the microphone is "You" and the meeting audio is "Them", as before.
   - In a meeting in a room (no speech on the meeting audio), microphone lines are labelled "Speaker".
-  - With "Run diarization on mic when multiple speakers share it" on, the voices on the microphone are separated on this Mac as "Speaker 0", "Speaker 1", and so on. In a call with only you at the microphone, your lines stay "You". Before, only the WhisperKit backend used this setting.
+  - With "Run diarization on mic when multiple speakers share it" on, the voices on the microphone are separated on this Mac as "Speaker 0", "Speaker 1", and so on. In a call with only you at the microphone, your lines stay "You". Before, only the WhisperKit backend used this setting. The separation runs on this Mac one meeting at a time, and the progress shows "Separating speakers…".
   - If the separation fails, the transcript is kept with the labels above. Before, the WhisperKit backend lost the transcript.
   - Existing transcripts keep their labels. To correct one, transcribe it again.
 - Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.

@@ -42,15 +42,19 @@ public enum TinyASRTranscriber {
         public var onDownload: (@Sendable (Double) -> Void)?
         public var onMic: (@Sendable (Double) -> Void)?
         public var onSys: (@Sendable (Double) -> Void)?
+        /// Called when mic speaker separation starts or waits for its turn.
+        public var onSeparatingSpeakers: (@Sendable () -> Void)?
 
         public init(
             onDownload: (@Sendable (Double) -> Void)? = nil,
             onMic: (@Sendable (Double) -> Void)? = nil,
-            onSys: (@Sendable (Double) -> Void)? = nil
+            onSys: (@Sendable (Double) -> Void)? = nil,
+            onSeparatingSpeakers: (@Sendable () -> Void)? = nil
         ) {
             self.onDownload = onDownload
             self.onMic = onMic
             self.onSys = onSys
+            self.onSeparatingSpeakers = onSeparatingSpeakers
         }
     }
 
@@ -125,7 +129,8 @@ public enum TinyASRTranscriber {
             sysSegments: sys,
             micURL: micURL,
             timing: timing,
-            options: options.speakers
+            options: options.speakers,
+            onSeparatingSpeakers: progress.onSeparatingSpeakers
         )
         return .init(segments: merged, detectedLanguage: languages.detected)
     }

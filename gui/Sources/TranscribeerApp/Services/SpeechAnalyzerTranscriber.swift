@@ -36,6 +36,7 @@ enum SpeechAnalyzerTranscriber {
         timing: DualSourceTranscriber.TimingInfo,
         onMicProgress: (@Sendable (Double) -> Void)? = nil,
         onSysProgress: (@Sendable (Double) -> Void)? = nil,
+        onSeparatingSpeakers: (@Sendable () -> Void)? = nil,
     ) async throws -> DualSourceTranscriber.TranscriptionOutput {
         let locale = try await resolveLocale(config.language)
         logger.info("using locale \(locale.identifier, privacy: .public)")
@@ -63,6 +64,7 @@ enum SpeechAnalyzerTranscriber {
                 micURL: micURL,
                 timing: timing,
                 options: TranscriptionService.speakerOptions(from: config),
+                onSeparatingSpeakers: onSeparatingSpeakers,
             )
             return .init(
                 segments: merged,

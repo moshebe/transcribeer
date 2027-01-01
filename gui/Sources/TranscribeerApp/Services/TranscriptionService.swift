@@ -303,7 +303,8 @@ final class TranscriptionService {
                 timing: timing,
                 budget: budget,
                 onMicProgress: onMicProgress,
-                onSysProgress: onSysProgress
+                onSysProgress: onSysProgress,
+                onSeparatingSpeakers: { Task { @MainActor in run.isSeparatingSpeakers = true } }
             )
         }
         defer { run.end() }

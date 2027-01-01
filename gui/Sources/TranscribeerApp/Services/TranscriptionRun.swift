@@ -23,9 +23,14 @@ final class TranscriptionRun {
     /// language or when nothing was detected.
     var detectedLanguage: String?
 
-    /// What the cloud path does now ("Transcribing 3 of 6 chunks · OpenAI").
-    /// `nil` outside cloud transcription.
+    /// `true` from the start of mic speaker separation, also while it waits
+    /// for its turn (`DiarizationGate`), to the end of the run.
+    var isSeparatingSpeakers = false
+
+    /// What the run does now: "Separating speakers…" on any backend, or the
+    /// cloud step ("Transcribing 3 of 6 chunks · OpenAI"). `nil` otherwise.
     var phase: String? {
+        if isSeparatingSpeakers { return "Separating speakers…" }
         guard let backendName = cloudBackendName else { return nil }
         let snapshots = [micSnapshot, sysSnapshot].compactMap { $0 }
         let total = snapshots.reduce(0) { $0 + $1.total }
@@ -46,6 +51,7 @@ final class TranscriptionRun {
         sysSnapshot = nil
         liveSegments = []
         detectedLanguage = nil
+        isSeparatingSpeakers = false
     }
 
     /// Clear the progress values when the run ends. Keeps the segments and
@@ -57,6 +63,7 @@ final class TranscriptionRun {
         micSnapshot = nil
         sysSnapshot = nil
         cloudBackendName = nil
+        isSeparatingSpeakers = false
     }
 
     func applyMicProgress(_ value: Double) {

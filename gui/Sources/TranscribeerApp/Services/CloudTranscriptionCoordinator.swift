@@ -20,6 +20,7 @@ enum CloudTranscriptionCoordinator {
         let speakers: DualSourceTranscriber.SpeakerOptions
         let onMicProgress: @Sendable (CloudProgressTracker.Snapshot) -> Void
         let onSysProgress: @Sendable (CloudProgressTracker.Snapshot) -> Void
+        var onSeparatingSpeakers: (@Sendable () -> Void)?
     }
 
     /// Transcribe both sources in parallel via the cloud API, drop silent
@@ -61,7 +62,8 @@ enum CloudTranscriptionCoordinator {
             micURL: cfg.micURL,
             timing: cfg.timing,
             options: cfg.speakers,
-            diarize: diarize
+            diarize: diarize,
+            onSeparatingSpeakers: cfg.onSeparatingSpeakers
         )
     }
 

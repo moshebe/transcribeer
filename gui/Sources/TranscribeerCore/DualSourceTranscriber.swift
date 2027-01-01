@@ -51,7 +51,8 @@ public enum DualSourceTranscriber {
         timing: TimingInfo,
         budget: TranscriptionBudget = .conservative,
         onMicProgress: (@Sendable (Double) -> Void)? = nil,
-        onSysProgress: (@Sendable (Double) -> Void)? = nil
+        onSysProgress: (@Sendable (Double) -> Void)? = nil,
+        onSeparatingSpeakers: (@Sendable () -> Void)? = nil
     ) async throws -> TranscriptionOutput {
         let micURL = SourceAudioFiles.preferredURL(in: session, source: .mic)
         let sysURL = SourceAudioFiles.preferredURL(in: session, source: .sys)
@@ -63,7 +64,7 @@ public enum DualSourceTranscriber {
                 timing: timing,
                 cfg: cfg,
                 budget: budget,
-                progress: .init(mic: onMicProgress, sys: onSysProgress)
+                progress: .init(mic: onMicProgress, sys: onSysProgress, separating: onSeparatingSpeakers)
             )
         }
 
@@ -130,6 +131,7 @@ public enum DualSourceTranscriber {
     internal struct ProgressCallbacks: Sendable {
         let mic: (@Sendable (Double) -> Void)?
         let sys: (@Sendable (Double) -> Void)?
+        var separating: (@Sendable () -> Void)?
     }
 
     internal static func transcribeDual(
@@ -214,7 +216,8 @@ public enum DualSourceTranscriber {
             sysSegments: sysSegments,
             micURL: mic,
             timing: timing,
-            options: SpeakerOptions(audio: cfg.audio, numSpeakers: cfg.numSpeakers)
+            options: SpeakerOptions(audio: cfg.audio, numSpeakers: cfg.numSpeakers),
+            onSeparatingSpeakers: progress.separating
         )
         return TranscriptionOutput(segments: segments, detectedLanguage: detectedLanguage)
     }

@@ -58,14 +58,18 @@ extension DualSourceTranscriber {
     /// never throws: the transcript may have cost money, so the text stays.
     /// Only a cancellation throws.
     ///
-    /// - Parameter diarize: `nil` uses `diarizeFunc`.
+    /// - Parameters:
+    ///   - diarize: `nil` uses `diarizeFunc`.
+    ///   - onSeparatingSpeakers: called once before the diarizer starts or
+    ///     waits for `DiarizationGate`, so the UI can say what runs.
     public static func labelAndMerge(
         micSegments: [TranscriptSegment]?,
         sysSegments: [TranscriptSegment]?,
         micURL: URL?,
         timing: TimingInfo,
         options: SpeakerOptions,
-        diarize: Diarizer? = nil
+        diarize: Diarizer? = nil,
+        onSeparatingSpeakers: (@Sendable () -> Void)? = nil
     ) async throws -> [LabeledSegment] {
         let (micOffset, sysOffset) = streamOffsets(timing)
         let sysHasSpeech = !(sysSegments ?? []).isEmpty
@@ -74,7 +78,8 @@ extension DualSourceTranscriber {
             micURL: micURL,
             sysHasSpeech: sysHasSpeech,
             options: options,
-            diarize: diarize
+            diarize: diarize,
+            onSeparatingSpeakers: onSeparatingSpeakers
         )
         let micShifted = mic.map { seg in
             LabeledSegment(start: seg.start + micOffset, end: seg.end + micOffset, speaker: seg.speaker, text: seg.text)
@@ -108,14 +113,16 @@ extension DualSourceTranscriber {
         micURL: URL?,
         sysHasSpeech: Bool,
         options: SpeakerOptions,
-        diarize: Diarizer?
+        diarize: Diarizer?,
+        onSeparatingSpeakers: (@Sendable () -> Void)? = nil
     ) async throws -> [LabeledSegment] {
         guard !segments.isEmpty else { return [] }
 
-        if options.diarizeMic, let micURL,
-           let diarSegments = try await diarizeMic(micURL, options: options, diarize: diarize ?? diarizeFunc) {
+        if options.diarizeMic, let micURL {
+            onSeparatingSpeakers?()
+            let diarSegments = try await diarizeMic(micURL, options: options, diarize: diarize ?? diarizeFunc)
             // In a call, one voice at the microphone is the user.
-            if !(sysHasSpeech && isSingleVoice(diarSegments)) {
+            if let diarSegments, !(sysHasSpeech && isSingleVoice(diarSegments)) {
                 return TranscriptFormatter.assignSpeakers(whisperSegments: segments, diarSegments: diarSegments)
             }
         }

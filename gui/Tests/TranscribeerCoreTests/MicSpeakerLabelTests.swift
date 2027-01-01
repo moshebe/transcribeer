@@ -118,6 +118,23 @@ struct MicSpeakerLabelTests {
         #expect(result.map(\.speaker) == ["Speaker 0", "Speaker 0"])
     }
 
+    @Test("The separation stage is reported once with diarization on, never with it off")
+    func separatingSpeakersCallback() async throws {
+        for diarizeMic in [true, false] {
+            let calls = Counter()
+            _ = try await DualSourceTranscriber.labelAndMerge(
+                micSegments: Self.micSegments,
+                sysSegments: nil,
+                micURL: Self.micURL,
+                timing: .init(micStartEpoch: 0, sysStartEpoch: nil),
+                options: .init(selfLabel: "You", otherLabel: "Them", diarizeMic: diarizeMic),
+                diarize: { _, _ in [] },
+                onSeparatingSpeakers: { calls.add() }
+            )
+            #expect(calls.value == (diarizeMic ? 1 : 0))
+        }
+    }
+
     @Test("Diarization off: the diarizer is not called")
     func diarizationOffSkipsDiarizer() async throws {
         let result = try await DualSourceTranscriber.labelAndMerge(
@@ -208,4 +225,11 @@ struct MicSpeakerLabelTests {
             return output.segments
         }
     }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
 }
