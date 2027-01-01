@@ -1,4 +1,3 @@
-import AppKit
 import Testing
 @testable import TranscribeerApp
 
@@ -30,14 +29,16 @@ struct MainWindowPolicyTests {
     }
 
     @MainActor
-    @Test("Opening the running app again requests the main window")
-    func reopen() {
+    // No `NSApplication.shared` here: creating it in the test process breaks
+    // the timing of other main-actor tests.
+    @Test("A main window request waits for the scene, later ones arrive at once")
+    func requests() {
         let delegate = AppDelegate()
         var requests = 0
 
-        _ = delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false)
+        delegate.mainWindowRequests.deliver(())
         delegate.mainWindowRequests.setHandler { _ in requests += 1 }
-        _ = delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: true)
+        delegate.mainWindowRequests.deliver(())
 
         #expect(requests == 2)
     }
