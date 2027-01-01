@@ -97,6 +97,7 @@ struct UsageServiceRow: View {
         case .transcription: "Transcription"
         case .summary: "Summary"
         case .outline: "Outline"
+        case .profile: "Profile writing"
         }
     }
 

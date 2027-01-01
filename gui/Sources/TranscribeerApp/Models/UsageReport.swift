@@ -127,12 +127,17 @@ struct UsageReport: Equatable, Sendable {
     }
 
     /// Paid first, then subscriptions, then this Mac; transcription before
-    /// summary, then outline; then by name.
+    /// summary, then outline, then profile; then by name.
     private static func sorted(_ totals: [UsageTotal]) -> [UsageTotal] {
         let order = UsageBilling.allCases
         func rank(_ total: UsageTotal) -> Int {
-            (order.firstIndex(of: total.billing) ?? 0) * 3
-                + (total.stage == .transcription ? 0 : total.stage == .summary ? 1 : 2)
+            let stage = switch total.stage {
+            case .transcription: 0
+            case .summary: 1
+            case .outline: 2
+            case .profile: 3
+            }
+            return (order.firstIndex(of: total.billing) ?? 0) * 4 + stage
         }
         return totals.sorted { lhs, rhs in
             (rank(lhs), lhs.serviceName, lhs.model ?? "") < (rank(rhs), rhs.serviceName, rhs.model ?? "")
