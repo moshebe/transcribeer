@@ -29,8 +29,6 @@ struct MainWindowPolicyTests {
     }
 
     @MainActor
-    // No `NSApplication.shared` here: creating it in the test process breaks
-    // the timing of other main-actor tests.
     @Test("A main window request waits for the scene, later ones arrive at once")
     func requests() {
         let delegate = AppDelegate()
