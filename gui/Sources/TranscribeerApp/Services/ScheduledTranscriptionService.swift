@@ -109,7 +109,7 @@ final class ScheduledTranscriptionService {
         if !session.hasTranscript, session.hasAudio {
             let result = await runner.transcribeSession(session.path, config: config)
             if !result.ok {
-                logger.error("scheduled transcribe failed for \(session.path.path, privacy: .public): \(result.error, privacy: .public)")
+                logger.error("scheduled transcribe failed for \(session.path.path, privacy: .public): \(result.error, privacy: .private)")
                 return
             }
         }
@@ -122,7 +122,7 @@ final class ScheduledTranscriptionService {
         if txExists, !smExists {
             let result = await runner.summarizeSession(session.path, config: config, profile: nil)
             if !result.ok {
-                logger.error("scheduled summarize failed for \(session.path.path, privacy: .public): \(result.error, privacy: .public)")
+                logger.error("scheduled summarize failed for \(session.path.path, privacy: .public): \(result.error, privacy: .private)")
             }
         }
     }

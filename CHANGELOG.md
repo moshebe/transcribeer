@@ -5,6 +5,11 @@ All notable changes are documented here.
 ## Unreleased
 
 New:
+- Opening the app from Spotlight, Finder or the Dock shows the main window, also when the app already runs. The "open app" hotkey does the same. A start at login stays in the menu bar.
+- A new session page: a comfortable text width, larger text, and the player with its waveform at the bottom.
+- Hebrew and English in one summary: each paragraph and list reads from its own side.
+- An empty Summary or Transcript tab says why it is empty and has the button for the next step. A failure shows its reason there.
+- The header says where the transcript and the summary were made. Click it for the model, tokens and cost.
 - Several meetings are processed at the same time. Cloud transcriptions and summaries run in parallel up to a limit for each place where they run; work on this Mac still runs one at a time and waits while you record. Two jobs never run for the same meeting, and each result goes to its own meeting with its own language and usage. Stop cancels one job and leaves the others running. The nightly batch uses the same limits.
 - Settings → Pipeline has a section "How many run at once": a limit for transcriptions and for summaries with an API key (1 to 6, default 2 and 3) and with a subscription (1 to 2 and 1 to 3, default 1 and 2). The limits are saved under `[pipeline]` in config.toml.
 - A Queue row at the top of the History sidebar opens the queue: what runs now and where, with progress and Stop; what waits and why, with Run next and Remove; and meetings whose last run failed, with Try again.
@@ -12,7 +17,19 @@ New:
 - A summary with an API key (OpenAI, Anthropic, Gemini) is tried again after a busy service (429), a server error (5xx) or a lost connection, up to 4 times, when no text has arrived yet.
 - A subscription tool that prints nothing for 5 minutes is stopped, and the summary fails with an error that says so.
 
+Changed:
+- "Summarize Again…" opens the options for the next summary: focus, prompt profile, model and language.
+- New app icon: a simpler beer mug with a voice waveform. It stays clear at small sizes and has the same margin as other Mac icons.
+
 Fixed:
+- Meeting titles, window titles, participant names and tool error text are no longer written to the system log in plain text.
+- A damaged `meta.json` is kept as `meta.damaged-<time>.json` before the app writes over it, so its fields are not lost. A `meta.json` that cannot be read or copied is not written over.
+- Exported notes and audio of two meetings with the same title on the same day no longer overwrite each other. The second export gets the meeting time in its name, and names stay the same on later exports.
+- If an earlier version let two exports overwrite each other, export the older meeting again (for example, summarize it again). It gets its own files again, with its time in the name.
+- A free-space reading of 0 on a healthy disk no longer stops a recording. The app checks it against the plain free-space value.
+- A recording now stops with a notification when its audio cannot be saved for about 5 seconds, for example when the sessions drive is removed. Before, the audio was lost with no warning. If the drive was removed, connect it and open Transcribeer again: the app recovers the audio saved before the stop.
+- When the microphone or the meeting audio cannot be saved after a device change, a notification says so. The recording continues with the other audio.
+- The app no longer crashes when a Bluetooth headset changes its audio format while the microphone starts. The microphone tries again instead.
 - A cloud transcription no longer saves the language that an earlier on-device run detected.
 - A meeting that is still transcribing after its recording no longer accepts a second transcription from History, so one call is not transcribed and paid for twice.
 

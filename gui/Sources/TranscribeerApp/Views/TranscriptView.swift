@@ -45,13 +45,14 @@ struct TranscriptView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                         TranscriptRow(
                             line: line,
                             isActive: isActive(line),
                             onSeek: onSeek,
                             otherLabel: otherLabel,
+                            timeWidth: timeWidth,
                             searchQuery: searchQuery,
                             activeOccurrence: index == activeLineIndex ? activeOccurrence : nil
                         )
@@ -62,9 +63,8 @@ struct TranscriptView: View {
                         streamingIndicator
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 16)
+                .pageColumn()
             }
             .onChange(of: lines.count) { _, _ in
                 guard isStreaming, let last = lines.last else { return }
@@ -82,6 +82,9 @@ struct TranscriptView: View {
             .onChange(of: activeLineIndex) { _, _ in scrollToActiveMatch(proxy) }
         }
     }
+
+    /// One width for all rows. Times from one hour on are longer.
+    private var timeWidth: CGFloat { (lines.last?.start ?? 0) >= 3600 ? 64 : 46 }
 
     private func scrollToActiveMatch(_ proxy: ScrollViewProxy) {
         guard let activeLineIndex, lines.indices.contains(activeLineIndex) else { return }
@@ -113,70 +116,57 @@ private struct TranscriptRow: View {
     let isActive: Bool
     let onSeek: (Double) -> Void
     let otherLabel: String?
+    let timeWidth: CGFloat
     let searchQuery: String
     /// Non-nil only when this row holds the current find match; identifies
     /// which occurrence within the line's text gets the active accent.
     let activeOccurrence: Int?
 
     private var isRTL: Bool { TextDirection.paragraphDirection(line.text) == .rightToLeft }
-    private var direction: LayoutDirection { isRTL ? .rightToLeft : .leftToRight }
-    // Always `.leading` — the `\.layoutDirection` env on the Text already
-    // flips leading→right for RTL. Using `.trailing` under an RTL env would
-    // align wrapped lines to the left edge (wrong for Hebrew/Arabic).
-    private var textAlignment: TextAlignment { .leading }
-    private var frameAlignment: Alignment { isRTL ? .trailing : .leading }
-    private var activeEdge: Alignment { isRTL ? .trailing : .leading }
 
     var body: some View {
-        VStack(alignment: isRTL ? .trailing : .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Button {
-                    onSeek(line.start)
-                } label: {
-                    Text(formatTimestamp(line.start))
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.tint)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.accentColor.opacity(0.1)),
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Jump to \(formatTimestamp(line.start))")
-
-                Text(line.speaker)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(speakerColor(for: line.speaker))
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Button {
+                onSeek(line.start)
+            } label: {
+                Text(formatTimestamp(line.start))
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.tint)
+                    .contentShape(Rectangle())
             }
-            // Timestamp + speaker chip always read left-to-right — MM:SS and
-            // "Speaker 1" aren't localized strings. The body flips separately.
-            .environment(\.layoutDirection, .leftToRight)
-            .frame(maxWidth: .infinity, alignment: frameAlignment)
+            .buttonStyle(.plain)
+            .lineLimit(1)
+            .frame(width: timeWidth, alignment: .leading)
+            .help("Jump to \(formatTimestamp(line.start))")
 
-            Text(TextMatcher.highlighted(text: line.text, query: searchQuery, activeOccurrence: activeOccurrence))
-                .font(.system(size: 13))
-                .lineSpacing(3)
-                .multilineTextAlignment(textAlignment)
-                .environment(\.layoutDirection, direction)
+            Text(speech)
+                .font(.system(size: PageStyle.textSize))
+                .lineSpacing(PageStyle.lineSpacing)
+                // `.leading` is the right edge when the layout direction is RTL.
+                .multilineTextAlignment(.leading)
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: frameAlignment)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 10)
         .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(isActive ? Color.accentColor.opacity(0.08) : Color.clear),
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isActive ? Color.accentColor.opacity(0.12) : Color.clear),
         )
-        .overlay(alignment: activeEdge) {
-            if isActive {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.accentColor)
-                    .frame(width: 3)
-            }
-        }
         .animation(.easeInOut(duration: 0.15), value: isActive)
+    }
+
+    /// "Speaker: text" as one paragraph. The isolates keep a speaker name in
+    /// the other script from changing the order of the words next to it. A
+    /// name in the same script needs none, and copied text stays clean.
+    private var speech: AttributedString {
+        let isOtherScript = TextDirection.startsRightToLeft(line.speaker) != isRTL
+        var speaker = AttributedString(isOtherScript ? "\u{2068}\(line.speaker)\u{2069}: " : "\(line.speaker): ")
+        speaker.font = .system(size: PageStyle.textSize, weight: .semibold)
+        speaker.foregroundColor = speakerColor(for: line.speaker)
+        return speaker
+            + TextMatcher.highlighted(text: line.text, query: searchQuery, activeOccurrence: activeOccurrence)
     }
 
     private func formatTimestamp(_ seconds: Double) -> String {
@@ -201,9 +191,9 @@ private struct TranscriptRow: View {
     private func speakerColor(for speaker: String) -> Color {
         guard speaker != "???" else { return .secondary }
         if let otherLabel, speaker == otherLabel {
-            return .red
+            return .brown
         }
-        let palette: [Color] = [.blue, .purple, .teal, .orange, .pink, .indigo, .green]
+        let palette: [Color] = [.blue, .purple, .orange, .pink, .indigo, .green]
         return palette[Self.stableHash(speaker) % palette.count]
     }
 
@@ -228,10 +218,9 @@ private struct TranscriptRow: View {
 /// wrapping only flip when the surrounding `layoutDirection` is RTL —
 /// otherwise a Hebrew sentence reads as if glued together backwards.
 ///
-/// `containsRightToLeft`: any single strong RTL character flips the whole
-/// block to RTL. The summary view uses it, because it renders one block.
 /// `paragraphDirection`: the dominant script decides. The transcript uses it
 /// for each line, so an English line with one Hebrew word stays LTR.
+/// `SummaryBlocks` decides for each block of a summary.
 enum TextDirection {
     /// Natural direction of one paragraph: the script with more letters wins.
     ///
@@ -257,10 +246,19 @@ enum TextDirection {
             || (0xFE70...0xFEFF).contains(value)
     }
 
-    /// Returns `true` if `text` contains any Unicode strong right-to-left
-    /// character. Covers Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan,
-    /// Mandaic — all of `U+0590…U+08FF` — plus Arabic presentation forms.
-    static func containsRightToLeft(_ text: String) -> Bool {
-        text.unicodeScalars.contains { isRightToLeft($0.value) }
+    /// Whether the first letter of `text` is right-to-left.
+    static func startsRightToLeft(_ text: String) -> Bool {
+        text.first(where: \.isLetter)?.unicodeScalars.contains { isRightToLeft($0.value) } ?? false
+    }
+
+    /// Share of the letters in `text` that are right-to-left, from 0 to 1.
+    static func rightToLeftShare(_ text: String) -> Double {
+        var rtl = 0
+        var letters = 0
+        for character in text where character.isLetter {
+            letters += 1
+            if character.unicodeScalars.contains(where: { isRightToLeft($0.value) }) { rtl += 1 }
+        }
+        return letters == 0 ? 0 : Double(rtl) / Double(letters)
     }
 }

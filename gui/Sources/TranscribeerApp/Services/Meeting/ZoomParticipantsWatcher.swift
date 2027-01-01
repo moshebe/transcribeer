@@ -142,7 +142,7 @@ final class ZoomParticipantsWatcher {
         let leftStr = left.isEmpty ? "-" : left.joined(separator: ",")
         let speakingStr = speaking.isEmpty ? "-" : speaking.joined(separator: ",")
         logger.info(
-            "participants changed: +[\(joinedStr, privacy: .public)] -[\(leftStr, privacy: .public)] speaking=[\(speakingStr, privacy: .public)]",
+            "participants changed: +[\(joinedStr, privacy: .private)] -[\(leftStr, privacy: .private)] speaking=[\(speakingStr, privacy: .private)]",
         )
     }
 
@@ -158,7 +158,7 @@ final class ZoomParticipantsWatcher {
             return "\(participant.displayName)\(suffix)"
         }
         logger.info(
-            "panel open, \(snapshot.count, privacy: .public) participant(s): \(names.joined(separator: "; "), privacy: .public)",
+            "panel open, \(snapshot.count, privacy: .public) participant(s): \(names.joined(separator: "; "), privacy: .private)",
         )
     }
 

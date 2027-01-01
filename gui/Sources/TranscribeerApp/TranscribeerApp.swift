@@ -268,6 +268,9 @@ struct TranscribeerApp: App {
         appDelegate.completions.setHandler { action in
             Task { @MainActor in performCompletion(action) }
         }
+        appDelegate.mainWindowRequests.setHandler { _ in
+            Task { @MainActor in showMainWindow() }
+        }
         appDelegate.onCancelAutoRecord = {
             Task { @MainActor in
                 cancelAutoRecordCountdown()
@@ -315,6 +318,12 @@ struct TranscribeerApp: App {
     private func showFirstRunOnboardingIfNeeded() {
         guard onboardingState.shouldShowOnboarding else { return }
         openWindow(id: "onboarding")
+    }
+
+    /// Show History, or the setup wizard while setup is not finished.
+    private func showMainWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: onboardingState.shouldShowOnboarding ? "onboarding" : "history")
     }
 
     // MARK: - Meeting integration
