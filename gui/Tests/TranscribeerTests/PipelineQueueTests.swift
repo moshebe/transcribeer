@@ -8,11 +8,6 @@ import Testing
 struct PipelineQueueTests {
     private let recording = AppState.recording(startTime: Date(timeIntervalSince1970: 0))
 
-    private func tempLogger() -> SessionLogger {
-        SessionLogger(logPath: FileManager.default.temporaryDirectory
-            .appendingPathComponent("run-\(UUID().uuidString).log"))
-    }
-
     @Test("Processing phases don't replace a recording in progress", arguments: [
         AppState.transcribing,
         .summarizing,
@@ -49,45 +44,6 @@ struct PipelineQueueTests {
         #expect(runner.state.isBusy)
     }
 
-    @Test("On-device work waits for the recording to end")
-    func waitsForRecordingToEnd() async {
-        let runner = PipelineRunner()
-        runner.state = recording
-
-        let waiter = Task { @MainActor in
-            await runner.waitForRecordingToEnd(if: true, logger: tempLogger())
-            return runner.state
-        }
-        try? await Task.sleep(for: .milliseconds(200))
-        runner.state = .idle
-
-        #expect(await waiter.value == .idle)
-    }
-
-    @Test("Cloud work doesn't wait for the recording")
-    func cloudWorkDoesNotWait() async {
-        let runner = PipelineRunner()
-        runner.state = recording
-
-        await runner.waitForRecordingToEnd(if: false, logger: tempLogger())
-
-        #expect(runner.state == recording)
-    }
-
-    @Test("Cancelling a deferred step ends its wait")
-    func cancellationEndsWait() async {
-        let runner = PipelineRunner()
-        runner.state = recording
-
-        let waiter = Task { @MainActor in
-            await runner.waitForRecordingToEnd(if: true, logger: tempLogger())
-        }
-        waiter.cancel()
-        await waiter.value
-
-        #expect(runner.state == recording)
-    }
-
     // MARK: - Recording end
 
     @Test("Ending capture clears the recording state")
@@ -98,21 +54,6 @@ struct PipelineQueueTests {
         runner.releaseRecordingState()
 
         #expect(runner.state == .idle)
-    }
-
-    @Test("Ending capture lets deferred on-device work continue")
-    func releaseEndsWait() async {
-        let runner = PipelineRunner()
-        runner.state = recording
-
-        let waiter = Task { @MainActor in
-            await runner.waitForRecordingToEnd(if: true, logger: tempLogger())
-            return runner.state.isRecording
-        }
-        try? await Task.sleep(for: .milliseconds(200))
-        runner.releaseRecordingState()
-
-        #expect(await waiter.value == false)
     }
 
     @Test("Releasing leaves a non-recording state alone")

@@ -43,15 +43,16 @@ enum ProcessingCancel {
     static func cancel(_ job: ProcessingJob, runner: PipelineRunner) {
         let progress = job.transcription.progress
         if needsConfirmation(state: job.appState, progress: progress) {
-            guard confirm(progress: progress ?? 0) else { return }
+            let name = SessionManager.displayName(job.session)
+            guard confirm(progress: progress ?? 0, name: name) else { return }
         }
         runner.cancel(job)
     }
 
     @MainActor
-    private static func confirm(progress: Double) -> Bool {
+    private static func confirm(progress: Double, name: String? = nil) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Cancel the transcription?"
+        alert.messageText = name.map { "Cancel the transcription of “\($0)”?" } ?? "Cancel the transcription?"
         alert.informativeText = "It is \(Int(progress * 100))% done. The work done so far is lost. "
             + "The recording stays, and you can transcribe it again later."
         alert.alertStyle = .warning

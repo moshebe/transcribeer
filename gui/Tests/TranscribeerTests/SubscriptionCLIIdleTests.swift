@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import TranscribeerApp
 
@@ -48,6 +49,29 @@ struct SubscriptionCLIIdleTests {
         await #expect(throws: SubscriptionCLIError.emptyReply(.codex)) {
             try await drain(executable, idleTimeout: 3)
         }
+    }
+
+    @Test("Time that the clock does not count, such as sleep, is not idle time")
+    func sleepIsNotIdle() async throws {
+        let clock = OSAllocatedUnfairLock(initialState: TimeInterval(100))
+        let fired = OSAllocatedUnfairLock(initialState: false)
+        let watchdog = IdleWatchdog(timeout: 0.1, now: { clock.withLock { $0 } }, onIdle: {
+            fired.withLock { $0 = true }
+        })
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!fired.withLock { $0 })
+
+        clock.withLock { $0 += 1 }
+        for _ in 0..<100 where !fired.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(fired.withLock { $0 })
+        watchdog.stop()
+    }
+
+    @Test("Codex prints only at the end, so it gets more time")
+    func idleTimePerTool() {
+        #expect(SubscriptionCLI.claude.idleTimeout == 300)
+        #expect(SubscriptionCLI.cursor.idleTimeout == 300)
+        #expect(SubscriptionCLI.codex.idleTimeout == 900)
     }
 
     @Test("The error says the tool printed nothing and was stopped")

@@ -159,9 +159,15 @@ enum SubscriptionCLI: String, CaseIterable, Sendable {
     /// 1 MB for all arguments and the environment together.
     static let maxArgumentMessageBytes = 800_000
 
-    /// A tool that prints nothing for this long is stopped: it hangs, and a
-    /// hung tool would hold its place in the queue forever.
-    static let idleTimeout: TimeInterval = 300
+    /// A run that prints nothing for this long is stopped. Claude Code and
+    /// Cursor Agent print while they write. Codex prints its text at the end,
+    /// so a long meeting can be silent for minutes.
+    var idleTimeout: TimeInterval {
+        switch self {
+        case .claude, .cursor: 300
+        case .codex: 900
+        }
+    }
 
     /// Arguments for one summary. Claude Code and Codex read the transcript
     /// from standard input; Cursor Agent gets it as the last argument.

@@ -100,8 +100,8 @@ struct HistoryView: View {
         .onDisappear {
             DockVisibility.windowDidDisappear()
         }
-        .onChange(of: runner.state) { _, newState in
-            handleStateChange(newState)
+        .onChange(of: runner.state) { oldState, newState in
+            handleStateChange(from: oldState, to: newState)
         }
         // When a pipeline run (record → transcribe → summarize, or a
         // re-transcribe / re-summarize from this view) finishes for the
@@ -331,17 +331,15 @@ struct HistoryView: View {
         }
     }
 
-    private func handleStateChange(_ newState: AppState) {
+    private func handleStateChange(from old: AppState, to new: AppState) {
         // Whenever the pipeline transitions — recording starts, recording
         // ends, transcription finishes — refresh the sidebar list so newly
         // produced sessions and artifacts show up immediately.
         refresh()
 
-        // Auto-select the session the runner is actively working on so the
-        // user sees its detail without having to click the new row manually.
-        if let current = runner.currentSession, !selectedSessionIDs.contains(current.path) {
-            selectedSessionIDs = [current.path]
-            loadDetail(sessionID: current.path)
+        if let id = HistorySelection.afterStateChange(from: old, to: new, currentSession: runner.currentSession) {
+            selectedSessionIDs = [id]
+            loadDetail(sessionID: id)
         }
     }
 
@@ -482,6 +480,10 @@ struct HistoryView: View {
                     openSettingsEnv()
                 },
                 onTryAgain: tryAgain,
+                onDismissFailure: { session in
+                    SessionManager.clearFailure(session.path)
+                    refresh()
+                },
             )
         } else if let session = selectedSession, let detail {
             SessionDetailView(

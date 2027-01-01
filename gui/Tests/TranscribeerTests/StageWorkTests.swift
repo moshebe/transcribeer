@@ -58,6 +58,17 @@ struct StageWorkTests {
         #expect(runner.work(on: .summarization, for: other) == .none)
     }
 
+    @Test("A summary between stages says that it waits for a place")
+    func summaryBetweenStages() {
+        let runner = PipelineRunner()
+        let recording = job(session, .recording(summarize: true), started: true)
+        recording.stage = .summary
+        recording.phase = .betweenStages
+        runner.jobs = [recording]
+        #expect(runner.work(on: .summarization, for: session) == .waitingForPlace)
+        #expect(runner.work(on: .transcription, for: session) == .none)
+    }
+
     @Test("A waiting job counts the one that runs, and belongs to its own stage")
     func waiting() {
         let runner = PipelineRunner()

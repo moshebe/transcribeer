@@ -12,6 +12,7 @@ struct QueueView: View {
     let config: AppConfig
     let onOpenSettings: () -> Void
     let onTryAgain: (Session) -> Void
+    let onDismissFailure: (Session) -> Void
 
     var body: some View {
         let running = runner.runningJobs
@@ -50,7 +51,11 @@ struct QueueView: View {
                         if !failed.isEmpty {
                             QueueSection(title: "Needs attention", emptyText: nil) {
                                 ForEach(failed) { session in
-                                    FailedSessionRow(session: session) { onTryAgain(session) }
+                                    FailedSessionRow(
+                                        session: session,
+                                        onTryAgain: { onTryAgain(session) },
+                                        onDismiss: { onDismissFailure(session) },
+                                    )
                                 }
                             }
                         }
@@ -253,6 +258,7 @@ private struct WaitingJobRow: View {
 private struct FailedSessionRow: View {
     let session: Session
     let onTryAgain: () -> Void
+    let onDismiss: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -265,6 +271,8 @@ private struct FailedSessionRow: View {
                         .lineLimit(2)
                 }
             }
+            Button("Dismiss", action: onDismiss)
+                .accessibilityLabel("Dismiss the failure of \(session.name)")
             Button("Try again", action: onTryAgain)
                 .accessibilityLabel("Try \(session.name) again")
         }

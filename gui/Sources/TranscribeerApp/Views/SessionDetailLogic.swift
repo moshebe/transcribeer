@@ -74,6 +74,8 @@ enum SessionDetailLogic {
                 action: .removeFromQueue,
                 buttonTitle: "Remove from Queue",
             )
+        case .waitingForPlace:
+            Message(title: "The summary is next", detail: "It starts when a place is free.", action: .wait)
         case .transcriptFirst:
             Message(
                 title: "The transcript comes first",

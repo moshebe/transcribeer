@@ -34,14 +34,15 @@ enum SubscriptionCLIRunner {
     }
 
     /// `executable` is a parameter so a test can run a stand-in program.
-    /// The tool is stopped when it prints nothing for `idleTimeout` seconds.
+    /// The tool is stopped when it prints nothing for `idleTimeout` seconds
+    /// (by default the time for that tool).
     static func stream(
         _ tool: SubscriptionCLI,
         executable: URL,
         systemPrompt: String,
         userMessage: String,
         model: String,
-        idleTimeout: TimeInterval = SubscriptionCLI.idleTimeout,
+        idleTimeout: TimeInterval? = nil,
     ) throws -> AsyncThrowingStream<SummarizationStreamEvent, Error> {
         let message = tool.standardInput(systemPrompt: systemPrompt, userMessage: userMessage)
         let arguments: [String]
@@ -71,7 +72,7 @@ enum SubscriptionCLIRunner {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    try await pump(child, tool: tool, idleTimeout: idleTimeout, into: continuation)
+                    try await pump(child, tool: tool, idleTimeout: idleTimeout ?? tool.idleTimeout, into: continuation)
                     continuation.finish()
                 } catch {
                     child.stop()

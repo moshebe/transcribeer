@@ -67,7 +67,7 @@ struct SessionDetailLogicTests {
     }
 
     @Test("Work in progress never offers a button that starts it again", arguments: [
-        StageWork.recording, .savingRecording, .awaitingAnswer, .running, .transcriptFirst,
+        StageWork.recording, .savingRecording, .awaitingAnswer, .running, .waitingForPlace, .transcriptFirst,
     ])
     func noSecondStart(work: StageWork) {
         for stage in PipelineStage.allCases {

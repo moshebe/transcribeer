@@ -54,9 +54,6 @@ struct QueuedSession: Identifiable {
 /// waits while a recording is in progress, so it doesn't compete with the
 /// live call for CPU and the Neural Engine; cloud work carries on.
 extension PipelineRunner {
-    /// How often a deferred step re-checks whether the recording has ended.
-    private static let recordingPollInterval: Duration = .seconds(1)
-
     /// Queue a job. Returns `false` (and queues nothing) when the same kind
     /// of job for the same session is already queued or running.
     @discardableResult
@@ -279,16 +276,6 @@ extension PipelineRunner {
     func publishOutcome(_ outcome: AppState, of job: ProcessingJob) {
         guard !runningJobs.contains(where: { $0 !== job }) else { return }
         setProcessingState(outcome)
-    }
-
-    /// Suspend until no recording is in progress, when `condition` holds.
-    /// Cancellation ends the wait early; the caller's next step observes it.
-    func waitForRecordingToEnd(if condition: Bool, logger sessionLogger: SessionLogger? = nil) async {
-        guard condition, state.isRecording else { return }
-        sessionLogger?.log("waiting for the current recording to end before on-device processing")
-        while state.isRecording, !Task.isCancelled {
-            try? await Task.sleep(for: Self.recordingPollInterval)
-        }
     }
 
     // MARK: - Paths

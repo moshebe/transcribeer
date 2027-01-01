@@ -12,6 +12,8 @@ enum StageWork: Equatable {
     case running
     /// This stage is in the queue, behind `ahead` other jobs.
     case waiting(ahead: Int)
+    /// The transcript is done and the summary waits for a free place.
+    case waitingForPlace
     /// The summary has no text to read before the transcript is done.
     case transcriptFirst
 }
@@ -31,7 +33,9 @@ extension PipelineRunner {
         // which tab runs; a job that waits for a recording to end counts too.
         if let job = runningJob(for: session) {
             switch job.stage {
-            case .summary: return isSummary ? .running : .none
+            case .summary:
+                guard isSummary else { return .none }
+                return job.phase == .betweenStages ? .waitingForPlace : .running
             case .transcription: return isSummary ? .transcriptFirst : .running
             }
         }
