@@ -241,6 +241,8 @@ final class TranscriptionService {
     /// - `openai` / `gemini` call the cloud API per audio source and merge
     ///   segments using the same timing/labelling rules.
     ///
+    /// Every backend labels speakers with `DualSourceTranscriber.labelAndMerge`.
+    ///
     /// Cancel the calling task to stop it: every backend stops on cancellation.
     ///
     /// - Returns: Formatted transcript text.
@@ -312,7 +314,8 @@ final class TranscriptionService {
                 timing: timing,
                 budget: budget,
                 onMicProgress: onMicProgress,
-                onSysProgress: onSysProgress
+                onSysProgress: onSysProgress,
+                onSeparatingSpeakers: { Task { @MainActor in run.isSeparatingSpeakers = true } }
             )
         }
         defer { run.end() }
@@ -364,6 +367,16 @@ extension TranscriptionService {
         coreCfg.audio.otherLabel = config.audio.otherLabel
         coreCfg.audio.diarizeMicMultiuser = config.audio.diarizeMicMultiuser
         return coreCfg
+    }
+
+    /// Speaker labelling rules every backend shares (`DualSourceTranscriber.labelAndMerge`).
+    nonisolated static func speakerOptions(from config: AppConfig) -> DualSourceTranscriber.SpeakerOptions {
+        .init(
+            selfLabel: config.audio.selfLabel,
+            otherLabel: config.audio.otherLabel,
+            diarizeMic: config.audio.diarizeMicMultiuser,
+            numSpeakers: config.numSpeakers > 0 ? config.numSpeakers : nil
+        )
     }
 
     static func toLiveSegment(_ seg: LabeledSegment) -> TranscriptSegment {

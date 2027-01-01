@@ -37,7 +37,8 @@ extension TranscriptionService {
             config: config,
             timing: timing,
             onMicProgress: onMicProgress,
-            onSysProgress: onSysProgress
+            onSysProgress: onSysProgress,
+            onSeparatingSpeakers: { Task { @MainActor in run.isSeparatingSpeakers = true } }
         )
 
         if config.language == "auto", let detected = output.detectedLanguage, !detected.isEmpty {

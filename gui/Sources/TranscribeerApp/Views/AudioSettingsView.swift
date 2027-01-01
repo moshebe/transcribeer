@@ -81,8 +81,8 @@ struct AudioSettingsView: View {
                 Text("Speaker Labels")
             } footer: {
                 Text(
-                    "These labels appear in the transcript to identify who spoke. "
-                        + "Self = your microphone, Other = system audio."
+                    "Self = your microphone in a call. Other = system audio. "
+                        + "With no speech on system audio, as in a room, the microphone is \"Speaker\"."
                 )
                 .foregroundStyle(.secondary)
             }

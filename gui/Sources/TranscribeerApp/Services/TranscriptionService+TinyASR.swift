@@ -30,12 +30,12 @@ extension TranscriptionService {
             },
             onSys: { value in
                 Task { @MainActor in self.applySysProgress(value, to: run) }
-            }
+            },
+            onSeparatingSpeakers: { Task { @MainActor in run.isSeparatingSpeakers = true } }
         )
         let options = TinyASRTranscriber.Options(
             language: config.language,
-            selfLabel: config.audio.selfLabel,
-            otherLabel: config.audio.otherLabel,
+            speakers: Self.speakerOptions(from: config),
             context: Self.tinyASRContext(for: session)
         )
 

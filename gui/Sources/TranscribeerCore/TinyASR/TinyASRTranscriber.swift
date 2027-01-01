@@ -4,7 +4,7 @@ import os
 /// tinyasr backend: transcribes a session folder with the tinyasr library.
 ///
 /// Reads the same per-source audio (mic + sys) as the WhisperKit path and
-/// merges with `DualSourceTranscriber.mergeAndTag`, so the transcript format,
+/// merges with `DualSourceTranscriber.labelAndMerge`, so the transcript format,
 /// timing and speaker labels are the same for every backend.
 ///
 /// tinyasr transcribes one language per recognition. With `auto`, `tinylid`
@@ -22,19 +22,16 @@ public enum TinyASRTranscriber {
     public struct Options: Sendable {
         /// `auto` or a language code (`en`, `he`).
         public var language: String
-        public var selfLabel: String
-        public var otherLabel: String
+        public var speakers: DualSourceTranscriber.SpeakerOptions
         public var context: TinyASRContext
 
         public init(
             language: String,
-            selfLabel: String,
-            otherLabel: String,
+            speakers: DualSourceTranscriber.SpeakerOptions,
             context: TinyASRContext = .init()
         ) {
             self.language = language
-            self.selfLabel = selfLabel
-            self.otherLabel = otherLabel
+            self.speakers = speakers
             self.context = context
         }
     }
@@ -45,15 +42,19 @@ public enum TinyASRTranscriber {
         public var onDownload: (@Sendable (Double) -> Void)?
         public var onMic: (@Sendable (Double) -> Void)?
         public var onSys: (@Sendable (Double) -> Void)?
+        /// Called when mic speaker separation starts or waits for its turn.
+        public var onSeparatingSpeakers: (@Sendable () -> Void)?
 
         public init(
             onDownload: (@Sendable (Double) -> Void)? = nil,
             onMic: (@Sendable (Double) -> Void)? = nil,
-            onSys: (@Sendable (Double) -> Void)? = nil
+            onSys: (@Sendable (Double) -> Void)? = nil,
+            onSeparatingSpeakers: (@Sendable () -> Void)? = nil
         ) {
             self.onDownload = onDownload
             self.onMic = onMic
             self.onSys = onSys
+            self.onSeparatingSpeakers = onSeparatingSpeakers
         }
     }
 
@@ -123,12 +124,13 @@ public enum TinyASRTranscriber {
             throw AudioValidationError.silent(url: micURL ?? sysURL ?? session, probeSeconds: 0)
         }
 
-        let merged = DualSourceTranscriber.mergeAndTag(
+        let merged = try await DualSourceTranscriber.labelAndMerge(
             micSegments: mic,
             sysSegments: sys,
+            micURL: micURL,
             timing: timing,
-            selfLabel: options.selfLabel,
-            otherLabel: options.otherLabel
+            options: options.speakers,
+            onSeparatingSpeakers: progress.onSeparatingSpeakers
         )
         return .init(segments: merged, detectedLanguage: languages.detected)
     }
