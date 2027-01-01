@@ -18,54 +18,65 @@ struct QueueView: View {
         let failed = failedSessions
         VStack(alignment: .leading, spacing: 0) {
             header
-            Divider()
+                .padding(.top, 20)
+                .padding(.bottom, 14)
+                .pageColumn()
             if running.isEmpty, waiting.isEmpty, failed.isEmpty {
-                ContentUnavailableView("Nothing is running.", systemImage: "tray")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                PanelMessage(
+                    title: "Nothing is running.",
+                    detail: "Meetings you record or send to transcription or summary show here.",
+                ) {
+                    Button("Change Limits…", action: onOpenSettings)
+                }
             } else {
-                Form {
-                    Section("Running now") {
-                        if running.isEmpty { emptyLine("Nothing is running.") }
-                        ForEach(running) { job in
-                            RunningJobRow(job: job, name: name(of: job.session), runner: runner)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        QueueSection(title: "Running now", emptyText: running.isEmpty ? "Nothing is running." : nil) {
+                            ForEach(running) { job in
+                                RunningJobRow(job: job, name: name(of: job.session), runner: runner)
+                            }
                         }
-                    }
-                    Section("Waiting") {
-                        if waiting.isEmpty { emptyLine("Nothing is waiting.") }
-                        ForEach(Array(waiting.enumerated()), id: \.element.id) { index, job in
-                            WaitingJobRow(job: job, name: name(of: job.session), isFirst: index == 0, runner: runner)
+                        QueueSection(title: "Waiting", emptyText: waiting.isEmpty ? "Nothing is waiting." : nil) {
+                            ForEach(Array(waiting.enumerated()), id: \.element.id) { index, job in
+                                WaitingJobRow(
+                                    job: job,
+                                    name: name(of: job.session),
+                                    isFirst: index == 0,
+                                    runner: runner,
+                                )
+                            }
                         }
-                    }
-                    if !failed.isEmpty {
-                        Section("Needs attention") {
-                            ForEach(failed) { session in
-                                FailedSessionRow(session: session) { onTryAgain(session) }
+                        if !failed.isEmpty {
+                            QueueSection(title: "Needs attention", emptyText: nil) {
+                                ForEach(failed) { session in
+                                    FailedSessionRow(session: session) { onTryAgain(session) }
+                                }
                             }
                         }
                     }
+                    .padding(.bottom, PageStyle.gutter)
+                    .pageColumn()
                 }
-                .formStyle(.grouped)
             }
         }
     }
 
+    /// Same title and facts line as the top of the session page.
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("Queue")
-                .font(.title2.weight(.semibold))
-            Text(QueueText.limitsLine(runner.concurrencyLimits))
-                .foregroundStyle(.secondary)
-            Button("Change", action: onOpenSettings)
-                .buttonStyle(.link)
-                .accessibilityLabel("Change how many run at once")
-            Spacer()
+                .font(.title.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 6) {
+                Text(QueueText.limitsLine(runner.concurrencyLimits))
+                Button("Change", action: onOpenSettings)
+                    .buttonStyle(.link)
+                    .accessibilityLabel("Change how many run at once")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-    }
-
-    private func emptyLine(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Sessions whose last run failed and that no job uses now.
@@ -101,6 +112,35 @@ struct QueueSidebarRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(jobCount == 1 ? "Queue, 1 job" : "Queue, \(jobCount) jobs")
+    }
+}
+
+// MARK: - Sections
+
+/// A titled card of rows, with a line of text when it has no rows.
+private struct QueueSection<Rows: View>: View {
+    let title: String
+    let emptyText: String?
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) {
+                if let emptyText {
+                    Text(emptyText)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 10)
+                }
+                Group { rows }
+                    .padding(.vertical, 10)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .pageCard()
+        }
     }
 }
 
@@ -141,7 +181,6 @@ private struct RunningJobRow: View {
             .disabled(job.isCancelling)
             .accessibilityLabel("Stop \(name)")
         }
-        .padding(.vertical, 2)
     }
 
     private var detail: String {
@@ -203,7 +242,6 @@ private struct WaitingJobRow: View {
             Button("Remove") { runner.remove(job) }
                 .accessibilityLabel("Remove \(name) from the queue")
         }
-        .padding(.vertical, 2)
     }
 }
 
@@ -225,6 +263,5 @@ private struct FailedSessionRow: View {
             Button("Try again", action: onTryAgain)
                 .accessibilityLabel("Try \(session.name) again")
         }
-        .padding(.vertical, 2)
     }
 }
