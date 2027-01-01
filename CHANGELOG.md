@@ -2,7 +2,7 @@
 
 All notable changes are documented here.
 
-## Unreleased
+## 0.6.0 - 2027-01-01
 
 New:
 - Opening the app from Spotlight, Finder or the Dock shows the main window, also when the app already runs. The "open app" hotkey does the same. A start at login stays in the menu bar.
@@ -32,6 +32,7 @@ Fixed:
 - The app no longer crashes when a Bluetooth headset changes its audio format while the microphone starts. The microphone tries again instead.
 - A cloud transcription no longer saves the language that an earlier on-device run detected.
 - A meeting that is still transcribing after its recording no longer accepts a second transcription from History, so one call is not transcribed and paid for twice.
+- The release workflow checks the Homebrew tap token before it builds, so an expired token stops a release before anything is published.
 
 ## 0.5.0 - 2027-01-01
 

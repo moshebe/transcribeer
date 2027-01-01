@@ -36,6 +36,29 @@ jobs:
           echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # HOMEBREW_TAP_TOKEN is a fine-grained PAT for moshebe/homebrew-pkg with
+      # Contents: read/write and Pull requests: read/write. The job token
+      # (github.token) cannot write to another repository. This runs before the
+      # build, so a bad token stops the release before anything is published.
+      - name: Check HOMEBREW_TAP_TOKEN can write to homebrew-pkg
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          fix="Renew the fine-grained token for moshebe/homebrew-pkg (Contents and Pull requests: read/write)"
+          fix="$fix and save it as the repository secret HOMEBREW_TAP_TOKEN in moshebe/transcribeer."
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::error title=HOMEBREW_TAP_TOKEN missing::The secret HOMEBREW_TAP_TOKEN is not set. $fix"
+            exit 1
+          fi
+          # The tap is public, so a read (git ls-remote) passes with a bad token.
+          # Ask the API: permissions.push is true only for a valid token that can write.
+          push=$(GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh api repos/moshebe/homebrew-pkg --jq .permissions.push 2>/dev/null || true)
+          if [ "$push" != "true" ]; then
+            echo "::error title=HOMEBREW_TAP_TOKEN rejected::GitHub rejected the secret HOMEBREW_TAP_TOKEN (expired, revoked or no access to moshebe/homebrew-pkg). $fix"
+            echo "Nothing was built or published. After the fix, rerun this job."
+            exit 1
+          fi
+
       - name: Select Xcode
         run: sudo xcode-select --switch /Applications/Xcode.app
 
@@ -81,28 +104,6 @@ jobs:
             --title "Transcribeer $VERSION" \
             --generate-notes \
             "$DMG"
-
-      # HOMEBREW_TAP_TOKEN is a fine-grained PAT for moshebe/homebrew-pkg with
-      # Contents: read/write and Pull requests: read/write. The job token
-      # (github.token) cannot write to another repository.
-      - name: Check HOMEBREW_TAP_TOKEN can write to homebrew-pkg
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          fix="Renew the fine-grained token for moshebe/homebrew-pkg (Contents and Pull requests: read/write)"
-          fix="$fix and save it as the repository secret HOMEBREW_TAP_TOKEN in moshebe/transcribeer."
-          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
-            echo "::error title=HOMEBREW_TAP_TOKEN missing::The secret HOMEBREW_TAP_TOKEN is not set. $fix"
-            exit 1
-          fi
-          # The tap is public, so a read (git ls-remote) passes with a bad token.
-          # Ask the API: permissions.push is true only for a valid token that can write.
-          push=$(GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh api repos/moshebe/homebrew-pkg --jq .permissions.push 2>/dev/null || true)
-          if [ "$push" != "true" ]; then
-            echo "::error title=HOMEBREW_TAP_TOKEN rejected::GitHub rejected the secret HOMEBREW_TAP_TOKEN (expired, revoked or no access to moshebe/homebrew-pkg). $fix"
-            echo "The GitHub Release is already published. After the fix, update the cask by hand or rerun this job."
-            exit 1
-          fi
 
       - name: Open Cask update PR against homebrew-pkg
         env:
