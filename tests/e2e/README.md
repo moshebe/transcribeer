@@ -27,6 +27,9 @@ rate unit tests (`TranscribeerE2ETests`). Step 4 is `swift run TranscribeerE2E`.
   (`matched_at: user`) with `organizer_name`, `location` and the cleaned
   `agenda`, the `calendar_in_summary` switch, and `people_edits` (people the
   user added, removed and renamed). Older builds ignore the new keys.
+- `v0.4-tags/`: tags with their sources and a removed tag (`tags`,
+  `tag_sources`, `removed_tags`), one other participant and one invitee,
+  so the `1:1` rule gives the pinned rule tag.
 - `v0.1-python/`: a session from the Python version: `meta.json` with only
   `name`, `tags` and `notes`; `Speaker 1` / `???` labels; Whisper special
   tokens and a wrapped line in the transcript; no `timing.json`.

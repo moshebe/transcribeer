@@ -194,7 +194,7 @@ private struct CalendarChoiceBar: View {
             }
             .controlSize(.small)
             if let event = model.event {
-                DirectionalText(text: event.title.isEmpty ? "Untitled event" : event.title, font: .headline)
+                DirectionalParagraph(text: event.title.isEmpty ? "Untitled event" : event.title, font: .headline)
             }
             if let title = model.nameOffer { nameOffer(title) }
             if model.offerAutoMatch { autoMatchOffer }

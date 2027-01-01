@@ -2,7 +2,6 @@ import AppKit
 import os
 import SwiftUI
 import TranscribeerCore
-import UniformTypeIdentifiers
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "history")
 
@@ -45,6 +44,11 @@ struct HistoryView: View {
     /// without having to open Settings first. Refreshed on appear and
     /// whenever the default backend changes in config.
     @State private var transcriptionAvailability = TranscriptionBackendAvailability.localOnly
+    @State private var filter = HistoryFilter()
+    @State private var filterExpanded = false
+    @State private var tagRules = TagRulesStore.load()
+    @State private var trashUndo = SessionTrashUndo()
+    @Environment(\.undoManager) private var undoManager
 
     /// Single selection helper — `nil` when zero or multiple rows are selected.
     /// Used to decide whether to render the detail pane or a multi-select
@@ -70,7 +74,18 @@ struct HistoryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .bottom) { SessionStatusToast(statusText: $statusText) }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 8) {
+                    if !trashUndo.lastTrashed.isEmpty {
+                        UndoToast(message: SessionTrash.movedMessage(trashUndo.lastTrashed)) {
+                            restore(trashUndo.takeForUndo(undoManager: undoManager))
+                        } onDismiss: {
+                            withAnimation { trashUndo.dismiss() }
+                        }
+                    }
+                    SessionStatusToast(statusText: $statusText)
+                }
+            }
         }
         .frame(minWidth: 800, minHeight: 500)
         .toolbar { toolbarItems }
@@ -91,7 +106,10 @@ struct HistoryView: View {
         .onChange(of: focus.pendingSessionPath) { _, _ in
             applyFocusRequest()
         }
-        .task(id: config.transcriptionBackend) { await refreshTranscriptionAvailability() }
+        .task(id: config.transcriptionBackend) {
+            let resolved = await TranscriptionBackendAvailability.resolveInBackground()
+            if !Task.isCancelled { transcriptionAvailability = resolved }
+        }
         .onDisappear {
             DockVisibility.windowDidDisappear()
         }
@@ -121,6 +139,10 @@ struct HistoryView: View {
         ) { _ in
             profiles = PromptProfileManager.listProfiles()
         }
+        .onReceive(NotificationCenter.default.publisher(for: TagRulesStore.didChangeNotification)) { _ in
+            tagRules = TagRulesStore.load()
+            refresh()
+        }
     }
 
     /// Select the session another part of the app asked for (menu bar item,
@@ -134,7 +156,8 @@ struct HistoryView: View {
         }
         if refreshFirst { refresh() }
         guard let target = sessions.first(where: { $0.id == path }) else { return }
-        // An active search could hide the session. Clear it only then.
+        // An active filter or search could hide the session. Clear each only then.
+        if !filter.matches(target) { filter.clear() }
         searchText = SessionSearch.searchText(
             searchText,
             keepingVisible: target.name,
@@ -182,14 +205,13 @@ struct HistoryView: View {
             ToolbarStatusLabel(runner: runner)
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
-            primaryActionButton
+            RecordToolbarButton(runner: runner, config: config) {
+                selectedSessionIDs = [QueueView.selectionTag]
+            }
             importButton
             settingsButton
         }
     }
-
-    /// Several jobs run: the toolbar shows one line and links to the queue.
-    private var runsSeveral: Bool { runner.processingSummary != nil }
 
     /// Tray-icon next to the primary action — lets users import an existing
     /// audio file (Voice Memos export, Zoom recording, WhatsApp .m4a, anything
@@ -228,101 +250,14 @@ struct HistoryView: View {
     /// original filename, and select the first imported session in the
     /// sidebar.
     private func importAudioFile() {
-        let panel = NSOpenPanel()
-        panel.title = "Import audio file(s)"
-        panel.message = "Select one or more audio recordings to import as sessions."
-        panel.prompt = "Import"
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        panel.allowedContentTypes = [.audio, .movie]
-
-        // Default to wherever audio recordings most commonly live on this
-        // Mac: the Voice Memos folder if we can actually read it, else the
-        // Desktop (where exports and manual recordings land). Only a default;
-        // user can navigate anywhere in the picker.
-        panel.directoryURL = SessionImporter.defaultImportDirectory()
-
-        // Block until user picks. .OK = chose at least one file.
-        guard panel.runModal() == .OK else { return }
-
-        let urls = panel.urls
-        guard !urls.isEmpty else { return }
-
-        var firstImportedID: String?
-        var imported = 0
-        var failed: [String] = []
-
-        for url in urls {
-            do {
-                let sessionURL = try SessionImporter.importAudio(from: url, sessionsDir: config.expandedSessionsDir)
-                if firstImportedID == nil {
-                    firstImportedID = sessionURL.path
-                }
-                imported += 1
-            } catch {
-                failed.append("\(url.lastPathComponent): \(error.localizedDescription)")
-            }
-        }
-
+        guard let outcome = SessionImportPanel.run(sessionsDir: config.expandedSessionsDir) else { return }
         refresh()
-        if let firstImportedID {
-            selectedSessionIDs = [firstImportedID]
-            loadDetail(sessionID: firstImportedID)
+        if let first = outcome.firstImported?.path {
+            selectedSessionIDs = [first]
+            loadDetail(sessionID: first)
         }
-
-        if failed.isEmpty {
-            statusText = imported == 1
-                ? "Imported \"\(urls[0].lastPathComponent)\"."
-                : "Imported \(imported) files."
-        } else {
-            statusText = "Imported \(imported); \(failed.count) failed."
-            importFailures = failed
-        }
-    }
-
-    @ViewBuilder
-    private var primaryActionButton: some View {
-        switch runner.state {
-        case .idle, .done, .error:
-            Button {
-                runner.startRecording(config: config)
-            } label: {
-                Label("Record", systemImage: "record.circle.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .keyboardShortcut("r", modifiers: .command)
-            .help("Start recording (⌘R)")
-        case .recording:
-            Button {
-                runner.stopRecording()
-            } label: {
-                Label("Stop", systemImage: "stop.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(".", modifiers: .command)
-            .help("Stop recording (⌘.)")
-        case .transcribing where runsSeveral, .summarizing where runsSeveral:
-            Button {
-                selectedSessionIDs = [QueueView.selectionTag]
-            } label: {
-                Label("Show Queue", systemImage: "list.bullet.rectangle")
-            }
-            .help("Several meetings are processing. Stop one in the queue.")
-        case .transcribing, .summarizing:
-            let title = ProcessingCancel.title(for: runner.state) ?? "Cancel"
-            Button {
-                ProcessingCancel.cancel(runner)
-            } label: {
-                Label(title, systemImage: "xmark.circle")
-            }
-            .buttonStyle(.bordered)
-            .keyboardShortcut(".", modifiers: .command)
-            .help("\(title) (⌘.)")
-        case .awaitingPostRecordingChoice, .awaitingLongRecordingConfirmation:
-            EmptyView()
-        }
+        statusText = outcome.statusText
+        importFailures = outcome.failures
     }
 
     private func handleStateChange(from old: AppState, to new: AppState) {
@@ -340,7 +275,8 @@ struct HistoryView: View {
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        List(selection: $selectedSessionIDs) {
+        let tagOptions = allTags
+        return List(selection: $selectedSessionIDs) {
             QueueSidebarRow(jobCount: runner.jobs.count)
                 .tag(QueueView.selectionTag)
             ForEach(groupedSessions, id: \.title) { group in
@@ -352,18 +288,25 @@ struct HistoryView: View {
                             matchSnippet: activeContentHits[session.id]?.snippet,
                         )
                             .tag(session.id)
-                            .contextMenu { contextMenuItems(for: session) }
+                            .contextMenu { contextMenuItems(for: session, allTags: tagOptions) }
                     }
                 }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HistoryFilterPanel(
+                filter: $filter,
+                isExpanded: $filterExpanded,
+                tagOptions: tagOptions,
+                peopleOptions: filter.peopleOptions(sessions, limit: Self.peopleShown),
+                morePeople: Array(filter.peopleOptions(sessions, limit: .max).dropFirst(Self.peopleShown))
+                    .filter { !filter.hasPerson($0) },
+            )
+            .background(.bar)
+        }
         .overlay {
-            if SessionSearch.showsNoResults(
-                query: searchText,
-                visibleCount: filteredSessions.count,
-                searchedQuery: contentHitsQuery,
-            ) {
-                ContentUnavailableView.search(text: searchText)
+            if showsNoMatch {
+                HistoryNoMatchView(query: searchText, filterIsActive: filter.isActive) { filter.clear() }
             }
         }
         .searchable(text: $searchText, placement: .sidebar, prompt: "Search title, notes, summary, transcript…")
@@ -399,7 +342,7 @@ struct HistoryView: View {
     /// `contextMenu` accepts a single `@ViewBuilder` closure and inlining
     /// every item bloats the parent `ForEach`.
     @ViewBuilder
-    private func contextMenuItems(for session: Session) -> some View {
+    private func contextMenuItems(for session: Session, allTags: [String]) -> some View {
         Button(FinderReveal.label) {
             FinderReveal.reveal(session.path)
         }
@@ -412,6 +355,13 @@ struct HistoryView: View {
         }
         .disabled(!session.hasSummary)
         Divider()
+        let tagTargets = deletionTargets(for: session)
+        SessionTagsMenu(
+            allTags: allTags,
+            tagLists: tagTargets.map(\.tags),
+            onAdd: { addTag($0, to: tagTargets) },
+            onRemove: { removeTag($0, from: tagTargets) },
+        )
         SessionContextActions(
             session: session,
             profiles: profiles,
@@ -527,13 +477,25 @@ struct HistoryView: View {
                     refresh()
                     loadDetail(sessionID: session.id)
                 },
-                calendarHooks: calendarHooks(for: session)
+                calendarHooks: SessionCalendarHooks(config: $config) {
+                    refresh()
+                    if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
+                },
+                tagsRow: SessionTagsRow(
+                    tags: detail.tags,
+                    allTags: allTags,
+                    onAdd: { addTag($0, to: [session]) },
+                    onRemove: { removeTag($0, from: [session]) },
+                )
             )
         } else if selectedSessionIDs.count > 1 {
-            ContentUnavailableView(
-                "\(selectedSessionIDs.count) Sessions Selected",
-                systemImage: "checkmark.circle",
-                description: Text("Press Delete to move all selected sessions to the Trash.")
+            let selected = sessions.filter { selectedSessionIDs.contains($0.id) }
+            MultiSelectionPanel(
+                count: selectedSessionIDs.count,
+                allTags: allTags,
+                tagLists: selected.map(\.tags),
+                onAdd: { addTag($0, to: selected) },
+                onRemove: { removeTag($0, from: selected) },
             )
         } else if sessions.isEmpty {
             ContentUnavailableView(
@@ -555,8 +517,44 @@ struct HistoryView: View {
     private var filteredSessions: [Session] {
         let hits = activeContentHits
         return sessions.filter { session in
-            SessionSearch.matches(name: session.name, query: searchText, hasContentHit: hits[session.id] != nil)
+            filter.matches(session) && SessionSearch.matches(
+                name: session.name,
+                query: searchText,
+                tags: session.tags,
+                hasContentHit: hits[session.id] != nil,
+            )
         }
+    }
+
+    /// People shown in the filter before "More…".
+    private static let peopleShown = 12
+
+    /// Tags to offer: built-in and rule tags, then the tags in use.
+    private var allTags: [String] {
+        TagCatalog.allTags(sessions: sessions.map(\.tags), rules: tagRules)
+    }
+
+    /// The sidebar says "No meeting matches" when the search or the filter
+    /// lists no rows. A search waits for its content scan first.
+    private var showsNoMatch: Bool {
+        guard !sessions.isEmpty, filteredSessions.isEmpty else { return false }
+        if HistorySearchFolding.normalizedQuery(searchText) != nil { return contentHitsQuery == searchText }
+        return filter.isActive
+    }
+
+    private func addTag(_ tag: String, to targets: [Session]) {
+        SessionManager.addTag(tag, to: targets.map(\.path))
+        refreshAfterTagChange()
+    }
+
+    private func removeTag(_ tag: String, from targets: [Session]) {
+        SessionManager.removeTag(tag, from: targets.map(\.path))
+        refreshAfterTagChange()
+    }
+
+    private func refreshAfterTagChange() {
+        refresh()
+        if let id = selectedSessionID { loadDetail(sessionID: id) }
     }
 
     private struct SearchTrigger: Equatable {
@@ -612,26 +610,16 @@ struct HistoryView: View {
         SessionGrouper.group(filteredSessions, now: Date())
     }
 
-    private func calendarHooks(for session: Session) -> SessionCalendarHooks {
-        SessionCalendarHooks(
-            autoMatchEnabled: config.calendarEnricherEnabled,
-            enableAutoMatch: {
-                config.calendarEnricherEnabled = true
-                ConfigManager.save(config)
-            },
-            metaChanged: {
-                refresh()
-                if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
-            },
-        )
-    }
-
     private var selectedSession: Session? {
         sessions.first { $0.id == selectedSessionID }
     }
 
     private func refresh() {
         sessionsRevision += 1
+        // Local rules only; a session the pipeline still writes waits.
+        SessionManager.applyTagRules(sessionsDir: config.expandedSessionsDir, rules: tagRules) { folder in
+            runner.isSessionInUse(folder)
+        }
         sessions = SessionManager.listSessions(sessionsDir: config.expandedSessionsDir)
         // Drop selections for sessions that no longer exist (e.g. deleted
         // from disk) so the detail pane doesn't show stale rows.
@@ -676,24 +664,41 @@ struct HistoryView: View {
     /// recording or processing loses the meeting.
     private func deleteSessions(_ targets: [Session]) {
         let (deletable, inUse) = SessionDeletionFilter.split(targets) { runner.isSessionInUse($0.path) }
-        var deleted = 0
+        var trashed: [TrashedSession] = []
         var failed: [String] = []
         for session in deletable {
-            if SessionManager.deleteSession(session.path) {
-                deleted += 1
+            if let item = SessionTrash.moveToTrash(session.path, name: session.name) {
+                trashed.append(item)
                 selectedSessionIDs.remove(session.id)
             } else {
                 failed.append(session.name)
             }
         }
+        let deleted = trashed.count
+        withAnimation {
+            trashUndo.offer(trashed, undoManager: undoManager) { restore($0) }
+        }
         if deleted > 0, detail != nil, selectedSessionID == nil {
             detail = nil
         }
         let skipped = SessionDeletionFilter.skippedMessage(count: inUse.count) ?? ""
-        statusText = [SessionDeletionFilter.deletedMessage(deleted: deleted, failed: failed), skipped]
+        // The Undo toast says what moved; the status toast only what failed.
+        let deletedText = failed.isEmpty ? "" : SessionDeletionFilter.deletedMessage(deleted: deleted, failed: failed)
+        statusText = [deletedText, skipped]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         refresh()
+    }
+
+    /// Put sessions back from the Trash and select a single one.
+    private func restore(_ items: [TrashedSession]) {
+        guard !items.isEmpty else { return }
+        statusText = withAnimation { trashUndo.restore(items) }
+        refresh()
+        if items.count == 1, let item = items.first, sessions.contains(where: { $0.id == item.original.path }) {
+            selectedSessionIDs = [item.original.path]
+            loadDetail(sessionID: item.original.path)
+        }
     }
 
     // MARK: - Pipeline actions
@@ -755,15 +760,6 @@ struct HistoryView: View {
         statusText = result.ok ? "Previous \(what) restored." : "Restore failed: \(result.error)"
         refresh()
         if selectedSessionID == session.id { loadDetail(sessionID: session.id) }
-    }
-
-    @MainActor
-    private func refreshTranscriptionAvailability() async {
-        let resolved = await Task.detached(priority: .utility) {
-            TranscriptionBackendAvailability.resolve()
-        }.value
-        guard !Task.isCancelled else { return }
-        transcriptionAvailability = resolved
     }
 }
 

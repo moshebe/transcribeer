@@ -35,6 +35,10 @@ struct Session: Identifiable, Equatable {
     let endedAt: Date?
     /// The last failed pipeline run, until dismissed or a later run succeeds.
     var lastFailure: SessionFailure?
+    /// Tags from `meta.json`, in the order they were added.
+    var tags: [String] = []
+    /// People for the History filter (`SessionFiles.people(from:)`).
+    var people: [String] = []
 }
 
 /// Detailed data for a selected session.
@@ -66,6 +70,8 @@ struct SessionDetail {
     var lastFailure: SessionFailure?
     /// Stages with a previous result the user can restore.
     var restorableStages: Set<PipelineStage> = []
+    /// Tags from `meta.json`, with where each came from.
+    var tags = SessionTags()
 }
 
 // MARK: - Session Manager
@@ -145,6 +151,8 @@ enum SessionManager {
             startedAt: startedAt,
             endedAt: parseDate(meta["endedAt"]),
             lastFailure: failure(in: meta),
+            tags: SessionTags(meta: meta).tags,
+            people: SessionFiles.people(from: meta),
         )
     }
 
@@ -173,6 +181,7 @@ enum SessionManager {
                 .flatMap(PipelineUsage.init(dict:)),
             lastFailure: failure(in: meta),
             restorableStages: Set(PipelineStage.allCases.filter { hasPrevious($0, in: dir) }),
+            tags: SessionTags(meta: meta),
         )
     }
 

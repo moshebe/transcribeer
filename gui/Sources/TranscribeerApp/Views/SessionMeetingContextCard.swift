@@ -75,7 +75,7 @@ struct SessionMeetingContextCard: View {
     private func agendaView(_ agenda: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Agenda").font(.callout.weight(.semibold))
-            DirectionalText(text: agenda, font: .callout, lineLimit: agendaExpanded ? nil : 4)
+            DirectionalParagraph(text: agenda, font: .callout, lineLimit: agendaExpanded ? nil : 4)
                 .textSelection(.enabled)
             if agenda.count > 240 || agenda.filter(\.isNewline).count > 3 {
                 Button(agendaExpanded ? "Show Less" : "Show More") { agendaExpanded.toggle() }

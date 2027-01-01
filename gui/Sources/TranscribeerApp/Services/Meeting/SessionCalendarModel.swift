@@ -1,5 +1,6 @@
 import Foundation
 import os
+import SwiftUI
 import TranscribeerSessions
 
 /// What the session page passes to its calendar parts.
@@ -12,6 +13,20 @@ struct SessionCalendarHooks {
     var metaChanged: () -> Void = {}
     /// Starts a new summary with the default options.
     var summarizeAgain: () -> Void = {}
+}
+
+extension SessionCalendarHooks {
+    /// Hooks for a page that edits `config` and reloads in `changed`.
+    init(config: Binding<AppConfig>, changed: @escaping () -> Void) {
+        self.init(
+            autoMatchEnabled: config.wrappedValue.calendarEnricherEnabled,
+            enableAutoMatch: {
+                config.wrappedValue.calendarEnricherEnabled = true
+                ConfigManager.save(config.wrappedValue)
+            },
+            metaChanged: changed,
+        )
+    }
 }
 
 /// State of the "Find calendar event" panel and of the meeting context on the

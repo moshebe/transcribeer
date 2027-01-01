@@ -17,7 +17,7 @@ struct SessionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text(session.name)
+                DirectionalText(session.name)
                     .font(.system(size: 13, weight: session.isUntitled ? .regular : .semibold))
                     .foregroundStyle(session.isUntitled ? .secondary : .primary)
                     .lineLimit(1)
@@ -50,8 +50,10 @@ struct SessionRow: View {
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
 
+            if !session.tags.isEmpty { tagLine }
+
             if !session.snippet.isEmpty {
-                Text(session.snippet)
+                DirectionalText(session.snippet)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .italic()
@@ -60,6 +62,22 @@ struct SessionRow: View {
         }
         .padding(.vertical, 2)
     }
+
+    /// Up to `maxTags` tags, then how many more.
+    private var tagLine: some View {
+        HStack(spacing: 4) {
+            ForEach(session.tags.prefix(Self.maxTags), id: \.self) { TagChip(name: $0) }
+            if session.tags.count > Self.maxTags {
+                Text("+\(session.tags.count - Self.maxTags)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tags: \(session.tags.joined(separator: ", "))")
+    }
+
+    private static let maxTags = 3
 
     /// Snippet text with the matched part in bold, primary colour.
     private static func attributed(_ snippet: HistorySearchSnippet) -> AttributedString {

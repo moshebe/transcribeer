@@ -16,7 +16,7 @@ struct CalendarSuggestionRow: View {
         Button(action: onPick) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    DirectionalText(
+                    DirectionalParagraph(
                         text: event.title.isEmpty ? "Untitled event" : event.title,
                         font: .body.weight(.semibold),
                     )
@@ -127,9 +127,9 @@ struct Badge: View {
     }
 }
 
-/// Text in the direction of its own script: a Hebrew title or agenda reads
-/// right to left, an English one left to right.
-struct DirectionalText: View {
+/// A full-width line or paragraph on the side of its own script: a Hebrew
+/// title or agenda on the right, an English one on the left.
+struct DirectionalParagraph: View {
     let text: String
     var font: Font = .body
     var lineLimit: Int? = 1

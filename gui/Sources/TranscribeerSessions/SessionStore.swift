@@ -38,6 +38,10 @@ public struct SessionRecord: Equatable, Sendable {
     public let calendarAgenda: String?
     /// The invited people with the user's edits (`SessionPeople`).
     public let invited: [SessionPeople.Person]
+    /// `tags`, `tag_sources` and `removed_tags` from `meta.json`.
+    public let tags: SessionTags
+    /// People for filters: see `SessionFiles.people(from:)`.
+    public let people: [String]
     /// `transcription_meta.audio_seconds`: a duration that needs no audio file.
     let transcribedAudioSeconds: Double?
 
@@ -124,6 +128,8 @@ public struct SessionStore: Sendable {
             calendarLocation: Self.nonEmpty(event?["location"]),
             calendarAgenda: Self.nonEmpty(event?["agenda"]),
             invited: SessionPeople.people(in: meta),
+            tags: SessionTags(meta: meta),
+            people: SessionFiles.people(from: meta),
             transcribedAudioSeconds: (transcription?["audio_seconds"] as? NSNumber)?.doubleValue,
         )
     }
