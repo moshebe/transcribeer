@@ -45,3 +45,19 @@ struct PromptProfileTests {
         #expect(list.first == PromptProfileManager.defaultName)
     }
 }
+
+// MARK: - Default profile
+
+struct DefaultPromptProfileTests {
+    @Test("A run with no profile uses the edited default prompt")
+    func noProfileUsesDefaultOverride() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("prompts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(SummarizationService.loadPromptProfile(nil, in: dir) == nil)
+
+        try PromptProfileManager.save(name: PromptProfileManager.defaultName, content: "Edited", in: dir)
+        #expect(SummarizationService.loadPromptProfile(nil, in: dir) == "Edited")
+        #expect(SummarizationService.loadPromptProfile("default", in: dir) == "Edited")
+    }
+}

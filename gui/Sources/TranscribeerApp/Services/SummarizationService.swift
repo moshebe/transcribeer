@@ -140,10 +140,13 @@ enum SummarizationService {
 
     /// Load a prompt profile from ~/.transcribeer/prompts/<name>.md.
     /// Returns nil if the file doesn't exist (caller falls back to the built-in
-    /// `defaultPrompt`). For `default`, an on-disk file is treated as a user
-    /// override of the built-in prompt.
-    static func loadPromptProfile(_ name: String?) -> String? {
-        name.flatMap(PromptProfileManager.readContent(name:))
+    /// `defaultPrompt`). No name means `default`, so a run after a recording
+    /// uses the user's edited `default.md` too, as the Prompts page says.
+    static func loadPromptProfile(
+        _ name: String?,
+        in directory: URL = PromptProfileManager.promptsDir,
+    ) -> String? {
+        PromptProfileManager.readContent(name: name ?? PromptProfileManager.defaultName, in: directory)
     }
 
     /// Generate a single-sentence description of a meeting from its summary.
