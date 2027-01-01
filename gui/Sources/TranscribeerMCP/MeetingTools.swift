@@ -100,15 +100,23 @@ struct MeetingTools {
     // MARK: - get_meeting
 
     private func getMeeting(_ args: ToolArguments) throws -> JSONRPC.Object {
-        try args.allowOnly(["id", "include_transcript", "transcript_offset", "transcript_max_chars"])
+        try args.allowOnly([
+            "id", "include_transcript", "transcript_offset", "transcript_max_chars", "transcript_from", "transcript_to",
+        ])
         guard let id = try args.string("id") else { throw ToolInputError("id is required.") }
-        let includeTranscript = try args.bool("include_transcript", default: false)
+        let range = try transcriptRange(args)
+        let includeTranscript = try args.bool("include_transcript", default: range != nil)
         let offset = try args.int("transcript_offset", default: 0, in: 0...Int(Int32.max))
         let maxChars = try args.int(
             "transcript_max_chars",
             default: Limits.transcriptDefault,
             in: Limits.transcriptMin...Limits.transcriptMax,
         )
+        if range != nil, !includeTranscript {
+            throw ToolInputError(
+                "transcript_from and transcript_to return the transcript: leave out include_transcript.",
+            )
+        }
         let record = try store.session(id: id)
 
         var result = summary(record)
@@ -127,13 +135,43 @@ struct MeetingTools {
                         : "Meeting \(id) has no transcript yet.",
                 )
             }
-            result["transcript"] = try TranscriptPage.make(
-                text: TranscriptPage.clean(raw),
-                offset: offset,
-                maxChars: maxChars,
-            )
+            if let range {
+                let lines = TranscriptParser.parse(raw)
+                guard !lines.isEmpty else {
+                    throw ToolInputError(
+                        "The transcript of meeting \(id) has no timestamps. Use include_transcript with transcript_offset.",
+                    )
+                }
+                result["transcript"] = TranscriptPage.range(
+                    lines: lines,
+                    from: range.from,
+                    to: range.to,
+                    maxChars: maxChars,
+                )
+            } else {
+                result["transcript"] = try TranscriptPage.make(
+                    text: TranscriptPage.clean(raw),
+                    offset: offset,
+                    maxChars: maxChars,
+                )
+            }
         }
         return result
+    }
+
+    /// `transcript_from` and `transcript_to` in seconds, or `nil` when both
+    /// are absent. A missing `from` is the start of the recording.
+    private func transcriptRange(_ args: ToolArguments) throws -> (from: Double, to: Double?)? {
+        let from = try args.seconds("transcript_from")
+        let to = try args.seconds("transcript_to")
+        guard from != nil || to != nil else { return nil }
+        if args.has("transcript_offset") {
+            throw ToolInputError(
+                "transcript_offset pages by characters and can't be used with transcript_from or transcript_to.",
+            )
+        }
+        if let from, let to, from > to { throw ToolInputError("transcript_from must not be after transcript_to.") }
+        return (from ?? 0, to)
     }
 
     private func calendarEvent(_ record: SessionRecord) -> JSONRPC.Object? {
@@ -161,12 +199,16 @@ struct MeetingTools {
     // MARK: - search_meetings
 
     private func searchMeetings(_ args: ToolArguments) throws -> JSONRPC.Object {
-        try args.allowOnly(["query", "from", "to", "limit"])
+        try args.allowOnly(["query", "from", "to", "limit", "match"])
         guard let query = try args.string("query"), query.count >= Limits.queryMinLength else {
             throw ToolInputError("query must have at least \(Limits.queryMinLength) characters.")
         }
         let range = try args.dateRange(in: timeZone)
         let limit = try args.int("limit", default: Limits.searchDefault, in: 1...Limits.searchMax)
+        let match = try args.choice("match", from: ["phrase", "all", "any"], default: "phrase")
+        if let mode = SessionSearch.WordMode(rawValue: match) {
+            return try searchWords(query: query, mode: mode, range: range, limit: limit)
+        }
 
         var meetings: [JSONRPC.Object] = []
         var total = 0
@@ -189,6 +231,67 @@ struct MeetingTools {
             ])
         }
         return ["query": query, "meetings": meetings, "total_meetings": total, "truncated": total > meetings.count]
+    }
+
+    /// `match: all` and `match: any`. With `all`, meetings with more of the
+    /// words in one line come first; with `any`, meetings with more of the
+    /// words, then more in one line. Newest first after that.
+    private func searchWords(
+        query: String,
+        mode: SessionSearch.WordMode,
+        range: DateFilter,
+        limit: Int,
+    ) throws -> JSONRPC.Object {
+        let wordQuery = SessionSearch.WordQuery(query, mode: mode)
+        let words = wordQuery.words
+        guard !words.isEmpty else {
+            throw ToolInputError("query has no word of \(SessionSearch.minWordLength) or more letters.")
+        }
+        guard words.count <= Limits.queryMaxWords else {
+            throw ToolInputError("query has more than \(Limits.queryMaxWords) words. Use fewer, more specific words.")
+        }
+        var found: [(record: SessionRecord, result: SessionSearch.WordResult)] = []
+        for record in store.list() where range.contains(record.start) {
+            guard let result = SessionSearch.search(
+                wordQuery,
+                title: record.title,
+                summary: store.summary(of: record),
+                transcript: store.transcript(of: record),
+                maxHits: Limits.snippetsPerMeeting,
+            ) else { continue }
+            found.append((record, result))
+        }
+        let ranked = found.enumerated().sorted { lhs, rhs in
+            let left = rank(lhs.element.result, mode: mode)
+            let right = rank(rhs.element.result, mode: mode)
+            return left == right ? lhs.offset < rhs.offset : left.lexicographicallyPrecedes(right, by: >)
+        }
+        let meetings: [JSONRPC.Object] = ranked.prefix(limit).map { item in
+            let (record, result) = item.element
+            return [
+                "id": record.id,
+                "title": record.title,
+                "start": timestamp(record.start),
+                "match_count": result.matchCount,
+                "matched_words": result.matchedWords,
+                "snippets": result.hits.map(snippet),
+            ]
+        }
+        return [
+            "query": query,
+            "match": mode.rawValue,
+            "words": words.map(\.text),
+            "meetings": meetings,
+            "total_meetings": found.count,
+            "truncated": found.count > meetings.count,
+        ]
+    }
+
+    private func rank(_ result: SessionSearch.WordResult, mode: SessionSearch.WordMode) -> [Int] {
+        switch mode {
+        case .all: [result.mostWordsInOneLine]
+        case .any: [result.matchedWords.count, result.mostWordsInOneLine]
+        }
     }
 
     private func snippet(_ hit: SessionSearch.Hit) -> JSONRPC.Object {

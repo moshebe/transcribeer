@@ -11,7 +11,8 @@ Repo-specific conventions. These layer on top of global defaults; when they conf
     `transcript.txt`. Foundation, AVFoundation and TOMLDecoder only: no SwiftUI, AppKit or WhisperKit. The app
     (`SessionManager`) and the MCP server both use it, so read a session field here, not in a second parser.
   - `TranscribeerMCP` — executable `transcribeer-mcp`: read-only MCP server over stdio (tools `list_meetings`,
-    `get_meeting`, `search_meetings`). Hand-written JSON-RPC, no MCP SDK. Speaks the legacy `initialize`
+    `get_meeting`, `search_meetings`). Hand-written JSON-RPC, no MCP SDK. Word search (`match: all`/`any`) is
+    `WordSearch.swift` in `TranscribeerSessions`; the phrase search stays as it was. Speaks the legacy `initialize`
     handshake (2024-11-05 … 2025-11-25) and the per-request `_meta` era (2026-07-28, `server/discover`).
     stdout is protocol only; log to stderr. Every id and file read is checked to stay inside the sessions folder.
   - `TranscribeerE2E` — speech fixture gate for `make e2e`
