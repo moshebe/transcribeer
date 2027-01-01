@@ -5,6 +5,7 @@ All notable changes are documented here.
 ## Unreleased
 
 Fixed:
+- A free-space reading of 0 on a healthy disk no longer stops a recording. The app checks it against the plain free-space value.
 - A recording now stops with a notification when its audio cannot be saved for about 5 seconds, for example when the sessions drive is removed. Audio saved before that is kept. Before, the audio was lost with no warning.
 - The app no longer crashes when a Bluetooth headset changes its audio format while the microphone starts. The microphone tries again instead.
 

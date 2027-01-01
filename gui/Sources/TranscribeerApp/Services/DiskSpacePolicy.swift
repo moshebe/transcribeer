@@ -53,8 +53,24 @@ enum DiskSpacePolicy {
     /// Uses the "important usage" key on purpose: the plain available
     /// capacity ignores purgeable space and warns too often.
     static func freeBytes(at url: URL) -> Int64? {
-        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage
+        let values = try? url.resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey,
+        ])
+        return reconcile(
+            important: values?.volumeAvailableCapacityForImportantUsage,
+            plain: values?.volumeAvailableCapacity
+        )
+    }
+
+    /// The important-usage value can read 0 on a healthy volume (seen on CI
+    /// runners), and 0 stops the recording. It counts purgeable space, so it
+    /// is never truly below the plain value: when it reads 0 (or nothing),
+    /// trust the plain value instead. A 0 from both is a full disk.
+    static func reconcile(important: Int64?, plain: Int?) -> Int64? {
+        if let important, important > 0 { return important }
+        guard let plain else { return important == 0 ? nil : important }
+        return Int64(plain)
     }
 }
 
