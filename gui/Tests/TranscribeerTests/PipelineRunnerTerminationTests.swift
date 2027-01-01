@@ -30,9 +30,10 @@ struct PipelineRunnerTerminationTests {
     func mixingWritesEndedAt() async {
         let stoppedAt = Date(timeIntervalSince1970: 1_800_000_000)
         var marked: Date?
-        let clock = ContinuousClock()
-        let start = clock.now
 
+        // The signal never fires. A quit that waited for it would time out
+        // and return false, so `done` proves it returned at once. No wall
+        // clock: on a busy machine the main actor alone can take minutes.
         let done = await PipelineRunner.stopForTermination(
             timeout: .seconds(60),
             stopCapture: { _ in .mixing(stoppedAt: stoppedAt) },
@@ -42,9 +43,6 @@ struct PipelineRunnerTerminationTests {
 
         #expect(done)
         #expect(marked == stoppedAt)
-        // "At once" means it does not wait for the signal. Compare with the
-        // timeout, not with a short wall-clock limit: a busy machine is slow.
-        #expect(start.duration(to: clock.now) < .seconds(30))
     }
 
     @Test("A timeout or an unhandled result returns false; nothing recording returns true")

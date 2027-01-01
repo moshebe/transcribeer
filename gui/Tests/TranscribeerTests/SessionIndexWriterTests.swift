@@ -127,7 +127,8 @@ struct SessionIndexWriterTests {
     func coalescedWrites() async throws {
         let folder = try Folder()
         defer { folder.remove() }
-        let writer = started(folder, delay: .milliseconds(200))
+        // The 5 changes take far less than 2 s, even on a busy machine.
+        let writer = started(folder, delay: .seconds(2))
         let before = writer.writeCount
         for number in 0..<5 {
             let dir = folder.url("2026-11-01-1000")
@@ -135,7 +136,11 @@ struct SessionIndexWriterTests {
                 .write(to: dir.appendingPathComponent("meta.json"))
             writer.sessionChanged(dir)
         }
-        try await Task.sleep(for: .milliseconds(600))
+        #expect(writer.writeCount == before, "wrote before the delay")
+        // Returns at the write; the 60 s limit costs time only on a failure.
+        for _ in 0..<6_000 where writer.writeCount == before {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         writer.waitForQueue()
         #expect(writer.writeCount == before + 1)
         #expect(folder.text(SessionIndex.fileName)?.contains("\"title\":\"Renamed 4\"") == true)

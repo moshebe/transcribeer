@@ -30,6 +30,7 @@ final class MeetingDetector {
     private let processSource: any ProcessLifecycleSource
     private let audioActivitySource: any ProcessAudioActivitySource
     private let timing: Timing
+    private let sleep: Sleep
     /// Known apps in priority order — earlier entries win when multiple are running.
     private let prioritizedApps: [MeetingAppEntry]
     /// User-supplied bundle IDs, lowest priority after all known apps.
@@ -84,12 +85,14 @@ final class MeetingDetector {
         apps: [MeetingAppEntry] = MeetingDetector.defaultMeetingApps,
         customBundleIDs: [String] = [],
         timing: Timing = .standard,
+        sleep: Sleep? = nil,
     ) {
         self.audioSource = audioSource ?? CoreAudioSignalSource()
         self.cameraSource = cameraSource ?? CoreMediaIOSignalSource()
         self.processSource = processSource ?? NSWorkspaceProcessLifecycleSource()
         self.audioActivitySource = audioActivitySource ?? CoreAudioProcessActivitySource()
         self.timing = timing
+        self.sleep = sleep ?? { try await Task.sleep(for: $0) }
 
         let selfBundle = Bundle.main.bundleIdentifier ?? "com.transcribeer"
         self.prioritizedApps = apps.filter { $0.bundleID != selfBundle }
@@ -175,8 +178,9 @@ final class MeetingDetector {
         } else if inMeeting {
             cameraHysteresisTask?.cancel()
             let hysteresis = timing.cameraHysteresisSeconds
+            let sleep = sleep
             cameraHysteresisTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(hysteresis))
+                try? await sleep(.seconds(hysteresis))
                 guard !Task.isCancelled else { return }
                 await self?.evaluateCameraOff()
             }
@@ -235,8 +239,9 @@ final class MeetingDetector {
     private func scheduleMicCheck(after delay: TimeInterval) {
         guard let activeSince = micActiveAt else { return }
         micDebounceTask?.cancel()
+        let sleep = sleep
         micDebounceTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
+            try? await sleep(.seconds(delay))
             guard !Task.isCancelled else { return }
             await self?.evaluateMicAfterDebounce(activeSince: activeSince)
         }
@@ -295,8 +300,9 @@ final class MeetingDetector {
     private func scheduleEndGrace() {
         let grace = timing.endGraceSeconds
         cancelEndGrace()
+        let sleep = sleep
         endGraceTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(grace))
+            try? await sleep(.seconds(grace))
             guard !Task.isCancelled else { return }
             await self?.evaluateEndGrace()
         }
@@ -366,9 +372,10 @@ final class MeetingDetector {
         stopEndProcessWatchdog()
         guard endProcessBundleID != nil else { return }
         let interval = timing.endProcessPollSeconds
+        let sleep = sleep
         endProcessPollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(interval))
+                try? await sleep(.seconds(interval))
                 guard !Task.isCancelled else { return }
                 await self?.evaluateMeetingSignal()
             }
@@ -539,6 +546,11 @@ final class MeetingDetector {
 // MARK: - Timing
 
 extension MeetingDetector {
+    /// Waits for a delay; throws when the task is cancelled. The app uses
+    /// `Task.sleep`. Tests pass a clock they move by hand, so no test waits
+    /// for real time. Main actor, so a test clock runs on the detector's actor.
+    typealias Sleep = @MainActor (Duration) async throws -> Void
+
     /// Delays the detector waits for. Injected so tests can run in fractions of a second.
     struct Timing: Sendable {
         /// Mic must stay on this long before a meeting starts. An audio-gated app

@@ -334,10 +334,10 @@ struct HistorySearchServiceTests {
 
             #expect(await service.indexBuildCount == 60)
             // Light on purpose: it proves the cache (one build per session, none
-            // on the second query) and gives only a very loose time bound, so
-            // it cannot starve timing tests that run in parallel.
-            #expect(coldTime < .seconds(60))
-            #expect(warmTime < .seconds(10))
+            // on the second query). The time bound only catches a search that
+            // never ends: on a busy runner the cold search alone took a minute.
+            #expect(coldTime < .seconds(600))
+            #expect(warmTime < .seconds(600))
         }
     }
 }

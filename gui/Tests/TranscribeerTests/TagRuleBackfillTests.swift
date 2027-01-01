@@ -11,6 +11,35 @@ struct TagRuleBackfillTests {
     /// Longest time the main thread may be busy in one go.
     private static let limit = Duration.milliseconds(100)
 
+    /// Each read moves the clock 1 ms, so one meeting costs about 1 ms, on
+    /// any machine. Without the steps, 1,000 meetings would be one step of
+    /// about 1,000 ms. A wall clock made this test fail on a busy machine,
+    /// where one write alone took 0.7 s.
+    private final class TickClock: Clock, @unchecked Sendable {
+        struct Instant: InstantProtocol {
+            let offset: Duration
+            func advanced(by duration: Duration) -> Self { Self(offset: offset + duration) }
+            func duration(to other: Self) -> Duration { other.offset - offset }
+            static func < (lhs: Self, rhs: Self) -> Bool { lhs.offset < rhs.offset }
+        }
+
+        private let lock = NSLock()
+        private var elapsed = Duration.zero
+        var minimumResolution: Duration { .zero }
+
+        var now: Instant {
+            lock.withLock {
+                elapsed += .milliseconds(1)
+                return Instant(offset: elapsed)
+            }
+        }
+
+        func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+    }
+
     @Test("Tag rules on 1,000 and 3,000 old meetings keep each main-thread step short", arguments: [1_000, 3_000])
     func stepsStayShort(count: Int) async throws {
         let root = try makeHistory(count: count)
@@ -20,9 +49,15 @@ struct TagRuleBackfillTests {
         let listing = cache.load(sessionsDir: root.path, rules: rules)
         #expect(listing.needTagRules.count == count)
 
-        let outcome = await TagRuleBackfill.run(listing.needTagRules, rules: rules, skip: { _ in false })
+        let started = ContinuousClock.now
+        let outcome = await TagRuleBackfill.run(
+            listing.needTagRules,
+            rules: rules,
+            skip: { _ in false },
+            clock: TickClock(),
+        )
 
-        print("tag rules, \(count) meetings: longest main-thread step \(outcome.longestStep)")
+        print("tag rules, \(count) meetings: \(ContinuousClock.now - started) in all")
         #expect(outcome.changed.count == count)
         #expect(outcome.longestStep < Self.limit, "longest step \(outcome.longestStep)")
         // The full read after the run shows the tags.

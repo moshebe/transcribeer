@@ -399,16 +399,16 @@ final class RequestGate: Sendable {
     }
 
     /// Called on the server queue: report the request, then wait (at most
-    /// 10 s, so a broken test can't hang the run).
+    /// 60 s, so a broken test can't hang the run, and a busy runner has time).
     func hold() {
         arrival.yield()
-        _ = semaphore.wait(timeout: .now() + 10)
+        _ = semaphore.wait(timeout: .now() + 60)
     }
 
     /// Wait until a request is held. Records a test failure and returns
     /// after `deadline` when none arrives, so a broken test fails instead of
     /// hanging the run.
-    func waitForRequest(deadline: Duration = .seconds(10), sourceLocation: SourceLocation = #_sourceLocation) async {
+    func waitForRequest(deadline: Duration = .seconds(60), sourceLocation: SourceLocation = #_sourceLocation) async {
         let arrived = await withTaskGroup(of: Bool.self) { group in
             group.addTask { [arrivals] in
                 for await _ in arrivals { return true }

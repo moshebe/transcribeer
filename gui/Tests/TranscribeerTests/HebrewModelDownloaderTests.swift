@@ -332,7 +332,7 @@ struct HebrewModelDownloaderTests {
 
     // MARK: Cancellation cleanup
 
-    @Test("Cancellation stops the request and removes download staging files", .timeLimit(.minutes(1)))
+    @Test("Cancellation stops the request and removes download staging files", .timeLimit(.minutes(10)))
     @MainActor
     func cancellationRemovesStagingFiles() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -360,7 +360,7 @@ struct HebrewModelDownloaderTests {
         #expect(downloader.isInstalled(entry) == false)
     }
 
-    @Test("A partial transfer publishes progress before the model is installed", .timeLimit(.minutes(1)))
+    @Test("A partial transfer publishes progress before the model is installed", .timeLimit(.minutes(10)))
     @MainActor
     func progressDuringTransfer() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -391,7 +391,7 @@ struct HebrewModelDownloaderTests {
         #expect(downloader.progress == nil)
     }
 
-    @Test("Cleanup removes abandoned staging but preserves an active download", .timeLimit(.minutes(1)))
+    @Test("Cleanup removes abandoned staging but preserves an active download", .timeLimit(.minutes(10)))
     @MainActor
     func cleanupProtectsActiveDownload() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

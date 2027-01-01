@@ -143,20 +143,30 @@ struct UsageStoreTests {
         #expect(records.contains { $0.record.backend == "whisperkit" && $0.record.isNewMeeting })
     }
 
-    @Test("A report of 1,000 meetings reads quickly the second time")
+    @Test("A report of 1,000 meetings reads no file the second time")
     func thousandMeetings() throws {
         let root = try tempDir()
-        for index in 0..<1000 {
+        let metas = (0..<1000).map { root.appendingPathComponent(String(format: "s%04d/meta.json", $0)) }
+        for meta in metas {
             try writeJSON(
                 ["transcription_meta": Self.usage("openai", "2027-01-10T10:00:00.000Z", seconds: 60, cost: 0.006)],
-                to: root.appendingPathComponent(String(format: "s%04d/meta.json", index)),
+                to: meta,
             )
         }
         let scanner = SessionUsageScanner()
-        #expect(scanner.records(sessionsDir: root.path).count == 1000)
-        let clock = ContinuousClock()
-        let elapsed = clock.measure { _ = scanner.records(sessionsDir: root.path) }
-        #expect(elapsed < .seconds(1))
+        let first = scanner.records(sessionsDir: root.path)
+        #expect(first.count == 1000)
+
+        // No file can be read now; its stamp (inode, size, time) is the same.
+        // So the second report can only come from the cache. No clock: a time
+        // limit fails on a busy machine.
+        let fileManager = FileManager.default
+        for meta in metas { try fileManager.setAttributes([.posixPermissions: 0], ofItemAtPath: meta.path) }
+        defer {
+            for meta in metas { try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: meta.path) }
+        }
+        #expect(SessionManager.readMeta(metas[0].deletingLastPathComponent()).isEmpty, "the file is still readable")
+        #expect(scanner.records(sessionsDir: root.path) == first)
     }
 
     // MARK: - Config

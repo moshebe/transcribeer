@@ -23,26 +23,31 @@ enum TagRuleBackfill {
     }
 
     /// Apply `rules` to `dirs`, skipping a folder while `skip` returns true
-    /// (a session the pipeline still writes).
+    /// (a session the pipeline still writes). `clock` measures the steps; a
+    /// test passes its own, so the result does not depend on the machine.
     @discardableResult
-    static func run(_ dirs: [URL], rules: TagRules, skip: (URL) -> Bool) async -> Outcome {
-        let clock = ContinuousClock()
+    static func run<C: Clock>(
+        _ dirs: [URL],
+        rules: TagRules,
+        skip: (URL) -> Bool,
+        clock: C = ContinuousClock(),
+    ) async -> Outcome where C.Duration == Duration {
         var longest = Duration.zero
         var changed: [URL] = []
         var index = dirs.startIndex
         while index < dirs.endIndex {
             let start = clock.now
-            while index < dirs.endIndex, clock.now - start < stepBudget {
+            while index < dirs.endIndex, start.duration(to: clock.now) < stepBudget {
                 let dir = dirs[index]
                 index += 1
                 if !skip(dir), SessionManager.applyTagRules(dir, rules: rules) {
                     changed.append(dir)
                 }
             }
-            longest = max(longest, clock.now - start)
+            longest = max(longest, start.duration(to: clock.now))
             // A short sleep, not a yield: it lets the run loop handle events.
             if index < dirs.endIndex {
-                try? await Task.sleep(for: .milliseconds(5))
+                try? await clock.sleep(for: .milliseconds(5))
             }
         }
         return Outcome(changed: changed, longestStep: longest)

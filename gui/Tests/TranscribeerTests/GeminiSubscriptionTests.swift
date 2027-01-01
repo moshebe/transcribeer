@@ -344,7 +344,9 @@ struct GeminiSubscriptionRunnerTests {
     func cancel() async throws {
         // `sleep` runs as a child that keeps the output pipe open after the
         // tool stops: the runner must not wait for that pipe to close.
-        let tool = try standIn("echo $$ > \"$LOG/pid\"\nsleep 30\necho late")
+        // The limit below only has to prove the cancel did not wait for the
+        // 1-hour tool; a short limit fails on a busy runner.
+        let tool = try standIn("echo $$ > \"$LOG/pid\"\nsleep 3600\necho late")
         let audio = try audio()
         defer { try? FileManager.default.removeItem(at: audio) }
 
@@ -360,7 +362,7 @@ struct GeminiSubscriptionRunnerTests {
         task.cancel()
 
         await #expect(throws: CancellationError.self) { _ = try await task.value }
-        #expect(Date().timeIntervalSince(started) < 15)
+        #expect(Date().timeIntervalSince(started) < 600)
         #expect(kill(toolPID, 0) != 0, "the tool still runs")
     }
 

@@ -19,6 +19,9 @@ final class MockProcessLifecycleSource: ProcessLifecycleSource, @unchecked Senda
         self.continuation = capturedContinuation
     }
 
+    /// Main actor, like the detector: the call does not leave the main
+    /// actor, so `TestClock` keeps a fixed order of work.
+    @MainActor
     func runningSnapshot() async -> [RunningAppSnapshot] {
         lock.withLock { running }
     }
@@ -91,38 +94,50 @@ final class MockSignalSource: AudioSignalSource, CameraSignalSource, @unchecked 
 
 @MainActor
 struct MeetingDetectorTests {
-    /// Returns as soon as detection starts. The limit is wide because the
-    /// detector waits 5 s by design, and its tasks share the main actor with
-    /// all other tests: on a busy CI runner, 10 s was not enough.
-    private func waitForDetection(_ detector: MeetingDetector) async {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
-        while !detector.inMeeting, ContinuousClock.now < deadline {
-            do {
-                try await Task.sleep(for: .milliseconds(10))
-            } catch {
-                return
-            }
-        }
+    /// The detector waits on this clock, with the production delays
+    /// (`Timing.standard`): 5 s debounce, 3 s camera hysteresis, 3 s grace,
+    /// 3 s watchdog. The tests move it by hand, so they take no real time.
+    let clock = TestClock()
+
+    func makeDetector(
+        audio: MockSignalSource,
+        camera: MockSignalSource = MockSignalSource(),
+        process: MockProcessLifecycleSource = MockProcessLifecycleSource(),
+        audioActivity: MockProcessAudioActivitySource = MockProcessAudioActivitySource(),
+        apps: [MeetingAppEntry] = MeetingDetector.defaultMeetingApps,
+    ) -> MeetingDetector {
+        MeetingDetector(
+            audioSource: audio,
+            cameraSource: camera,
+            processSource: process,
+            audioActivitySource: audioActivity,
+            apps: apps,
+            sleep: clock.sleep,
+        )
     }
+
+    private static let zoomInMeeting = [
+        RunningAppSnapshot(bundleID: "us.zoom.xos", localizedName: "Zoom"),
+        RunningAppSnapshot(bundleID: "us.zoom.CptHost", localizedName: nil),
+    ]
+
+    private static let zoomOnly: [MeetingAppEntry] = [
+        MeetingAppEntry(bundleID: "us.zoom.xos", displayName: "Zoom", endProcessBundleID: "us.zoom.CptHost"),
+    ]
 
     @Test("camera alone cannot start detection", arguments: [false, true])
     func cameraAloneDoesNotStartDetection(meetingAppRunning: Bool) async {
         let audio = MockSignalSource()
         let camera = MockSignalSource()
         let process = MockProcessLifecycleSource()
-        if meetingAppRunning {
-            process.setRunning([
-                RunningAppSnapshot(bundleID: "us.zoom.xos", localizedName: "Zoom"),
-                RunningAppSnapshot(bundleID: "us.zoom.CptHost", localizedName: nil),
-            ])
-        }
-        let detector = MeetingDetector(audioSource: audio, cameraSource: camera, processSource: process)
+        if meetingAppRunning { process.setRunning(Self.zoomInMeeting) }
+        let detector = makeDetector(audio: audio, camera: camera, process: process)
         camera.emit(true)
         detector.start()
         defer { detector.stop() }
 
         camera.emit(true)
-        try? await Task.sleep(for: .milliseconds(100))
+        await clock.advance(by: .seconds(10))
 
         #expect(detector.inMeeting == false)
         #expect(detector.trigger == nil)
@@ -133,23 +148,20 @@ struct MeetingDetectorTests {
         let audio = MockSignalSource()
         let camera = MockSignalSource()
         let process = MockProcessLifecycleSource()
-        process.setRunning([
-            RunningAppSnapshot(bundleID: "us.zoom.xos", localizedName: "Zoom"),
-            RunningAppSnapshot(bundleID: "us.zoom.CptHost", localizedName: nil),
-        ])
-        let detector = MeetingDetector(audioSource: audio, cameraSource: camera, processSource: process)
+        process.setRunning(Self.zoomInMeeting)
+        let detector = makeDetector(audio: audio, camera: camera, process: process)
         detector.start()
         defer { detector.stop() }
 
         audio.emit(true)
         camera.emit(true)
-        await waitForDetection(detector)
+        await clock.advance(by: .seconds(5))
         #expect(detector.inMeeting)
 
         camera.emit(false)
         audio.emit(false)
-        // Hysteresis is 3s; wait slightly longer.
-        try? await Task.sleep(for: .seconds(4))
+        // Past the 3 s hysteresis and the 3 s grace.
+        await clock.advance(by: .seconds(10))
 
         #expect(detector.inMeeting)
     }
@@ -157,60 +169,54 @@ struct MeetingDetectorTests {
     @Test("mic alone never triggers detection without a meeting app running")
     func micAloneDoesNotTrigger() async {
         let audio = MockSignalSource()
-        let camera = MockSignalSource()
         // Empty app list → no process scan can ever match.
-        let detector = MeetingDetector(audioSource: audio, cameraSource: camera, apps: [])
+        let detector = makeDetector(audio: audio, apps: [])
         detector.start()
         defer { detector.stop() }
 
         audio.emit(true)
-        // Debounce is 5s; if it were going to fire it would have fired by now.
-        try? await Task.sleep(for: .seconds(6))
+        await clock.advance(by: .seconds(60))
 
         #expect(!detector.inMeeting)
     }
 
-    @Test("mic off during debounce cancels pending detection")
+    @Test("mic off during debounce cancels pending detection; a sustained mic waits the full debounce")
     func micOffDuringDebounceCancels() async {
         let audio = MockSignalSource()
-        let camera = MockSignalSource()
         let process = MockProcessLifecycleSource()
-        process.setRunning([
-            RunningAppSnapshot(bundleID: "us.zoom.xos", localizedName: "Zoom"),
-            RunningAppSnapshot(bundleID: "us.zoom.CptHost", localizedName: nil),
-        ])
-        let detector = MeetingDetector(audioSource: audio, cameraSource: camera, processSource: process)
+        process.setRunning(Self.zoomInMeeting)
+        let detector = makeDetector(audio: audio, process: process)
         detector.start()
         defer { detector.stop() }
 
         audio.emit(true)
-        try? await Task.sleep(for: .seconds(1))
+        await clock.advance(by: .seconds(1))
         audio.emit(false)
-        try? await Task.sleep(for: .seconds(5))
-
+        await clock.advance(by: .seconds(10))
         #expect(!detector.inMeeting)
 
         audio.emit(true)
-        await waitForDetection(detector)
+        await clock.advance(by: .milliseconds(4_900))
+        #expect(!detector.inMeeting, "detected before the 5 s debounce")
+        await clock.advance(by: .milliseconds(100))
         #expect(detector.inMeeting, "The same fixture must detect a sustained microphone signal")
     }
 
     @Test("Zoom joining a call is detected when the microphone was already active")
     func meetingHelperLaunchRechecksActiveMic() async {
         let audio = MockSignalSource()
-        let camera = MockSignalSource()
         let process = MockProcessLifecycleSource()
         process.setRunning([RunningAppSnapshot(bundleID: "us.zoom.xos", localizedName: "Zoom")])
-        let detector = MeetingDetector(audioSource: audio, cameraSource: camera, processSource: process)
+        let detector = makeDetector(audio: audio, process: process)
         detector.start()
         defer { detector.stop() }
 
         audio.emit(true)
-        try? await Task.sleep(for: .seconds(6))
+        await clock.advance(by: .seconds(6))
         #expect(detector.inMeeting == false)
 
         process.launch(bundleID: "us.zoom.CptHost")
-        await waitForDetection(detector)
+        await clock.advance(by: .seconds(5))
 
         #expect(detector.inMeeting)
         #expect(detector.trigger == .micAndApp)
@@ -306,7 +312,7 @@ struct MeetingDetectorTests {
 
     @Test("stop() clears an established meeting")
     func stopClearsState() async {
-        let (detector, _) = await startMicDetection(bundleID: "us.zoom.xos", endProcess: "us.zoom.CptHost")
+        let (detector, _, _) = await startMicDetection(bundleID: "us.zoom.xos", endProcess: "us.zoom.CptHost")
         #expect(detector.inMeeting)
 
         detector.stop()
@@ -318,13 +324,12 @@ struct MeetingDetectorTests {
     // MARK: - Process-lifecycle end detection
 
     /// Boots a detector with a single known app, pre-seeds the running-snapshot,
-    /// and waits for microphone detection to pass its debounce.
+    /// and moves the clock past the microphone debounce.
     private func startMicDetection(
         bundleID: String,
         endProcess: String,
-    ) async -> (MeetingDetector, MockProcessLifecycleSource) {
+    ) async -> (MeetingDetector, MockProcessLifecycleSource, MockSignalSource) {
         let audio = MockSignalSource()
-        let camera = MockSignalSource()
         let process = MockProcessLifecycleSource()
         process.setRunning([
             RunningAppSnapshot(bundleID: bundleID, localizedName: "Test App"),
@@ -334,34 +339,28 @@ struct MeetingDetectorTests {
         let apps = [
             MeetingAppEntry(bundleID: bundleID, displayName: "Test App", endProcessBundleID: endProcess),
         ]
-        let detector = MeetingDetector(
-            audioSource: audio,
-            cameraSource: camera,
-            processSource: process,
-            apps: apps,
-        )
+        let detector = makeDetector(audio: audio, process: process, apps: apps)
         detector.start()
         audio.emit(true)
-        await waitForDetection(detector)
-        return (detector, process)
+        await clock.advance(by: .seconds(5))
+        return (detector, process, audio)
     }
 
-    @Test("Zoom CptHost termination ends detection after grace period")
+    @Test("Zoom CptHost termination ends detection after the grace period")
     func cptHostTerminationEndsDetection() async {
-        let (detector, process) = await startMicDetection(
+        let (detector, process, _) = await startMicDetection(
             bundleID: "us.zoom.xos",
             endProcess: "us.zoom.CptHost",
         )
         defer { detector.stop() }
-
-        try? await Task.sleep(for: .milliseconds(100))
         #expect(detector.inMeeting)
         #expect(detector.detectedApp?.bundleID == "us.zoom.xos")
 
         process.terminate(bundleID: "us.zoom.CptHost")
-        // Grace is 3s — wait slightly longer.
-        try? await Task.sleep(for: .seconds(4))
+        await clock.advance(by: .milliseconds(2_900))
+        #expect(detector.inMeeting, "ended before the 3 s grace")
 
+        await clock.advance(by: .milliseconds(200))
         #expect(!detector.inMeeting)
         #expect(detector.detectedApp == nil)
         #expect(detector.trigger == nil)
@@ -369,47 +368,41 @@ struct MeetingDetectorTests {
 
     @Test("Non-Zoom app termination ends detection (falls back to main bundle)")
     func mainAppTerminationEndsDetection() async {
-        let (detector, process) = await startMicDetection(
+        let (detector, process, _) = await startMicDetection(
             bundleID: "com.microsoft.teams2",
             endProcess: "com.microsoft.teams2",
         )
         defer { detector.stop() }
-
-        try? await Task.sleep(for: .milliseconds(100))
         #expect(detector.inMeeting)
 
         process.terminate(bundleID: "com.microsoft.teams2")
-        try? await Task.sleep(for: .seconds(4))
+        await clock.advance(by: .seconds(4))
 
         #expect(!detector.inMeeting)
     }
 
     @Test("Unrelated app termination does not end detection")
     func unrelatedTerminationIgnored() async {
-        let (detector, process) = await startMicDetection(
+        let (detector, process, _) = await startMicDetection(
             bundleID: "us.zoom.xos",
             endProcess: "us.zoom.CptHost",
         )
         defer { detector.stop() }
-
-        try? await Task.sleep(for: .milliseconds(100))
         #expect(detector.inMeeting)
 
         process.terminate(bundleID: "com.apple.Safari")
-        try? await Task.sleep(for: .seconds(4))
+        await clock.advance(by: .seconds(30))
 
         #expect(detector.inMeeting)
     }
 
-    @Test("End-process silently disappearing is caught by watchdog")
+    @Test("End-process silently disappearing is caught by the watchdog")
     func silentEndProcessDisappearsEndsDetection() async {
-        let (detector, process) = await startMicDetection(
+        let (detector, process, _) = await startMicDetection(
             bundleID: "us.zoom.xos",
             endProcess: "us.zoom.CptHost",
         )
         defer { detector.stop() }
-
-        try? await Task.sleep(for: .milliseconds(100))
         #expect(detector.inMeeting)
 
         // Simulate the notification being dropped: remove from runningSnapshot
@@ -418,9 +411,11 @@ struct MeetingDetectorTests {
             RunningAppSnapshot(bundleID: "us.zoom.xos", localizedName: "Zoom"),
         ])
 
-        // Watchdog polls every 3 s and then schedules a 3 s grace — allow ~7 s.
-        try? await Task.sleep(for: .seconds(7))
+        // The watchdog ticks 3 s after detection, then the 3 s grace runs.
+        await clock.advance(by: .milliseconds(5_900))
+        #expect(detector.inMeeting, "ended before the watchdog tick and the grace")
 
+        await clock.advance(by: .milliseconds(200))
         #expect(!detector.inMeeting)
         #expect(detector.detectedApp == nil)
     }
@@ -428,30 +423,14 @@ struct MeetingDetectorTests {
     @Test("Mic off + end-process gone ends detection without waiting for watchdog tick")
     func micOffWithGoneEndProcessEndsQuickly() async {
         let audio = MockSignalSource()
-        let camera = MockSignalSource()
         let process = MockProcessLifecycleSource()
-        process.setRunning([
-            RunningAppSnapshot(bundleID: "us.zoom.xos", localizedName: "Zoom"),
-            RunningAppSnapshot(bundleID: "us.zoom.CptHost", localizedName: nil),
-        ])
-        let apps = [
-            MeetingAppEntry(
-                bundleID: "us.zoom.xos",
-                displayName: "Zoom",
-                endProcessBundleID: "us.zoom.CptHost",
-            ),
-        ]
-        let detector = MeetingDetector(
-            audioSource: audio,
-            cameraSource: camera,
-            processSource: process,
-            apps: apps,
-        )
+        process.setRunning(Self.zoomInMeeting)
+        let detector = makeDetector(audio: audio, process: process, apps: Self.zoomOnly)
         detector.start()
         defer { detector.stop() }
 
         audio.emit(true)
-        await waitForDetection(detector)
+        await clock.advance(by: .seconds(5))
         #expect(detector.inMeeting)
 
         // Zoom call ends: CptHost quits and mic is released. NSWorkspace's
@@ -462,8 +441,8 @@ struct MeetingDetectorTests {
         ])
         audio.emit(false)
 
-        // Only the 3 s grace is needed — mic-off kicks the evaluate path.
-        try? await Task.sleep(for: .seconds(4))
+        // Only the 3 s grace: the watchdog path would need 6 s.
+        await clock.advance(by: .milliseconds(3_100))
 
         #expect(!detector.inMeeting)
     }
@@ -471,55 +450,37 @@ struct MeetingDetectorTests {
     @Test("Mic off while end-process still running keeps detection (mute/unmute flow)")
     func micOffWithRunningEndProcessStaysInMeeting() async {
         let audio = MockSignalSource()
-        let camera = MockSignalSource()
         let process = MockProcessLifecycleSource()
-        process.setRunning([
-            RunningAppSnapshot(bundleID: "us.zoom.xos", localizedName: "Zoom"),
-            RunningAppSnapshot(bundleID: "us.zoom.CptHost", localizedName: nil),
-        ])
-        let apps = [
-            MeetingAppEntry(
-                bundleID: "us.zoom.xos",
-                displayName: "Zoom",
-                endProcessBundleID: "us.zoom.CptHost",
-            ),
-        ]
-        let detector = MeetingDetector(
-            audioSource: audio,
-            cameraSource: camera,
-            processSource: process,
-            apps: apps,
-        )
+        process.setRunning(Self.zoomInMeeting)
+        let detector = makeDetector(audio: audio, process: process, apps: Self.zoomOnly)
         detector.start()
         defer { detector.stop() }
 
         audio.emit(true)
-        await waitForDetection(detector)
+        await clock.advance(by: .seconds(5))
         #expect(detector.inMeeting)
 
         // User mutes: mic goes silent but the call is still active.
         audio.emit(false)
-        try? await Task.sleep(for: .seconds(4))
+        await clock.advance(by: .seconds(30))
 
         #expect(detector.inMeeting)
     }
 
     @Test("End-process relaunch during grace cancels the pending end")
     func relaunchDuringGraceCancelsEnd() async {
-        let (detector, process) = await startMicDetection(
+        let (detector, process, _) = await startMicDetection(
             bundleID: "us.zoom.xos",
             endProcess: "us.zoom.CptHost",
         )
         defer { detector.stop() }
-
-        try? await Task.sleep(for: .milliseconds(100))
         #expect(detector.inMeeting)
 
         process.terminate(bundleID: "us.zoom.CptHost")
-        try? await Task.sleep(for: .seconds(1))
+        await clock.advance(by: .seconds(1))
         process.launch(bundleID: "us.zoom.CptHost")
-        // Wait past the original 3s grace — detection should still be active.
-        try? await Task.sleep(for: .seconds(3))
+        // Past the original 3 s grace and several watchdog ticks.
+        await clock.advance(by: .seconds(30))
 
         #expect(detector.inMeeting)
     }

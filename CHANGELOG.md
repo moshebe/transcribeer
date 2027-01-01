@@ -37,6 +37,7 @@ Fixed:
 - Opening a Settings page no longer writes the API key to the Keychain again.
 - The preview line in the sidebar shows plain text without Markdown marks.
 - A damaged `timing.json` no longer stops a transcription.
+- The tests no longer fail on a slow or busy machine. The meeting detector, idle-tool and tag-rule tests use a clock that the test moves by hand; the meeting detector tests take milliseconds. Other tests compare with a far longer wait, not with a short time limit.
 - Hebrew titles, tags and notes have the correct direction.
 
 ## 0.6.0 - 2027-01-01
