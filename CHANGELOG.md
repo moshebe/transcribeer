@@ -27,6 +27,7 @@ Changed:
 
 Fixed:
 - The history window no longer moves its list and page up under the toolbar after you choose a calendar event or open the outline, tags or summary options. The top of the page scrolls when it is tall, and the tab actions become icons or a menu when the window is narrow.
+- On macOS 26 the DEV badge and the status text in the main window toolbar ("Recording saved", "Transcribing…", an error) no longer fill a rounded glass frame to its edge. A long error is cut and no longer pushes the Record button into the overflow menu.
 - Not every voice at the microphone is "You" any more. In a meeting in a room, lines are labelled "Speaker 0", "Speaker 1" with the separation on, and "Speaker" with it off. In a call with one person at the microphone, "You" and "Them" stay.
 - Split cuts the microphone and system recordings too. Before, a re-transcribe of one half brought back the part that was cut off. The second half keeps the tags, people, calendar event and language, and a split waits until a running job ends.
 - A summary after a recording uses your edited "default" prompt. Before, it used the built-in one.
