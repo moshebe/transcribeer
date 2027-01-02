@@ -7,6 +7,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case transcription
     case summarization
     case prompts
+    case people
     case hotkeys
     case integrations
     case storage
@@ -21,6 +22,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .transcription: "Transcription"
         case .summarization: "Summarization"
         case .prompts: "Prompts"
+        case .people: "People"
         case .hotkeys: "Hotkeys"
         case .integrations: "Integrations"
         case .storage: "Storage"
@@ -36,6 +38,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .transcription: "The engine, language and models that make the transcript."
         case .summarization: "The AI service and model that write the summary."
         case .prompts: "Instructions that tell the AI how to write a summary."
+        case .people: "Names in every meeting. Rename a person, or join two entries of one person."
         case .hotkeys: "Keyboard shortcuts that work in every app."
         case .integrations: "Where notes, subtitles and AI assistants get your meetings."
         case .storage: "What happens to old recordings on this Mac."
@@ -50,6 +53,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .transcription: "waveform"
         case .summarization: "text.badge.checkmark"
         case .prompts: "text.bubble"
+        case .people: "person.2"
         case .hotkeys: "keyboard"
         case .integrations: "link"
         case .storage: "internaldrive"
@@ -73,6 +77,8 @@ enum SettingsDestination: Equatable {
     case microphone
     /// "Change" on the recording page: what runs after Stop.
     case afterRecording
+    /// "Edit People…" in the filter and on the meeting page.
+    case people
 
     var page: SettingsPage? {
         switch self {
@@ -82,6 +88,7 @@ enum SettingsDestination: Equatable {
         case .transcriptionModels: .transcription
         case .microphone: .audio
         case .afterRecording: .pipeline
+        case .people: .people
         }
     }
 

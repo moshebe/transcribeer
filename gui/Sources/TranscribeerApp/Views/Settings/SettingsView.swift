@@ -56,6 +56,8 @@ struct SettingsView: View {
             SummarizationSettingsView(config: $config, save: save, runner: runner)
         case .prompts:
             PromptsSettingsView()
+        case .people:
+            PeopleSettingsView(sessionsDir: config.expandedSessionsDir)
         case .hotkeys:
             HotkeySettingsView(config: $config, save: save, applyHotkey: applyHotkey ?? { _ in })
         case .integrations:

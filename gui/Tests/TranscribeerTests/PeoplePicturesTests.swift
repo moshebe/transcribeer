@@ -11,13 +11,14 @@ import TranscribeerSessions
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["TRANSCRIBEER_PEOPLE_PICTURES"] != nil))
 struct PeoplePicturesTests {
-    private static let book = PeopleBook(meetings: [
+    private static let meetings = [
         [PersonRef(name: "misha@example.com"), PersonRef(name: "dana.levi@example.com"), PersonRef(name: "Gil")],
         [PersonRef(name: "Michael Tal", email: "misha@example.com"), PersonRef(name: "Dana Levi")],
         [PersonRef(name: "gil.cohen@example.com"), PersonRef(name: "רות כהן", email: "ruth@example.com")],
         [PersonRef(name: "Sam Tal", email: "sam@one.example"), PersonRef(name: "Sam Tal", email: "sam@two.example")],
         [PersonRef(name: "x42@example.com"), PersonRef(name: "maya@example.com")],
-    ])
+    ]
+    private static let book = PeopleBook(meetings: meetings)
 
     nonisolated private static func event(_ title: String, _ start: Date) -> CalendarEvent {
         CalendarEvent(
@@ -40,6 +41,14 @@ struct PeoplePicturesTests {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("people-pictures-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
+        let peopleRoot = root.appendingPathExtension("people")
+        defer { try? FileManager.default.removeItem(at: peopleRoot) }
+        for (index, people) in Self.meetings.enumerated() {
+            let dir = peopleRoot.appendingPathComponent("m\(index)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let guests = people.map { ["name": $0.name ?? "", "email": $0.email ?? ""] }
+            SessionManager.writeMeta(dir, ["calendar_event": ["title": "Plan", "attendees": guests]])
+        }
         let day = Date(timeIntervalSince1970: 1_780_000_000)
         let names = ["Weekly sync", "סנכרון שבועי", "", "Roadmap"]
         for (index, name) in names.enumerated() {
@@ -62,7 +71,10 @@ struct PeoplePicturesTests {
                 onEditPeople: {},
             ).frame(width: 260)
             try await save(AnyView(panel), dark, folder, "filter")
-            try await save(AnyView(PeopleSheet(book: Self.book)), dark, folder, "people")
+            let page = SettingsPageView(page: .people) {
+                PeopleSettingsView(sessionsDir: peopleRoot.path, directory: PeopleDirectory())
+            }
+            try await save(AnyView(page.frame(width: 710, height: 620)), dark, folder, "people")
             let model = PastMeetingsModel(
                 sessionsDir: root.path,
                 events: { window in [Self.event("Plan / תכנון", window.start)] },

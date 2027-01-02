@@ -50,7 +50,6 @@ struct HistoryView: View {
     @State var filter = HistoryFilter()
     /// Who is who over all meetings (`PeopleDirectory`).
     @State var people = PeopleBook()
-    @State private var editsPeople = false
     @State private var filterExpanded = false
     @State var tagRules = TagRulesStore.load()
     @State var trashUndo = SessionTrashUndo()
@@ -318,11 +317,10 @@ struct HistoryView: View {
                 peopleOptions: lists.people,
                 morePeople: lists.morePeople,
                 duplicates: people.suggestions.count,
-                onEditPeople: { editsPeople = true },
+                onEditPeople: { SettingsWindow.open(.people, with: openWindow) },
             )
             .background(.bar)
         }
-        .sheet(isPresented: $editsPeople) { PeopleSheet(book: people) }
         .searchable(text: $searchText, placement: .sidebar, prompt: "Search meetings")
         // `.task(id:)` cancels the previous search when the query changes.
         .task(id: SearchTrigger(query: searchText, revision: rows.revision)) {

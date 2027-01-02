@@ -1,18 +1,26 @@
 import SwiftUI
 import TranscribeerSessions
 
-/// "Edit People…": the people of all meetings. First the entries that may be
+/// People page: the people of all meetings. First the entries that may be
 /// one person, each with a question; then everyone, to rename, join or
 /// separate. Each change is saved at once and counts for every meeting.
-struct PeopleSheet: View {
-    let book: PeopleBook
-    var directory = PeopleDirectory.shared
+struct PeopleSettingsView: View {
+    let sessionsDir: String
+    let directory: PeopleDirectory
 
-    @Environment(\.dismiss) private var dismiss
+    @State private var book: PeopleBook
+    /// Bumped when people or meetings changed: the page reads them again.
+    @State private var changes = 0
     @State private var search = ""
     @State private var renaming: PeopleBook.Person?
     @State private var newName = ""
     @State private var saveFailed = false
+
+    init(sessionsDir: String, directory: PeopleDirectory = .shared) {
+        self.sessionsDir = sessionsDir
+        self.directory = directory
+        _book = State(initialValue: directory.book)
+    }
 
     private var shown: [PeopleBook.Person] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,14 +33,6 @@ struct PeopleSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("People")
-                    .font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text("A name here is used in every meeting. Your calendar does not change.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
             if !book.suggestions.isEmpty { suggestions }
             TextField("Search people", text: $search)
                 .textFieldStyle(.roundedBorder)
@@ -40,15 +40,16 @@ struct PeopleSheet: View {
             if saveFailed {
                 Text("The change could not be saved.").foregroundStyle(.red)
             }
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-            }
         }
-        .padding(20)
-        .frame(width: 600, height: 540)
+        .padding(.horizontal, SettingsLayout.formInset)
+        .padding(.bottom, 20)
+        .frame(maxWidth: SettingsLayout.columnWidth)
+        .frame(maxWidth: .infinity)
+        .task(id: changes) { await reload() }
+        .onReceive(NotificationCenter.default.publisher(for: PeopleDirectory.didChangeNotification)) { _ in
+            book = directory.book
+            changes += 1
+        }
         .alert("Rename Person", isPresented: Binding(
             get: { renaming != nil },
             set: { if !$0 { renaming = nil } },
@@ -155,6 +156,12 @@ struct PeopleSheet: View {
 
     private static func byName(_ people: [PeopleBook.Person]) -> [PeopleBook.Person] {
         people.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+    }
+
+    private func reload() async {
+        let (directory, folder) = (directory, sessionsDir)
+        await Task.detached(priority: .userInitiated) { directory.load(sessionsDir: folder) }.value
+        if !Task.isCancelled { book = directory.book }
     }
 
     private func change(_ edit: (inout PeopleChoices) -> Void) {

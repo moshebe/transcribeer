@@ -20,6 +20,7 @@ struct InvitedPeopleView: View {
         showsAll ? model.people : Array(model.people.prefix(Self.shownPeople))
     }
     @FocusState private var addFocused: Bool
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -36,6 +37,8 @@ struct InvitedPeopleView: View {
                         renaming = person
                     } onRemove: {
                         model.removePerson(person)
+                    } onEditAll: {
+                        SettingsWindow.open(.people, with: openWindow)
                     }
                 }
                 if model.people.count > Self.shownPeople {
@@ -99,11 +102,14 @@ private struct PersonChip: View {
     let person: SessionPeople.Person
     let onRename: () -> Void
     let onRemove: () -> Void
+    let onEditAll: () -> Void
 
     var body: some View {
         Menu {
             Button("Rename…", action: onRename)
             Button("Remove", role: .destructive, action: onRemove)
+            Divider()
+            Button("Edit People…", action: onEditAll)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: icon.name)
