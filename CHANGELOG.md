@@ -2,7 +2,7 @@
 
 All notable changes are documented here.
 
-## Unreleased
+## 0.8.0 - 2027-01-02
 
 New:
 - **People have names:** the filter, the meeting page and the next summary show a person's name instead of the email address. The name comes from any meeting that has it, else from the address (`dana.levi@…` is "Dana Levi"). A rename counts for every meeting.
