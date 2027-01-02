@@ -40,8 +40,8 @@ extension SessionManager {
     /// Names of the people of a session, to pick a speaker name from: people
     /// seen during the recording, then the invited people with the user's
     /// edits. An email address is not a name.
-    static func people(in meta: [String: Any]) -> [String] {
-        SessionFiles.people(from: meta).filter { !$0.contains("@") }.compactMap(SpeakerNames.clean)
+    static func people(in meta: [String: Any], book: PeopleBook? = nil) -> [String] {
+        SessionFiles.people(from: meta, book: book).filter { !$0.contains("@") }.compactMap(SpeakerNames.clean)
     }
 }
 

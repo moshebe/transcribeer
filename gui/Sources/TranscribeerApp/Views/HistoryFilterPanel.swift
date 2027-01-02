@@ -1,4 +1,5 @@
 import SwiftUI
+import TranscribeerSessions
 
 /// Top of the History sidebar: the Filter button and, when open, the tags,
 /// people and status values to filter by. Works together with the search
@@ -7,20 +8,23 @@ struct HistoryFilterPanel: View {
     @Binding var filter: HistoryFilter
     @Binding var isExpanded: Bool
     let tagOptions: [String]
-    let peopleOptions: [String]
+    let peopleOptions: [PeopleBook.Person]
     /// People not in `peopleOptions`, offered in a menu.
-    let morePeople: [String]
+    let morePeople: [PeopleBook.Person]
+    /// How many entries may be one person (`PeopleBook.suggestions`).
+    let duplicates: Int
+    let onEditPeople: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
             if filter.isActive, !isExpanded {
-                Text(filter.summary(tagNames: tagOptions, peopleNames: peopleOptions))
+                Text(filter.summary(tagNames: tagOptions, people: peopleOptions))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .accessibilityLabel("Filtered by \(filter.summary(tagNames: tagOptions, peopleNames: peopleOptions))")
+                    .accessibilityLabel("Filtered by \(filter.summary(tagNames: tagOptions, people: peopleOptions))")
             }
             if isExpanded { facets }
         }
@@ -68,13 +72,20 @@ struct HistoryFilterPanel: View {
             }
             if !peopleOptions.isEmpty {
                 facet("People") {
-                    ForEach(peopleOptions, id: \.self) { name in
-                        ToggleChip(title: name, isOn: filter.hasPerson(name), accessibilityPrefix: "Person") {
-                            filter.togglePerson(name)
-                        }
+                    ForEach(peopleOptions) { person in
+                        ToggleChip(
+                            title: person.label,
+                            isOn: filter.hasPerson(person.id),
+                            accessibilityPrefix: "Person",
+                        ) { filter.togglePerson(person.id) }
+                        .help(Self.help(person))
                     }
                     if !morePeople.isEmpty { morePeopleMenu }
                 }
+                Button(Self.editTitle(duplicates: duplicates), action: onEditPeople)
+                    .buttonStyle(.link)
+                    .font(.system(size: 11))
+                    .help("Rename people, and join two entries of one person")
             }
             facet("Status") {
                 ForEach(SessionStatus.allCases) { status in
@@ -92,14 +103,27 @@ struct HistoryFilterPanel: View {
 
     private var morePeopleMenu: some View {
         Menu("More…") {
-            ForEach(morePeople, id: \.self) { name in
-                Button(name) { filter.togglePerson(name) }
+            ForEach(morePeople) { person in
+                Button(person.label) { filter.togglePerson(person.id) }
             }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
         .font(.system(size: 12))
         .accessibilityLabel("More people")
+    }
+
+    static func editTitle(duplicates: Int) -> String {
+        switch duplicates {
+        case 0: "Edit People…"
+        case 1: "Edit People… (1 possible duplicate)"
+        default: "Edit People… (\(duplicates) possible duplicates)"
+        }
+    }
+
+    /// The emails, and the number of meetings.
+    static func help(_ person: PeopleBook.Person) -> String {
+        (person.emails + [PeopleText.meetings(person.meetings)]).joined(separator: "\n")
     }
 
     private func facet(_ title: String, @ViewBuilder content: () -> some View) -> some View {

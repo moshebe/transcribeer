@@ -118,7 +118,7 @@ struct SessionMeetingContextCard: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(Self.eventLine(event))
                 .foregroundStyle(.secondary)
-            if let organizer = Self.organizer(event) {
+            if let organizer = model.name(email: event.organizerEmail, name: event.organizerName) {
                 Text("Organizer: \(organizer)").foregroundStyle(.secondary)
             }
             if let location = event.location, !location.isEmpty {
@@ -193,11 +193,5 @@ struct SessionMeetingContextCard: View {
         var parts = [event.isAllDay ? "All day" : intervalFormatter.string(from: event.start, to: event.end)]
         if !event.calendarTitle.isEmpty { parts.append(event.calendarTitle) }
         return parts.joined(separator: " · ")
-    }
-
-    /// The organizer's name, else the part of the email before the @.
-    static func organizer(_ event: CalendarEvent) -> String? {
-        if let name = event.organizerName, !name.isEmpty, !name.contains("@") { return name }
-        return event.organizerEmail.flatMap { $0.split(separator: "@").first.map(String.init) }
     }
 }

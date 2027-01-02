@@ -267,7 +267,7 @@ struct TranscribeerApp: App {
         Task { await runLaunchMaintenance(recovering: toRecover, sessionsDir: sessionsDir, ffmpegPath: ffmpegPath) }
         Task { await runRetentionPeriodically() }
         // Read the History rows once now, so the first History window opens at once.
-        Task.detached(priority: .utility) { _ = SessionListCache.shared.load(sessionsDir: sessionsDir) }
+        Task.detached(priority: .utility) { PeopleDirectory.shared.load(sessionsDir: sessionsDir) }
         runner.transcriptionService.resourceGovernor = resourceGovernor
         resourceGovernor.isThrottlingDisabled = config.disableReducedPerformanceMode
         runner.concurrencyLimits = config.concurrency

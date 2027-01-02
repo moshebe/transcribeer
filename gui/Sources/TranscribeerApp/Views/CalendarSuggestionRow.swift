@@ -8,6 +8,8 @@ struct CalendarSuggestionRow: View {
     let isChosen: Bool
     /// Off for another day, where the recording time means nothing.
     let showOverlap: Bool
+    /// The name to show for a guest's email and calendar name.
+    var guestName: (String?, String?) -> String? = { $1 ?? $0 }
     let onPick: () -> Void
 
     private var event: CalendarEvent { suggestion.event }
@@ -25,7 +27,7 @@ struct CalendarSuggestionRow: View {
                 Text(Self.timeLine(suggestion, showOverlap: showOverlap))
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                if let guests = Self.guests(event) {
+                if let guests = Self.guests(event, name: guestName) {
                     // The count is its own text, so a Hebrew name list keeps "and 2 more" at its end.
                     HStack(spacing: 4) {
                         Image(systemName: "person.2").accessibilityHidden(true)
@@ -99,13 +101,12 @@ struct CalendarSuggestionRow: View {
     }
 
     /// The first three guests ("Dana Levi, Sam Cohen, Omer Tal") and how many
-    /// more, or `nil` with no guests. A guest with only an email shows the
-    /// part before the @.
-    static func guests(_ event: CalendarEvent) -> (names: String, more: Int)? {
-        let names = event.attendees.compactMap { attendee -> String? in
-            if let name = attendee.name, !name.isEmpty, !name.contains("@") { return name }
-            return attendee.email.flatMap { $0.split(separator: "@").first.map(String.init) }
-        }
+    /// more, or `nil` with no guests.
+    static func guests(
+        _ event: CalendarEvent,
+        name: (_ email: String?, _ name: String?) -> String?,
+    ) -> (names: String, more: Int)? {
+        let names = event.attendees.compactMap { name($0.email, $0.name) }
         guard !names.isEmpty else { return nil }
         return (names.prefix(3).joined(separator: ", "), max(0, names.count - 3))
     }

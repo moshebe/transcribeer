@@ -124,6 +124,7 @@ struct CalendarSuggestionsPanel: View {
                         isSuggested: index == 0 && model.verdict?.isSuggested == true,
                         isChosen: model.event == suggestion.event,
                         showOverlap: !model.scope.isDay,
+                        guestName: { model.name(email: $0, name: $1) },
                     ) { model.pick(suggestion) }
                 }
             }

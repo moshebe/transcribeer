@@ -58,7 +58,9 @@ struct InvitedPeopleView: View {
             }
             Button("Cancel", role: .cancel) { renaming = nil }
         } message: {
-            Text("The new name is used on this page and in the next summary.")
+            Text(renaming?.email == nil
+                ? "The new name is used on this page and in the next summary."
+                : "The new name is used in every meeting with this person, and in the next summaries.")
         }
     }
 
@@ -119,12 +121,12 @@ private struct PersonChip: View {
         .controlSize(.small)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("\(displayName): \(statusText)")
+        .help("\(displayName): \(statusText)" + (person.email.map { "\n\($0)" } ?? ""))
     }
 
     private var displayName: String {
         if !person.name.isEmpty { return person.name }
-        return person.email.flatMap { $0.split(separator: "@").first.map(String.init) } ?? "Unknown"
+        return person.email ?? "Unknown"
     }
 
     private var icon: (name: String, color: Color) {

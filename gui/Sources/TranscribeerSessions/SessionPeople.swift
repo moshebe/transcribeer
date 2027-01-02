@@ -64,12 +64,16 @@ public enum SessionPeople {
         public let status: String?
         public let isOrganizer: Bool
         public let isAdded: Bool
+        /// The name comes from the email only (`EmailName`).
+        public var isNameGuess = false
 
         public var id: String { key }
 
-        /// A name safe to send to a model: never an email address.
+        /// A name safe to send to a model: never an email address. One word
+        /// made from an email is left out too: `dlevi@` is not a name.
         public var nameWithoutEmail: String? {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if isNameGuess, !trimmed.contains(" ") { return nil }
             return trimmed.isEmpty || trimmed.contains("@") ? nil : trimmed
         }
     }
@@ -133,13 +137,31 @@ public enum SessionPeople {
         (meta[editsKey] as? [String: Any]).map(Edits.init(dict:)) ?? Edits()
     }
 
-    /// The people of a session as stored in its `meta.json`.
-    public static func people(in meta: [String: Any]) -> [Person] {
+    /// The people of a session as stored in its `meta.json`. With a `book`,
+    /// a guest gets the name that other meetings or the user gave; a name the
+    /// user gave in this meeting only stays.
+    public static func people(in meta: [String: Any], book: PeopleBook? = nil) -> [Person] {
         let event = meta["calendar_event"] as? [String: Any]
-        return resolve(
+        let edits = edits(in: meta)
+        let people = resolve(
             guests: guests(in: meta),
             organizerEmail: event?["organizer"] as? String,
-            edits: edits(in: meta),
+            edits: edits,
         )
+        guard let book else { return people }
+        return people.map { person in
+            guard edits.renamed[person.key] == nil,
+                  let known = book.name(of: PersonRef(name: person.name, email: person.email))
+            else { return person }
+            return Person(
+                key: person.key,
+                name: known.text,
+                email: person.email,
+                status: person.status,
+                isOrganizer: person.isOrganizer,
+                isAdded: person.isAdded,
+                isNameGuess: known.isGuess,
+            )
+        }
     }
 }

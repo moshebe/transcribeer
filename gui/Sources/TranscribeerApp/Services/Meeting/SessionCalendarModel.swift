@@ -13,6 +13,8 @@ struct SessionCalendarHooks {
     var metaChanged: () -> Void = {}
     /// Starts a new summary with the default options.
     var summarizeAgain: () -> Void = {}
+    /// Names of people over all meetings.
+    var directory = PeopleDirectory.shared
 }
 
 extension SessionCalendarHooks {
@@ -107,7 +109,7 @@ final class SessionCalendarModel {
         event = SessionManager.readCalendarEvent(folder)
         stage = SessionManager.calendarMatchStage(meta)
         inSummary = SessionManager.calendarInSummary(meta)
-        people = SessionPeople.people(in: meta)
+        people = SessionPeople.people(in: meta, book: hooks.directory.book(for: folder))
         hasSummary = FileManager.default.fileExists(atPath: folder.appendingPathComponent("summary.md").path)
         summaryPreview = (meta[SessionManager.calendarEventKey] as? [String: Any]).flatMap { raw in
             SummaryContext.calendarSection(SummaryContext.EventContext(
@@ -244,6 +246,14 @@ final class SessionCalendarModel {
         save(edits)
     }
 
+    /// The name to show for `event`'s organizer, and for a guest in the event list.
+    func name(email: String?, name: String?) -> String? {
+        let ref = PersonRef(name: name, email: email)
+        return hooks.directory.book.name(of: ref)?.text ?? ref.email?.split(separator: "@").first.map(String.init)
+    }
+
+    /// A guest with an email gets the new name in every meeting. Without an
+    /// email (or outside the sessions folder) the name is for this meeting only.
     func renamePerson(_ person: SessionPeople.Person, to newName: String) {
         let newName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !newName.isEmpty, newName != person.name else { return }
@@ -253,6 +263,9 @@ final class SessionCalendarModel {
             guard let index = edits.added.firstIndex(where: { SessionPeople.addedPrefix + $0.lowercased() == key })
             else { return }
             edits.added[index] = newName
+        } else if let email = person.email, let book = hooks.directory.book(for: folder),
+                  hooks.directory.change({ $0.rename(book.id(email.lowercased()), to: newName) }) {
+            edits.renamed.removeValue(forKey: person.key)
         } else {
             edits.renamed[person.key] = newName
         }

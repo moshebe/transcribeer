@@ -43,18 +43,31 @@ public enum SessionFiles {
         return isoFormatter.date(from: string) ?? isoFormatterNoFraction.date(from: string)
     }
 
-    /// Meeting participants stored in `meta.json`, in first-seen order.
+    /// Meeting participants stored in `meta.json`, in first-seen order. Older
+    /// versions stored headings of the Zoom list and unread role texts as
+    /// names: `ZoomLabel` repairs them here.
     public static func participants(from meta: [String: Any]) -> [SessionParticipant] {
         guard let array = meta["participants"] as? [[String: Any]] else { return [] }
-        return array.compactMap(SessionParticipant.init(dict:))
+        var byName: [String: Int] = [:]
+        var result: [SessionParticipant] = []
+        for participant in array.compactMap(SessionParticipant.init(dict:)).compactMap(\.repaired) {
+            if let index = byName[participant.name] {
+                result[index] = result[index].merged(with: participant)
+            } else {
+                byName[participant.name] = result.count
+                result.append(participant)
+            }
+        }
+        return result
     }
 
     /// People of a session: participants seen in the call (the user not
     /// counted), then the invited people with the user's edits (name, else
-    /// email). Each name once, case ignored. The History filter lists these.
-    public static func people(from meta: [String: Any]) -> [String] {
-        let seen = participants(from: meta).filter { !$0.isMe }.map(\.name)
-        let invited = SessionPeople.people(in: meta).compactMap { nonBlank($0.name) ?? $0.email.flatMap(nonBlank) }
+    /// email). Each name once, case ignored.
+    public static func people(from meta: [String: Any], book: PeopleBook? = nil) -> [String] {
+        let seen = participants(from: meta).filter { !$0.isMe }.map { $0.named(by: book).name }
+        let invited = SessionPeople.people(in: meta, book: book)
+            .compactMap { nonBlank($0.name) ?? $0.email.flatMap(nonBlank) }
         var keys: Set<String> = []
         return (seen + invited).compactMap(nonBlank).filter { keys.insert($0.lowercased()).inserted }
     }

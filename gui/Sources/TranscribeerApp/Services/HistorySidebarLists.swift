@@ -10,8 +10,8 @@ struct HistorySidebarLists {
     var filtered: [Session] = []
     var groups: [SessionGroup] = []
     var allTags: [String] = []
-    var people: [String] = []
-    var morePeople: [String] = []
+    var people: [PeopleBook.Person] = []
+    var morePeople: [PeopleBook.Person] = []
     /// The sidebar says "No meeting matches" when the search or the filter
     /// lists no rows. A search waits for its content scan first.
     var showsNoMatch = false
@@ -26,6 +26,7 @@ struct HistorySidebarLists {
         var searchedQuery: String
         var hitsRevision: Int
         var rules: TagRules
+        var book = PeopleBook()
         /// Start of today: "Today" and "Yesterday" move at midnight.
         var today: Date
     }
@@ -49,7 +50,7 @@ final class HistorySidebarMemo {
         let filter = input.filter
         var next = lists
         next.filtered = sessions.filter { session in
-            filter.matches(session) && SessionSearch.matches(
+            filter.matches(session, book: input.book) && SessionSearch.matches(
                 name: session.name,
                 query: input.query,
                 tags: session.tags,
@@ -65,10 +66,10 @@ final class HistorySidebarMemo {
         if old?.sessionsRevision != input.sessionsRevision || old?.rules != input.rules {
             next.allTags = TagCatalog.allTags(sessions: sessions.map(\.tags), rules: input.rules)
         }
-        if old?.sessionsRevision != input.sessionsRevision || old?.filter != filter {
-            let ranked = filter.peopleOptions(sessions, limit: .max)
-            next.people = filter.peopleOptions(sessions, limit: HistorySidebarLists.peopleShown)
-            next.morePeople = Array(ranked.dropFirst(HistorySidebarLists.peopleShown)).filter { !filter.hasPerson($0) }
+        if old?.book != input.book || old?.filter != filter {
+            let options = filter.peopleOptions(input.book, limit: HistorySidebarLists.peopleShown)
+            next.people = options.shown
+            next.morePeople = options.more
         }
         self.input = input
         lists = next

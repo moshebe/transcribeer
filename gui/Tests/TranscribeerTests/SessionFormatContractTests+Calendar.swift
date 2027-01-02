@@ -31,7 +31,8 @@ extension SessionFormatContractTests {
         #expect(record.calendarAgenda == event.agenda)
         #expect(record.calendarLocation == event.location)
         #expect(record.calendarStart == event.start)
-        #expect(record.invited == people)
+        #expect(record.invited.map(\.key) == people.map(\.key))
+        #expect(record.invited.map(\.nameWithoutEmail) == people.map(\.nameWithoutEmail))
     }
 
     @Test("A v0.3 session reads with no people edits and the summary switch off")

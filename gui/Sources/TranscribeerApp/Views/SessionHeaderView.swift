@@ -45,6 +45,10 @@ struct SessionHeaderView: View {
         .onChange(of: folder) { _, _ in makeCalendarModel() }
         // A rename or an automatic match (recording stop) changes meta.json.
         .onChange(of: detail.name) { _, _ in calendar?.reload() }
+        // A rename or a join of people, from any window.
+        .onReceive(NotificationCenter.default.publisher(for: PeopleDirectory.didChangeNotification)) { _ in
+            calendar?.reload()
+        }
     }
 
     private func makeCalendarModel() {

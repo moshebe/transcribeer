@@ -70,18 +70,19 @@ struct HistoryListBenchmark {
 
         // Work done in `HistoryView.body` on each redraw.
         let filter = HistoryFilter()
+        let meetings = sessions.map(\.people)
+        result.append(("people book (ms)", ms(best { _ = PeopleBook(meetings: meetings) })))
+        let book = PeopleBook(meetings: meetings)
         let query = "Plan"
         result.append(("body: filter + search (ms)", ms(best {
             _ = sessions.filter { session in
-                filter.matches(session) && SessionSearch.matches(name: session.name, query: query, tags: session.tags)
+                filter.matches(session, book: book)
+                    && SessionSearch.matches(name: session.name, query: query, tags: session.tags)
             }
         })))
         result.append(("body: groups (ms)", ms(best { _ = SessionGrouper.group(sessions, now: Date()) })))
         result.append(("body: all tags (ms)", ms(best { _ = TagCatalog.allTags(sessions: sessions.map(\.tags)) })))
-        result.append(("body: people x2 (ms)", ms(best {
-            _ = filter.peopleOptions(sessions, limit: 12)
-            _ = filter.peopleOptions(sessions, limit: .max)
-        })))
+        result.append(("body: people (ms)", ms(best { _ = filter.peopleOptions(book, limit: 12) })))
         extraMeasures(sessionsDir: sessionsDir, rules: rules, into: &result)
         return result
     }

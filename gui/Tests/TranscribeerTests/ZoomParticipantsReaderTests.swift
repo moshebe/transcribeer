@@ -1,4 +1,5 @@
 import Testing
+import TranscribeerSessions
 @testable import TranscribeerApp
 
 @Suite("ZoomParticipantsReader")
@@ -16,19 +17,39 @@ struct ZoomParticipantsReaderTests {
         // Unrecognized parenthetical → kept as part of the name so user
         // display names like "Alice (she/her)" survive.
         ("Name With (unrelated tag)", parsed("Name With (unrelated tag)")),
+        ("Alice Example (Host, me, Participant ID:123456)", parsed("Alice Example", me: true, host: true)),
+        ("Alice (Participant ID: 42)", parsed("Alice")),
+        ("Alice (Participant ID)", parsed("Alice (Participant ID)")),
     ])
-    func parsesLabels(_ raw: String, _ expected: ZoomParticipantsReader.ParsedLabel) {
-        #expect(ZoomParticipantsReader.parseLabel(raw) == expected)
+    func parsesLabels(_ raw: String, _ expected: ExpectedLabel) {
+        let label = ZoomLabel(raw)
+        #expect(ExpectedLabel(
+            name: label.name,
+            isMe: label.isMe,
+            isHost: label.isHost,
+            isCoHost: label.isCoHost,
+            isGuest: label.isGuest,
+            isSpeaking: label.isSpeaking,
+        ) == expected)
+        #expect(!label.isHeading)
     }
 
     @Test
     func preservesParensInsideName() {
         // Zoom lets users put parens in their display name; we only strip the
         // trailing tag groups, so an inline "(PhD)" should survive.
-        let result = ZoomParticipantsReader.parseLabel("Dr. Smith (PhD) (Host, me)")
+        let result = ZoomLabel("Dr. Smith (PhD) (Host, me)")
         #expect(result.name == "Dr. Smith (PhD)")
         #expect(result.isHost)
         #expect(result.isMe)
+    }
+
+    @Test("A heading of the list is not a person", arguments: [
+        ("Joined (2)", true), ("Waiting room (1)", true), ("Not Joined (12)", true),
+        ("Joined", false), ("Room 4 (8)", false), ("Dana (2)", false),
+    ])
+    func headings(_ raw: String, _ expected: Bool) {
+        #expect(ZoomLabel(raw).isHeading == expected)
     }
 
     // MARK: - Mic state parsing
@@ -75,6 +96,15 @@ struct ZoomParticipantsReaderTests {
     }
 }
 
+struct ExpectedLabel: Equatable, Sendable {
+    let name: String
+    let isMe: Bool
+    let isHost: Bool
+    let isCoHost: Bool
+    let isGuest: Bool
+    let isSpeaking: Bool
+}
+
 /// Convenience builder so the table-driven parse cases stay one-per-line.
 private func parsed(
     _ name: String,
@@ -83,8 +113,8 @@ private func parsed(
     coHost: Bool = false,
     guest: Bool = false,
     speaking: Bool = false,
-) -> ZoomParticipantsReader.ParsedLabel {
-    ZoomParticipantsReader.ParsedLabel(
+) -> ExpectedLabel {
+    ExpectedLabel(
         name: name,
         isMe: me,
         isHost: host,

@@ -87,6 +87,13 @@ Config/state: `~/.transcribeer/` (config.toml, prompts/, models/, sessions/, bin
   (`keptOutlineText`), the outline step after a summary skips its AI call, and "Make Outlines…" skips it. Only
   "Make a New Outline…" on the page replaces it, after a confirm; the edit goes to `previous/outline-replaced.json`
   for "Restore Previous Outline". Each save checks `created_at` against the outline on disk (`editOutline`).
+- People: `PeopleBook` (`TranscribeerSessions`) says who is who over all meetings. It is built from every session's
+  `PersonRef`s, never stored. The user's choices (names, joins, "different") are `people.json` in the sessions folder;
+  the app writes it through `PeopleDirectory.change`, and the MCP server reads the same file. Only the same email, or a
+  full name that belongs to exactly one email, joins without a question; anything less certain is a `Suggestion`.
+  Use `SessionPeople.people(in:book:)` for names, not the raw `attendees`. `meta.json` is never rewritten for a name.
+- "Match Past Meetings" (`CalendarPastMatch`): `scan` only reads; `apply` writes what the user left on, with
+  `matched_at: manual`, and `undo` puts it back. It skips meetings with an event or whose event the user removed.
 - API keys: macOS Keychain via `KeychainHelper` — **never** config file, **never** env var in code paths intended for UI storage
 
 ## Swift conventions

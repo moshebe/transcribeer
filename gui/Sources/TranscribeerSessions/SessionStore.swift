@@ -42,8 +42,8 @@ public struct SessionRecord: Equatable, Sendable {
     public let invited: [SessionPeople.Person]
     /// `tags`, `tag_sources` and `removed_tags` from `meta.json`.
     public let tags: SessionTags
-    /// People for filters: see `SessionFiles.people(from:)`.
-    public let people: [String]
+    /// The people as the meeting names them, for `PeopleBook`.
+    public let people: [PersonRef]
     /// `transcription_meta.audio_seconds`: a duration that needs no audio file.
     let transcribedAudioSeconds: Double?
     /// Names the user gave to the speaker labels (`speaker_names`).
@@ -53,7 +53,7 @@ public struct SessionRecord: Equatable, Sendable {
     /// recording, else the calendar invitees with the user's edits (name, else email).
     public var participantNames: [String] {
         if !participants.isEmpty { return participants.map(\.name) }
-        return invited.compactMap { $0.name.isEmpty ? $0.email : $0.name }
+        return invited.compactMap { $0.nameWithoutEmail ?? $0.email }
     }
 }
 
@@ -97,15 +97,46 @@ public struct SessionStore: Sendable {
             includingPropertiesForKeys: [.creationDateKey, .isDirectoryKey],
             options: .skipsHiddenFiles,
         ) else { return [] }
-        return entries
-            .compactMap { try? session(id: $0.lastPathComponent) }
+        let found = entries.compactMap { entry -> Folder? in
+            guard let folder = try? folder(for: entry.lastPathComponent) else { return nil }
+            return Folder(id: entry.lastPathComponent, url: folder, meta: readJSON(SessionFiles.metaFile, in: folder))
+        }
+        let book = PeopleBook(
+            meetings: found.map { PersonRef.all(in: $0.meta) },
+            choices: PeopleChoices.load(root: root),
+        )
+        return found
+            .map { record($0, book: book) }
             .sorted { $0.start == $1.start ? $0.id > $1.id : $0.start > $1.start }
     }
 
-    /// The session with folder name `id`.
-    public func session(id: String) throws -> SessionRecord {
+    /// The session with folder name `id`. Pass the `book` when you have it:
+    /// without one, the people of every session are read for their names.
+    public func session(id: String, book: PeopleBook? = nil) throws -> SessionRecord {
         let folder = try folder(for: id)
         let meta = readJSON(SessionFiles.metaFile, in: folder)
+        return record(Folder(id: id, url: folder, meta: meta), book: book ?? peopleBook())
+    }
+
+    /// Who is who over all sessions, with the user's choices.
+    public func peopleBook() -> PeopleBook {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        let meetings = names.filter { !$0.hasPrefix(".") }.compactMap { name in
+            (try? folder(for: name)).map { PersonRef.all(in: readJSON(SessionFiles.metaFile, in: $0)) }
+        }
+        return PeopleBook(meetings: meetings, choices: PeopleChoices.load(root: root))
+    }
+
+    private struct Folder {
+        let id: String
+        let url: URL
+        let meta: [String: Any]
+    }
+
+    private func record(_ source: Folder, book: PeopleBook) -> SessionRecord {
+        let id = source.id
+        let folder = source.url
+        let meta = source.meta
         let rawName = meta["name"] as? String ?? ""
         let event = meta["calendar_event"] as? [String: Any]
         let transcription = meta["transcription_meta"] as? [String: Any]
@@ -123,18 +154,22 @@ public struct SessionStore: Sendable {
             description: description?.isEmpty == false ? description : nil,
             hasTranscript: isFileInside(SessionFiles.transcriptFile, folder),
             hasSummary: isFileInside(SessionFiles.summaryFile, folder),
-            participants: SessionFiles.participants(from: meta),
+            participants: SessionFiles.participants(from: meta).map { $0.isMe ? $0 : $0.named(by: book) },
             calendarTitle: event?["title"] as? String,
             calendarOrganizer: event?["organizer"] as? String,
-            calendarOrganizerName: Self.nonEmpty(event?["organizer_name"]),
-            calendarAttendees: Self.attendees(event?["attendees"]),
+            calendarOrganizerName: Self.certainName(
+                Self.nonEmpty(event?["organizer_name"]),
+                email: event?["organizer"] as? String,
+                in: book,
+            ),
+            calendarAttendees: Self.attendees(event?["attendees"], book: book),
             calendarStart: SessionFiles.parseDate(event?["start"]),
             calendarEnd: SessionFiles.parseDate(event?["end"]),
             calendarLocation: Self.nonEmpty(event?["location"]),
             calendarAgenda: Self.nonEmpty(event?["agenda"]),
-            invited: SessionPeople.people(in: meta),
+            invited: SessionPeople.people(in: meta, book: book),
             tags: SessionTags(meta: meta),
-            people: SessionFiles.people(from: meta),
+            people: PersonRef.all(in: meta),
             transcribedAudioSeconds: (transcription?["audio_seconds"] as? NSNumber)?.doubleValue,
             speakerNames: SpeakerNames(meta: meta),
         )
@@ -249,12 +284,20 @@ public struct SessionStore: Sendable {
         return text
     }
 
-    private static func attendees(_ raw: Any?) -> [SessionRecord.Attendee] {
+    /// The person's name from `book`, and no name when there is only an email.
+    /// A name made from the email counts from two words on.
+    private static func certainName(_ name: String?, email: String?, in book: PeopleBook) -> String? {
+        guard let known = book.name(of: PersonRef(name: name, email: email)) else { return nil }
+        return known.isGuess && !known.text.contains(" ") ? nil : known.text
+    }
+
+    private static func attendees(_ raw: Any?, book: PeopleBook) -> [SessionRecord.Attendee] {
         guard let array = raw as? [[String: Any]] else { return [] }
         return array.map { attendee in
-            SessionRecord.Attendee(
-                name: attendee["name"] as? String,
-                email: attendee["email"] as? String,
+            let email = attendee["email"] as? String
+            return SessionRecord.Attendee(
+                name: certainName(attendee["name"] as? String, email: email, in: book),
+                email: email,
                 status: attendee["status"] as? String,
             )
         }

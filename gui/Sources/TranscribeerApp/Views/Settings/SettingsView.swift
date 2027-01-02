@@ -38,7 +38,12 @@ struct SettingsView: View {
     @ViewBuilder private var page: some View {
         switch router.page {
         case .pipeline:
-            PipelineSettingsView(config: $config, save: save, onboardingState: onboardingState)
+            PipelineSettingsView(
+                config: $config,
+                save: save,
+                onboardingState: onboardingState,
+                isInUse: { runner?.isSessionInUse($0) ?? false },
+            )
         case .audio:
             AudioSettingsView(config: $config)
         case .transcription:

@@ -2,6 +2,16 @@
 
 All notable changes are documented here.
 
+## Unreleased
+
+New:
+- **People have names:** the filter, the meeting page and the next summary show a person's name instead of the email address. The name comes from any meeting that has it, else from the address (`dana.levi@…` is "Dana Levi"). A rename counts for every meeting.
+- **Same person?** "Edit People…" in the filter asks about entries that may be one person, for example "Gil" from Zoom and "Gil Cohen" from the calendar. Join them, or say they are different. You can separate them again.
+- **Match Past Meetings:** Settings → Pipeline → Calendar finds the events of older recordings, with their people. You see the list first, doubtful matches are off, and there is an undo.
+
+Fixed:
+- "Joined (2)" and "Waiting room (1)", headings of the Zoom list, no longer show as people. Older meetings are corrected too.
+
 ## 0.7.0 - 2027-01-01
 
 New:
