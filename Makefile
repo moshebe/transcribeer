@@ -564,7 +564,10 @@ build-dev-variant: build-dev
 	@# reviewers can find and use the window UI without fighting the menubar.
 	@/usr/libexec/PlistBuddy -c "Delete :LSUIElement" \
 	  $(DEV_VARIANT_BUNDLE)/Contents/Info.plist 2>/dev/null || true
-	@codesign --force --deep --sign - $(DEV_VARIANT_BUNDLE) >/dev/null 2>&1
+	@# Same certificate as build-dev: macOS keeps the microphone, calendar and
+	@# Accessibility permissions from one build to the next. Not --deep, so
+	@# transcribeer-mcp keeps its own signature.
+	@$(subst $(APP_BUNDLE),$(DEV_VARIANT_BUNDLE),$(SIGN_BUNDLE))
 	@echo "✓ dev variant: $(DEV_VARIANT_BUNDLE)"
 	@echo "  bundle id: $(DEV_VARIANT_BUNDLE_ID) — runs alongside a main install"
 
