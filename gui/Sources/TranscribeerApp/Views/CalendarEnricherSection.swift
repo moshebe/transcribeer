@@ -7,7 +7,10 @@ import SwiftUI
 struct CalendarEnricherSection: View {
     @Binding var config: AppConfig
     let save: () -> Void
+    /// The pipeline still writes this session: the match of past meetings skips it.
+    var isInUse: (URL) -> Bool = { _ in false }
 
+    @State private var showsPastMatch = false
     @State private var authorized = CalendarEventReader.isAuthorized
     @State private var calendarNamesText = ""
     /// The toggle's latest state, so a slow access request does not undo a later switch-off.
@@ -32,6 +35,14 @@ struct CalendarEnricherSection: View {
             TextField("Calendars to search", text: $calendarNamesText, prompt: Text("All calendars"))
                 .onSubmit(saveCalendarNames)
                 .disabled(!config.calendarEnricherEnabled)
+            LabeledContent {
+                Button("Match Past Meetings…") { showsPastMatch = true }
+                    .disabled(!authorized)
+                    .help(authorized ? "Shows the matches first" : "Allow calendar access first")
+            } label: {
+                Text("Past meetings")
+                Text("Find the calendar events of older recordings, with their people.")
+            }
         } header: {
             Text("Calendar")
         } footer: {
@@ -45,6 +56,13 @@ struct CalendarEnricherSection: View {
             calendarNamesText = config.calendarNames.joined(separator: ", ")
         }
         .onDisappear(perform: saveCalendarNames)
+        .sheet(isPresented: $showsPastMatch) {
+            PastMeetingsSheet(model: PastMeetingsModel(
+                sessionsDir: config.sessionsDir,
+                events: CalendarEnricher.eventsSource(for: config),
+                isInUse: isInUse,
+            ))
+        }
     }
 
     // MARK: - Access

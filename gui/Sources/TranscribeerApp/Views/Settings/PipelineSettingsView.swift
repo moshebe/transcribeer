@@ -6,6 +6,7 @@ struct PipelineSettingsView: View {
     @Binding var config: AppConfig
     let save: () -> Void
     var onboardingState: OnboardingState?
+    var isInUse: (URL) -> Bool = { _ in false }
 
     @Environment(\.openWindow) private var openWindow
 
@@ -17,7 +18,7 @@ struct PipelineSettingsView: View {
             AutoRecordSettingsSection(config: $config, save: save)
             whileRecordingSection
             ZoomEnricherSection(config: $config, save: save)
-            CalendarEnricherSection(config: $config, save: save)
+            CalendarEnricherSection(config: $config, save: save, isInUse: isInUse)
             if onboardingState != nil {
                 AdvancedSettingsSection {
                     LabeledContent {

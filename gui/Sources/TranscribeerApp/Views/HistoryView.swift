@@ -2,6 +2,7 @@ import AppKit
 import os
 import SwiftUI
 import TranscribeerCore
+import TranscribeerSessions
 
 private let logger = Logger(subsystem: "com.transcribeer", category: "history")
 
@@ -46,7 +47,9 @@ struct HistoryView: View {
     /// without having to open Settings first. Refreshed on appear and
     /// whenever the default backend changes in config.
     @State private var transcriptionAvailability = TranscriptionBackendAvailability.localOnly
-    @State private var filter = HistoryFilter()
+    @State var filter = HistoryFilter()
+    /// Who is who over all meetings (`PeopleDirectory`).
+    @State var people = PeopleBook()
     @State private var filterExpanded = false
     @State var tagRules = TagRulesStore.load()
     @State var trashUndo = SessionTrashUndo()
@@ -158,6 +161,11 @@ struct HistoryView: View {
             tagRules = TagRulesStore.load()
             refresh()
         }
+        .onReceive(NotificationCenter.default.publisher(for: PeopleDirectory.didChangeNotification)) { _ in
+            updatePeople()
+            refresh()
+            if let id = selectedSessionID { loadDetail(sessionID: id) }
+        }
         .editedSummaryConfirmation($summaryEditGate.pending) { summarize(session: $0, request: $1, replacesEdit: true) }
     }
 
@@ -175,7 +183,7 @@ struct HistoryView: View {
         if refreshFirst { refresh() }
         guard let target = sessions.first(where: { $0.id == path }) else { return }
         // An active filter or search could hide the session. Clear each only then.
-        if !filter.matches(target) { filter.clear() }
+        if !filter.matches(target, book: people) { filter.clear() }
         searchText = SessionSearch.searchText(
             searchText,
             keepingVisible: target.name,
@@ -308,6 +316,8 @@ struct HistoryView: View {
                 tagOptions: tagOptions,
                 peopleOptions: lists.people,
                 morePeople: lists.morePeople,
+                duplicates: people.suggestions.count,
+                onEditPeople: { SettingsWindow.open(.people, with: openWindow) },
             )
             .background(.bar)
         }
@@ -571,6 +581,7 @@ struct HistoryView: View {
                 searchedQuery: contentHitsQuery,
                 hitsRevision: hitsRevision,
                 rules: tagRules,
+                book: people,
                 today: Calendar.current.startOfDay(for: Date()),
             ),
             sessions: sessions,

@@ -17,7 +17,7 @@ struct SessionFormatTagsContractTests {
         let row = SessionManager.sessionRow(session)
         #expect(row.name == "Noa / Alex weekly")
         #expect(row.tags == ["1:1", "hiring"])
-        #expect(row.people == ["Noa Peretz"])
+        #expect(row.people == [PersonRef(name: "Noa Peretz"), PersonRef(name: "Noa Peretz", email: "noa@example.com")])
 
         let tags = SessionManager.sessionDetail(session).tags
         #expect(tags.source(of: "1:1") == .rule)

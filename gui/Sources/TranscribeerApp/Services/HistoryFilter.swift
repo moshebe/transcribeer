@@ -19,8 +19,8 @@ enum SessionStatus: String, CaseIterable, Identifiable {
 /// The History sidebar filter: tags, people and status.
 ///
 /// Several values of one kind list a session that has any of them. Kinds
-/// combine: a session must fit every kind that has a value. Names compare
-/// without case and without spaces at the ends.
+/// combine: a session must fit every kind that has a value. Tags compare
+/// without case and without spaces at the ends. A person is an id of `PeopleBook`.
 struct HistoryFilter: Equatable {
     private(set) var tags: Set<String> = []
     private(set) var people: Set<String> = []
@@ -31,48 +31,45 @@ struct HistoryFilter: Equatable {
     var isActive: Bool { !(tags.isEmpty && people.isEmpty && statuses.isEmpty) }
 
     func hasTag(_ tag: String) -> Bool { tags.contains(Self.key(tag)) }
-    func hasPerson(_ name: String) -> Bool { people.contains(Self.key(name)) }
+    func hasPerson(_ id: String) -> Bool { people.contains(id) }
     func hasStatus(_ status: SessionStatus) -> Bool { statuses.contains(status) }
 
     mutating func toggleTag(_ tag: String) { Self.toggle(Self.key(tag), in: &tags) }
-    mutating func togglePerson(_ name: String) { Self.toggle(Self.key(name), in: &people) }
+    mutating func togglePerson(_ id: String) { Self.toggle(id, in: &people) }
     mutating func toggleStatus(_ status: SessionStatus) { Self.toggle(status, in: &statuses) }
 
     mutating func clear() { self = Self() }
 
-    func matches(_ session: Session) -> Bool {
+    /// After a join in `book` the picked ids can stand for another person.
+    mutating func follow(_ book: PeopleBook) {
+        people = Set(people.map(book.id))
+    }
+
+    func matches(_ session: Session, book: PeopleBook) -> Bool {
         (tags.isEmpty || session.tags.contains { tags.contains(Self.key($0)) })
-            && (people.isEmpty || session.people.contains { people.contains(Self.key($0)) })
+            && (people.isEmpty || session.people.contains { $0.key.map { people.contains(book.id($0)) } ?? false })
             && (statuses.isEmpty || statuses.contains(SessionStatus.of(session)))
     }
 
     /// Picked values as short text for VoiceOver and the help tag.
-    func summary(tagNames: [String], peopleNames: [String]) -> String {
+    func summary(tagNames: [String], people: [PeopleBook.Person]) -> String {
         let pickedTags = tagNames.filter(hasTag)
-        let pickedPeople = peopleNames.filter(hasPerson)
+        let pickedPeople = people.filter { hasPerson($0.id) }.map(\.label)
         let pickedStatus = SessionStatus.allCases.filter(hasStatus).map(\.rawValue)
         return (pickedTags + pickedPeople + pickedStatus).joined(separator: ", ")
     }
 
     // MARK: - Options
 
-    /// People to offer: the most frequent first, then by name. Picked names
-    /// always stay in the list, so the user can turn them off.
-    func peopleOptions(_ sessions: [Session], limit: Int) -> [String] {
-        var counts: [String: Int] = [:]
-        var spelling: [String: String] = [:]
-        for name in sessions.flatMap(\.people) {
-            let key = Self.key(name)
-            counts[key, default: 0] += 1
-            if spelling[key] == nil { spelling[key] = name }
-        }
-        let ranked = counts.keys.sorted { lhs, rhs in
-            counts[lhs] == counts[rhs]
-                ? (spelling[lhs] ?? lhs).localizedCaseInsensitiveCompare(spelling[rhs] ?? rhs) == .orderedAscending
-                : counts[lhs, default: 0] > counts[rhs, default: 0]
-        }
-        let shown = ranked.prefix(limit) + ranked.dropFirst(limit).filter(people.contains)
-        return shown.compactMap { spelling[$0] }
+    /// People to offer: `limit` of the most frequent, and the rest by name.
+    /// Picked people are always among the first, so the user can turn them off.
+    func peopleOptions(_ book: PeopleBook, limit: Int) -> (shown: [PeopleBook.Person], more: [PeopleBook.Person]) {
+        let rest = book.people.dropFirst(limit)
+        return (
+            book.people.prefix(limit) + rest.filter { hasPerson($0.id) },
+            rest.filter { !hasPerson($0.id) }
+                .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending },
+        )
     }
 
     private static func key(_ text: String) -> String { SessionTags.key(text) }

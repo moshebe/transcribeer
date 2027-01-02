@@ -69,6 +69,32 @@ public struct SessionParticipant: Equatable, Sendable {
         )
     }
 
+    /// The participant with the name of the same person in `book`.
+    public func named(by book: PeopleBook?) -> Self {
+        guard let name = book?.name(of: PersonRef(name: name))?.text, name != self.name else { return self }
+        return with(name: name)
+    }
+
+    /// Without role texts in the name; `nil` for a heading of the Zoom list.
+    var repaired: Self? {
+        let label = ZoomLabel(name)
+        guard !label.isHeading, !label.name.isEmpty else { return nil }
+        if label.name == name { return self }
+        return with(name: label.name, roles: label)
+    }
+
+    private func with(name: String, roles: ZoomLabel? = nil) -> Self {
+        Self(
+            name: name,
+            firstSeenAt: firstSeenAt,
+            lastSeenAt: lastSeenAt,
+            isMe: isMe || roles?.isMe == true,
+            isHost: isHost || roles?.isHost == true,
+            isCoHost: isCoHost || roles?.isCoHost == true,
+            isGuest: isGuest || roles?.isGuest == true,
+        )
+    }
+
     // MARK: - meta.json (de)serialization
 
     public init?(dict: [String: Any]) {

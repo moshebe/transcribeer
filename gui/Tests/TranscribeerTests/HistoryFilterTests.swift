@@ -29,7 +29,7 @@ struct HistoryFilterTests {
             endedAt: nil,
             lastFailure: failed ? SessionFailure(stage: .summarization, message: "x") : nil,
             tags: tags,
-            people: people,
+            people: people.map { PersonRef(name: $0) },
         )
     }
 
@@ -40,8 +40,10 @@ struct HistoryFilterTests {
         session("d"),
     ]
 
+    static let book = PeopleBook(meetings: sessions.map(\.people))
+
     static func visible(_ filter: HistoryFilter) -> [String] {
-        sessions.filter(filter.matches).map(\.id)
+        sessions.filter { filter.matches($0, book: book) }.map(\.id)
     }
 
     @Test("No filter lists every session")
@@ -63,7 +65,7 @@ struct HistoryFilterTests {
     @Test("Kinds combine: every kind must fit")
     func kindsCombine() {
         var filter = HistoryFilter()
-        filter.togglePerson("dana")
+        filter.togglePerson("name:dana")
         #expect(Self.visible(filter) == ["a", "b"])
         filter.toggleStatus(.notComplete)
         #expect(Self.visible(filter) == ["b"])
@@ -96,13 +98,30 @@ struct HistoryFilterTests {
         #expect(SessionStatus.of(session) == expected)
     }
 
-    @Test("People: most frequent first, picked names stay")
+    @Test("People: most frequent first, the rest by name, picked people stay")
     func peopleOptions() {
+        func names(_ filter: HistoryFilter, _ limit: Int) -> [[String]] {
+            let options = filter.peopleOptions(Self.book, limit: limit)
+            return [options.shown.map(\.label), options.more.map(\.label)]
+        }
         var filter = HistoryFilter()
-        #expect(filter.peopleOptions(Self.sessions, limit: 10) == ["Dana", "Sam", "Yossi"])
-        #expect(filter.peopleOptions(Self.sessions, limit: 1) == ["Dana"])
-        filter.togglePerson("yossi")
-        #expect(filter.peopleOptions(Self.sessions, limit: 1) == ["Dana", "Yossi"])
+        #expect(names(filter, 10) == [["Dana", "Sam", "Yossi"], []])
+        #expect(names(filter, 1) == [["Dana"], ["Sam", "Yossi"]])
+        filter.togglePerson("name:yossi")
+        #expect(names(filter, 1) == [["Dana", "Yossi"], ["Sam"]])
+    }
+
+    @Test("A picked person stays picked after a join")
+    func followsJoin() throws {
+        var filter = HistoryFilter()
+        filter.togglePerson("name:sam")
+        var choices = PeopleChoices()
+        let sam = try #require(Self.book.person(key: "name:sam"))
+        try choices.join(sam, into: #require(Self.book.person(key: "name:yossi")))
+        let joined = PeopleBook(meetings: Self.sessions.map(\.people), choices: choices)
+        filter.follow(joined)
+        #expect(filter.hasPerson("name:yossi"))
+        #expect(Self.sessions.filter { filter.matches($0, book: joined) }.map(\.id) == ["b", "c"])
     }
 
     @Test("Search finds a session by its tag")

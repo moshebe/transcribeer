@@ -22,11 +22,11 @@ extension SummaryContext {
     static let maxInvited = 40
 
     /// `nil` when the session has no event or "Use in summary" is off.
-    static func calendar(in meta: [String: Any]) -> EventContext? {
+    static func calendar(in meta: [String: Any], book: PeopleBook? = nil) -> EventContext? {
         guard SessionManager.calendarInSummary(meta),
               let event = meta[SessionManager.calendarEventKey] as? [String: Any]
         else { return nil }
-        let names = SessionPeople.people(in: meta).compactMap(\.nameWithoutEmail)
+        let names = SessionPeople.people(in: meta, book: book).compactMap(\.nameWithoutEmail)
         return EventContext(
             title: event["title"] as? String ?? "",
             invited: names,

@@ -35,7 +35,7 @@ struct HistorySidebarMemoTests {
         let filtered = Self.lists(memo, Self.input(filter: filter))
         #expect(filtered.filtered.map(\.name) == ["Plan review", "Weekly sync"])
         #expect(filtered.allTags.contains("team"))
-        #expect(filtered.people.first == "Person A")
+        #expect(filtered.people.first?.label == "Person A")
     }
 
     @Test func contentHitListsTheRow() {
@@ -70,6 +70,7 @@ struct HistorySidebarMemoTests {
             searchedQuery: query,
             hitsRevision: hits,
             rules: TagRules(),
+            book: PeopleBook(meetings: revision == 1 ? sessions.map(\.people) : []),
             today: now,
         )
     }
@@ -100,7 +101,7 @@ struct HistorySidebarMemoTests {
             endedAt: nil,
         )
         session.tags = tags
-        session.people = people
+        session.people = people.map { PersonRef(name: $0) }
         return session
     }
 }

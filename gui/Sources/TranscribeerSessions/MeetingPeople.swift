@@ -20,11 +20,15 @@ public struct MeetingPerson: Equatable, Sendable {
     /// The user. Only a seen person can be the user: the calendar list
     /// leaves the user out.
     public let isMe: Bool
+    /// The part of the email before the @, for `matches` only: the calendar
+    /// name of `misha@` can be "Michael".
+    let emailName: String?
 
-    public init(name: String, source: Source, isMe: Bool = false) {
+    public init(name: String, source: Source, isMe: Bool = false, email: String? = nil) {
         self.name = name
         self.source = source
         self.isMe = isMe
+        emailName = email?.split(separator: "@").first.map(String.init)
     }
 
     /// As JSON: `name`, `from`, and `me: true` for the user only.
@@ -34,11 +38,14 @@ public struct MeetingPerson: Equatable, Sendable {
         return item
     }
 
-    /// Whether `query` is part of the name, without case and accents.
+    /// Whether `query` is part of the name or of the email before the @,
+    /// without case and accents.
     public func matches(_ query: String) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return false }
-        return name.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        return [name, emailName].compactMap(\.self).contains { text in
+            text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
     }
 }
 
@@ -50,19 +57,19 @@ public extension SessionRecord {
     var meetingPeople: [MeetingPerson] {
         var keys: Set<String> = []
         var people: [MeetingPerson] = []
-        func add(_ name: String, _ source: MeetingPerson.Source, isMe: Bool = false) {
+        func add(_ name: String, _ source: MeetingPerson.Source, isMe: Bool = false, email: String? = nil) {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty,
                   keys.insert(trimmed.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
                   .inserted
             else { return }
-            people.append(MeetingPerson(name: trimmed, source: source, isMe: isMe))
+            people.append(MeetingPerson(name: trimmed, source: source, isMe: isMe, email: email))
         }
         for participant in participants {
             add(participant.name, .seen, isMe: participant.isMe)
         }
         for person in invited {
-            add(person.nameWithoutEmail ?? person.email ?? "", person.isAdded ? .added : .invited)
+            add(person.nameWithoutEmail ?? person.email ?? "", person.isAdded ? .added : .invited, email: person.email)
         }
         return people
     }

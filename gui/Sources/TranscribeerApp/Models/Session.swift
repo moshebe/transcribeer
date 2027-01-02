@@ -37,8 +37,8 @@ struct Session: Identifiable, Equatable, Sendable {
     var lastFailure: SessionFailure?
     /// Tags from `meta.json`, in the order they were added.
     var tags: [String] = []
-    /// People for the History filter (`SessionFiles.people(from:)`).
-    var people: [String] = []
+    /// The people as this meeting names them. `PeopleBook` gives their names.
+    var people: [PersonRef] = []
 }
 
 /// Detailed data for a selected session.
@@ -168,7 +168,7 @@ enum SessionManager {
             endedAt: parseDate(meta["endedAt"]),
             lastFailure: failure(in: meta),
             tags: SessionTags(meta: meta).tags,
-            people: SessionFiles.people(from: meta),
+            people: PersonRef.all(in: meta),
         )
     }
 
@@ -204,7 +204,7 @@ enum SessionManager {
             tags: SessionTags(meta: meta),
             outline: SessionOutline.load(folder: dir),
             speakerNames: SpeakerNames(meta: meta),
-            people: people(in: meta),
+            people: people(in: meta, book: PeopleDirectory.shared.book(for: dir)),
             speakerFixUnavailable: speakerFixPlan(dir, selfLabel: selfLabel).failureValue,
             summaryEditedAt: summaryEditedAt(in: meta),
             summaryBase: SummaryBase(meta: meta),

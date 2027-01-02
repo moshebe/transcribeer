@@ -14,6 +14,7 @@ struct SettingsRouterTests {
         (.editProfiles(selected: "standup"), .prompts),
         (.concurrencyLimits, .pipeline),
         (.transcriptionModels, .transcription),
+        (.people, .people),
     ])
     func destinationPage(destination: SettingsDestination, page: SettingsPage) throws {
         let router = SettingsRouter(defaults: try makeDefaults())

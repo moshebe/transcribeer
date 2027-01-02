@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Foundation
 import os
+import TranscribeerSessions
 
 /// Reads the current Zoom meeting participants via the Accessibility API.
 ///
@@ -127,89 +128,6 @@ enum ZoomParticipantsReader {
         return LookupResult(state: .panelClosed, snapshot: nil)
     }
 
-    // MARK: - Parsed label (pure, for tests)
-
-    struct ParsedLabel: Equatable, Sendable {
-        let name: String
-        let isMe: Bool
-        let isHost: Bool
-        let isCoHost: Bool
-        let isGuest: Bool
-        let isSpeaking: Bool
-    }
-
-    /// Parses the display label Zoom puts on the row's static-text field.
-    ///
-    /// Accepts formats like:
-    /// - `"Alice Smith"`
-    /// - `"Alice Smith (me)"`
-    /// - `"Alice Smith (Host, me)"`
-    /// - `"Alice Smith (Co-host)"`
-    /// - `"Bob External (Guest)"`
-    /// - `"Alice Smith (Host, me) (Speaking)"`
-    ///
-    /// A trailing `(…)` group is only stripped when **every** token inside is a
-    /// recognized Zoom role tag. Unknown tags are treated as part of the user's
-    /// display name (e.g. `"Dr. Smith (PhD)"` stays intact).
-    static func parseLabel(_ raw: String) -> ParsedLabel {
-        var remaining = raw.trimmingCharacters(in: .whitespaces)
-        var flags = TagFlags()
-        // Strip trailing "(…)" groups right-to-left while they parse as pure tag groups.
-        for _ in 0..<4 {
-            guard let open = remaining.lastIndex(of: "("),
-                  remaining.hasSuffix(")"),
-                  open > remaining.startIndex
-            else { break }
-            let inner = remaining[remaining.index(after: open)..<remaining.index(before: remaining.endIndex)]
-            var candidate = TagFlags()
-            guard candidate.applyIfAllKnown(inner) else { break }
-            flags.merge(candidate)
-            remaining = String(remaining[..<open]).trimmingCharacters(in: .whitespaces)
-        }
-        return ParsedLabel(
-            name: remaining,
-            isMe: flags.isMe,
-            isHost: flags.isHost,
-            isCoHost: flags.isCoHost,
-            isGuest: flags.isGuest,
-            isSpeaking: flags.isSpeaking,
-        )
-    }
-
-    private struct TagFlags {
-        var isMe = false
-        var isHost = false
-        var isCoHost = false
-        var isGuest = false
-        var isSpeaking = false
-
-        /// Returns `true` iff every token in `group` is a known tag. The flags
-        /// are only set when the return value is `true`.
-        mutating func applyIfAllKnown(_ group: Substring) -> Bool {
-            let tokens = group.split(separator: ",")
-            guard !tokens.isEmpty else { return false }
-            for token in tokens {
-                switch token.trimmingCharacters(in: .whitespaces).lowercased() {
-                case "me": isMe = true
-                case "host": isHost = true
-                case "co-host", "cohost": isCoHost = true
-                case "guest": isGuest = true
-                case "speaking": isSpeaking = true
-                default: return false
-                }
-            }
-            return true
-        }
-
-        mutating func merge(_ other: Self) {
-            isMe = isMe || other.isMe
-            isHost = isHost || other.isHost
-            isCoHost = isCoHost || other.isCoHost
-            isGuest = isGuest || other.isGuest
-            isSpeaking = isSpeaking || other.isSpeaking
-        }
-    }
-
     // MARK: - Cell parsing
 
     private static func parseCell(_ cell: AXUIElement, index: Int) -> Participant? {
@@ -229,7 +147,9 @@ enum ZoomParticipantsReader {
             return nil
         }
 
-        let parsed = parseLabel(rawLabel)
+        let parsed = ZoomLabel(rawLabel)
+        // "Joined (2)", "Waiting room (1)": a heading of the list, not a person.
+        guard !parsed.isHeading else { return nil }
         var micState = MicState.unknown
         var videoState = VideoState.unknown
 

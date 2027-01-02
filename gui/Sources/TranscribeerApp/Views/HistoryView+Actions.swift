@@ -90,6 +90,7 @@ extension HistoryView {
             case .readAgain: refresh(applyRules: applyRules)
             case .apply:
                 rows.apply(listing.sessions)
+                updatePeople()
                 pruneSelection()
                 // Tag rules write `meta.json` on the main thread like every other
                 // edit, in short steps. A session the pipeline still writes waits.
@@ -108,7 +109,18 @@ extension HistoryView {
             SessionManager.applyTagRules(dir, rules: tagRules)
         }
         rows.replaceRows(dirs)
+        updatePeople()
         pruneSelection()
+    }
+
+    /// The names of people follow the rows and the user's choices.
+    func updatePeople() {
+        // Before the first full read the rows are one or two meetings: not enough to know people.
+        guard rows.loaded else { return }
+        let book = PeopleDirectory.shared.update(sessionsDir: config.expandedSessionsDir, sessions: sessions)
+        guard book != people else { return }
+        people = book
+        filter.follow(book)
     }
 
     /// Drop selections for sessions that no longer exist (e.g. deleted

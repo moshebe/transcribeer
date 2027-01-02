@@ -22,7 +22,7 @@ enum SummaryContext {
             title: meta["name"] as? String ?? "",
             participants: SessionManager.participants(session),
             notes: meta["notes"] as? String ?? "",
-            calendar: calendar(in: meta),
+            calendar: calendar(in: meta, book: PeopleDirectory.shared.book(for: session)),
         )
     }
 

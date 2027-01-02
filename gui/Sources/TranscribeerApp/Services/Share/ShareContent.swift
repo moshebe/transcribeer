@@ -56,7 +56,10 @@ enum ShareContent {
             title: detail.name,
             date: detail.date,
             duration: detail.duration,
-            people: SessionFiles.people(from: SessionFiles.readMeta(folder)),
+            people: SessionFiles.people(
+                from: SessionFiles.readMeta(folder),
+                book: PeopleDirectory.shared.book(for: folder),
+            ),
         )
     }
 }

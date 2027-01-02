@@ -205,7 +205,8 @@ enum SessionOutlineWriter {
         let sessionTags = SessionListCache.shared.load(sessionsDir: config.sessionsDir).sessions.map(\.tags)
         let seen = uniqueNames(SessionFiles.participants(from: meta).map(\.name).filter { !$0.contains("@") })
         let guests = SessionManager.calendarInSummary(meta)
-            ? SessionPeople.people(in: meta).compactMap(\.nameWithoutEmail)
+            ? SessionPeople.people(in: meta, book: PeopleDirectory.shared.book(for: session))
+            .compactMap(\.nameWithoutEmail)
             : []
         return Context(
             title: meta["name"] as? String ?? "",

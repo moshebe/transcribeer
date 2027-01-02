@@ -29,6 +29,8 @@ final class SessionIndexWriter: @unchecked Sendable {
     private var root: URL?
     private var entries: [String: SessionIndex.Entry] = [:]
     private var dirty: Set<String> = []
+    /// The names the written lines use.
+    private var book = PeopleBook()
     private var pending: DispatchWorkItem?
     private var lastWritten: Data?
     private var guidesWritten = false
@@ -64,6 +66,14 @@ final class SessionIndexWriter: @unchecked Sendable {
         }
         // The app ends after this call returns: wait for the write.
         if isTerminating.withLock({ $0 }) { queue.sync {} }
+    }
+
+    /// The user renamed or joined people: every line can have other names.
+    func peopleChanged() {
+        queue.async { [self] in
+            guard store != nil else { return }
+            rebuild()
+        }
     }
 
     /// The app quits: write what waits, and write each later change at once
@@ -137,6 +147,7 @@ final class SessionIndexWriter: @unchecked Sendable {
         guard FileManager.default.fileExists(atPath: store.root.path, isDirectory: &isFolder), isFolder.boolValue
         else { return }
         let started = Date()
+        book = store.peopleBook()
         entries = Dictionary(
             store.list().map { ($0.id, Self.entry(for: $0, in: store)) },
             uniquingKeysWith: { first, _ in first },
@@ -163,8 +174,12 @@ final class SessionIndexWriter: @unchecked Sendable {
 
     private func writeDirty() {
         guard let store, !dirty.isEmpty else { return }
+        // A new meeting can bring the real name of a person in older ones.
+        let next = store.peopleBook()
+        guard next.keepsNames(of: book) else { return rebuild() }
+        book = next
         for id in dirty {
-            if let record = try? store.session(id: id) {
+            if let record = try? store.session(id: id, book: next) {
                 entries[id] = Self.entry(for: record, in: store)
             } else {
                 entries.removeValue(forKey: id)
